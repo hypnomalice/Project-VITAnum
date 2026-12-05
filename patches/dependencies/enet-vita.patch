@@ -1,0 +1,40 @@
+diff --git a/unix.c b/unix.c
+index 66692169c1360c891492b785bbf73ca8ab83470d..56262c7d332ba46dd24c35ed9197cff273ab4b3a 100644
+--- a/unix.c
++++ b/unix.c
+@@ -6,7 +6,9 @@
+ 
+ #include <sys/types.h>
+ #include <sys/socket.h>
++#ifndef __vita__
+ #include <sys/ioctl.h>
++#endif
+ #include <sys/time.h>
+ #include <netinet/tcp.h>
+ #include <netdb.h>
+@@ -61,6 +63,10 @@
+ #define MSG_NOSIGNAL 0
+ #endif
+ 
++#ifndef SOMAXCONN
++#define SOMAXCONN 128
++#endif
++
+ static enet_uint32 timeBase = 0;
+ 
+ int
+@@ -303,10 +309,14 @@
+     switch (option)
+     {
+         case ENET_SOCKOPT_NONBLOCK:
++#ifdef __vita__
++            result = setsockopt (socket, SOL_SOCKET, SO_NONBLOCK, (char *) & value, sizeof (int));
++#else
+ #ifdef HAS_FCNTL
+             result = fcntl (socket, F_SETFL, (value ? O_NONBLOCK : 0) | (fcntl (socket, F_GETFL) & ~O_NONBLOCK));
+ #else
+             result = ioctl (socket, FIONBIO, & value);
++#endif
+ #endif
+             break;
+ 

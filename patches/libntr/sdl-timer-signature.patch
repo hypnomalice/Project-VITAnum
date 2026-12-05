@@ -1,0 +1,17 @@
+diff --git a/libraries/os/src/os_alarm.c b/libraries/os/src/os_alarm.c
+index 99350a67ed91b677e1027a5a17b18c95c23f2172..572b3382a61fdf2a86fda1348d35f8dcc35869c2 100644
+--- a/libraries/os/src/os_alarm.c
++++ b/libraries/os/src/os_alarm.c
+@@ -17,11 +17,7 @@
+ static void OSi_ArrangeTimer(void);
+ 
+ #ifdef SDK_PORT
+-#ifdef SDK_BUILD_WIN64
+-static unsigned int OS_SDLTimerCallback(unsigned int interval, void * param)
+-#else
+-static u32 OS_SDLTimerCallback(u32 interval, void * param)
+-#endif
++static Uint32 OS_SDLTimerCallback(Uint32 interval, void * param)
+ {
+     OSAlarm * myAlarm = (OSAlarm*)param;
+ 

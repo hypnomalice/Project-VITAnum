@@ -17,6 +17,9 @@ def main() -> int:
     parser.add_argument("--support-only", action="store_true", help="Build the platform support libraries without game objects")
     parser.add_argument("--renderer", action="store_true", help="Also compile the original renderer against VitaGL")
     parser.add_argument("--link-checks", action="store_true", help="Link the native ROM tools for ARM without running them")
+    parser.add_argument("--sdk", action="store_true", help="Also compile the remaining portable NitroSDK libraries")
+    parser.add_argument("--game-support", action="store_true", help="Also compile the original particle, crypto, and lobby libraries")
+    parser.add_argument("--target", help="Build one named CMake target instead of all components")
     parser.add_argument("--jobs", type=int, default=2, choices=range(1, 9), metavar="1..8")
     args = parser.parse_args()
     try:
@@ -36,8 +39,13 @@ def main() -> int:
             f"-DVITANUM_BUILD_GAME_CORE={'OFF' if args.support_only else 'ON'}",
             f"-DVITANUM_BUILD_RENDERER={'ON' if args.renderer else 'OFF'}",
             f"-DVITANUM_BUILD_LINK_CHECKS={'ON' if args.link_checks else 'OFF'}",
+            f"-DVITANUM_BUILD_SDK={'ON' if args.sdk else 'OFF'}",
+            f"-DVITANUM_BUILD_GAME_SUPPORT={'ON' if args.game_support else 'OFF'}",
         ], env=env, check=True)
-        subprocess.run(["cmake", "--build", str(build), "--parallel", str(args.jobs)], env=env, check=True)
+        command = ["cmake", "--build", str(build), "--parallel", str(args.jobs)]
+        if args.target:
+            command += ["--target", args.target]
+        subprocess.run(command, env=env, check=True)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Vita build failed. {error}", file=sys.stderr)
         return 1

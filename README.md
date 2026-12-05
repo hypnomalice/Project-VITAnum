@@ -37,12 +37,15 @@ Use a Linux shell with VitaSDK (including pthread, zlib, and taihen development 
 
 ```sh
 git submodule update --init
-python3 tools/prepare_dependencies.py --graphics --jobs 2
+python3 tools/prepare_dependencies.py --graphics --network --jobs 2
 python3 tools/build_host_tools.py --jobs 2
-python3 tools/build_vita.py --renderer --link-checks --jobs 2
+python3 tools/build_vita.py --sdk --game-support --renderer --link-checks --jobs 2
+python3 tools/check_vita_build.py --sdk --game-support --renderer --link-checks
 ```
 
 Dependencies install into project-local prefixes. The build produces game objects and native support libraries. The optional renderer target checks the original renderer against VitaGL's API. Link checks produce ARM ROM-tool executables without running them. There is no playable VPK target yet.
+
+The subsequent [local integration checkpoint](docs/LOCAL-INTEGRATION.md) adds the portable SDK and game helper builds. It remains local until the next major milestone.
 
 Import a verified local dump and check the native gate without opening a window.
 
@@ -50,6 +53,7 @@ Import a verified local dump and check the native gate without opening a window.
 python3 tools/import_assets.py /path/to/platinum.nds
 python3 tools/check_rom_gate.py --rom /path/to/platinum.nds
 build-host/vitanum-view-check
+build-host/vitanum-rc4-check
 ```
 
 Resources are written under the ignored `local-data/platinum` directory. [Porting details](docs/PORTING.md) describe the accepted layout and remaining runtime work. [Dependency notes](docs/DEPENDENCIES.md) cover pinned sources and local library builds.

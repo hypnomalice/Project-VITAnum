@@ -8,6 +8,9 @@
     {"path": "engine/subprojects/libntrdwc", "url": "https://github.com/cybervisi0n/libntrdwc.git", "revision": "16246ba7b4269e6686f3e4da068e3c996a103739"},
     {"path": "engine/subprojects/libvct", "url": "https://github.com/cybervisi0n/libvct.git", "revision": "a34ad47fc0d7d964483c287759b704b3b1f3b967"}
   ],
+  "network": [
+    {"path": "toolchain/ENet", "url": "https://github.com/lsalzman/enet.git", "revision": "2662c0de09e36f2a2030ccc2c528a3e4c9e8138a"}
+  ],
   "graphics": [
     {"path": "toolchain/vitaGL", "url": "https://github.com/Rinnegatamante/vitaGL.git", "revision": "a226645aa83088ec6824b3e2c695c9bdf5b51217"},
     {"path": "toolchain/vitaShaRK", "url": "https://github.com/Rinnegatamante/vitaShaRK.git", "revision": "df24065e65098b2d1ac533760109ad4367573f28"},

@@ -18,5 +18,8 @@ Vita SDL2 and graphics libraries install into `toolchain/target`. Headless PC SD
 | vitaShaRK | Vita shader compilation support | [Rinnegatamante/vitaShaRK](https://github.com/Rinnegatamante/vitaShaRK) |
 | SceShaccCgExt | Shader compiler extensions | [bythos14/SceShaccCgExt](https://github.com/bythos14/SceShaccCgExt) |
 | math-neon | ARM vector math used by vitaGL | [Rinnegatamante/math-neon](https://github.com/Rinnegatamante/math-neon) |
+| ENet | Existing portable networking transport | [lsalzman/enet](https://github.com/lsalzman/enet) |
+
+ENet uses the [official VitaSDK adaptation](https://github.com/vitasdk/packages/blob/ac2c3e5e4e35808f0fca66987b55923e16280f70/enet/enet.patch), recorded with source/result hashes in `patches/dependencies/enet-vita.patch`. It is built with 32-bit enums because its public peer structures are shared with the game SDK. The original networking code has not been verified on Vita.
 
 Each source retains its own copyright and license notices. Distribution packaging must preserve the applicable notices and source/relinking material for the libraries it uses. No console modules or game resources are supplied by this repository.

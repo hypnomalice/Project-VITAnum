@@ -51,6 +51,15 @@ target_include_directories(platinum_fx PUBLIC
 target_precompile_headers(platinum_fx PRIVATE <nitro.h>)
 target_link_libraries(platinum_fx PUBLIC SDL2::SDL2-static)
 
+option(VITANUM_BUILD_SDK "Compile the remaining portable NitroSDK system libraries" OFF)
+option(VITANUM_BUILD_GAME_SUPPORT "Compile the original particle, crypto, and lobby libraries" OFF)
+if(VITANUM_BUILD_SDK)
+    include(nitrosdk.cmake)
+endif()
+if(VITANUM_BUILD_SDK OR VITANUM_BUILD_GAME_SUPPORT)
+    include(crypto.cmake)
+endif()
+
 include(nitrosystem.cmake)
 
 add_library(platinum_audio STATIC
@@ -101,7 +110,8 @@ if(VITANUM_BUILD_GAME_CORE)
     target_link_libraries(platinum_game PRIVATE platinum_fx)
     target_compile_definitions(platinum_game PRIVATE
         POKEPLATINUM_GENERATED_ENUM POKEPLATINUM_REVISION=1
-        PM_KEEP_ASSERTS GAME_VERSION=VERSION_PLATINUM GAME_LANGUAGE=LANGUAGE_ENGLISH)
+        PM_KEEP_ASSERTS GAME_VERSION=VERSION_PLATINUM GAME_LANGUAGE=LANGUAGE_ENGLISH
+        LINK_PPWLOBBY)
     target_include_directories(platinum_game PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../engine"
         "${CMAKE_CURRENT_SOURCE_DIR}/../engine/include"
@@ -119,4 +129,8 @@ if(VITANUM_BUILD_GAME_CORE)
         "${CMAKE_CURRENT_SOURCE_DIR}/../engine/lib/spl/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/../engine/lib/ppwlobby/include")
     target_precompile_headers(platinum_game PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../engine/include/pch/global_pch.h")
+endif()
+
+if(VITANUM_BUILD_GAME_SUPPORT)
+    include(game_support.cmake)
 endif()

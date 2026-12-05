@@ -97,9 +97,43 @@ def build_graphics(sdk: Path, env: dict, jobs: int) -> None:
         shutil.copy2(source / "source" / header, prefix / "include" / header)
 
 
+def build_network(sdk: Path, env: dict, jobs: int) -> None:
+    dependency = ROOT / "toolchain/ENet"
+    spec = importlib.util.spec_from_file_location("sync_libntr_patch", ROOT / "engine/tools/scripts/sync_libntr_patch.py")
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    patch = (ROOT / "patches/dependencies/enet-vita.patch").read_bytes().replace(b"\r\n", b"\n")
+    for name, (original, updated, section) in helper.sections(patch).items():
+        if name != "unix.c":
+            raise ValueError("Unexpected ENet patch path.")
+        target = dependency / name
+        before = target.read_bytes().replace(b"\r\n", b"\n")
+        if helper.blob_hash(before).startswith(updated):
+            continue
+        if not helper.blob_hash(before).startswith(original):
+            raise ValueError("The ENet source differs from its expected patch base; its changes were preserved.")
+        after = helper.apply_section(before, section)
+        if not helper.blob_hash(after).startswith(updated):
+            raise ValueError("The ENet Vita patch result did not verify.")
+        target.write_bytes(after)
+    prefix = ROOT / "toolchain/target"
+    build = ROOT / "toolchain/build-enet"
+    run([
+        "cmake", "-S", str(dependency), "-B", str(build), "-G", "Ninja",
+        f"-DCMAKE_TOOLCHAIN_FILE={sdk}/share/vita.toolchain.cmake",
+        "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DCMAKE_BUILD_TYPE=Release",
+        # ENet exposes enum fields in public structs. Match the game/SDK ABI.
+        "-DCMAKE_C_FLAGS=-fno-short-enums -fsigned-char",
+    ], env=env)
+    run(["cmake", "--build", str(build), "--parallel", str(jobs)], env=env)
+    shutil.copy2(build / "libenet.a", prefix / "lib/libenet.a")
+    shutil.copytree(dependency / "include/enet", prefix / "include/enet", dirs_exist_ok=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--graphics", action="store_true", help="Also prepare the VitaGL renderer dependencies")
+    parser.add_argument("--network", action="store_true", help="Also prepare the Vita ENet networking library")
     parser.add_argument("--jobs", type=int, default=2, choices=range(1, 9), metavar="1..8")
     args = parser.parse_args()
     try:
@@ -129,6 +163,9 @@ def main() -> int:
         if args.graphics:
             prepare_sources("graphics")
             build_graphics(sdk, env, args.jobs)
+        if args.network:
+            prepare_sources("network")
+            build_network(sdk, env, args.jobs)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Dependency preparation failed. {error}", file=sys.stderr)
         return 1
