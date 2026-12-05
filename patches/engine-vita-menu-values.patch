@@ -1,0 +1,13 @@
+diff --git a/src/menu.c b/src/menu.c
+index 8530e21433ae37295c784eabc19dfb3ae2de7aa4..b1a60789caff9c4e183907b1c62818996a5e9e19 100644
+--- a/src/menu.c
++++ b/src/menu.c
+@@ -77,7 +77,7 @@
+         #ifdef SDK_BUILD_ARM
+         return menu->template.choices[menu->cursorPos].callbackFunction;
+         #else
+-        return (u64)menu->template.choices[menu->cursorPos].callbackFunction;
++        return menu->template.choices[menu->cursorPos].index;
+         #endif
+     }
+ 

@@ -1,0 +1,174 @@
+diff --git a/src/underground/menus.c b/src/underground/menus.c
+index c3d56c28ce5b9911380b446167ead9d6ec585f3e..5c182304c30dde21667d1147f93af00ad2863f3f 100644
+--- a/src/underground/menus.c
++++ b/src/underground/menus.c
+@@ -1,3 +1,5 @@
++#include <stdint.h>
++
+ #include "underground/menus.h"
+ 
+ #include <nitro.h>
+@@ -160,7 +162,7 @@
+     #ifdef SDK_BUILD_ARM
+     u32 callback;
+     #else
+-    u64 callback;
++    uintptr_t callback;
+     #endif
+ } sUndergroundMenuOptions[] = {
+     #ifdef SDK_BUILD_ARM
+@@ -172,13 +174,13 @@
+     [UNDERGROUND_START_MENU_OPTION_GO_UP]     = { .bankEntry = UndergroundCommon_Text_GoUp,           .callback = (u32)UndergroundMenu_GoUpCallback       },
+     [UNDERGROUND_START_MENU_OPTION_CLOSE]     = { .bankEntry = UndergroundCommon_Text_Close,          .callback = (u32)UndergroundMenu_CloseCallback      }
+     #else
+-    [UNDERGROUND_START_MENU_OPTION_TRAPS]     = { .bankEntry = UndergroundCommon_Text_Traps,          .callback = (u64)UndergroundMenu_OpenTrapsMenu      },
+-    [UNDERGROUND_START_MENU_OPTION_SPHERES]   = { .bankEntry = UndergroundCommon_Text_Spheres,        .callback = (u64)UndergroundMenu_OpenSpheresMenu    },
+-    [UNDERGROUND_START_MENU_OPTION_GOODS]     = { .bankEntry = UndergroundCommon_Text_Goods,          .callback = (u64)UndergroundMenu_OpenGoodsMenu      },
+-    [UNDERGROUND_START_MENU_OPTION_TREASURES] = { .bankEntry = UndergroundCommon_Text_Treasures,      .callback = (u64)UndergroundMenu_OpenTreasuresMenu  },
+-    [UNDERGROUND_START_MENU_OPTION_TRAINER]   = { .bankEntry = UndergroundCommon_Text_PlayerTemplate, .callback = (u64)UndergroundMenu_OpenTrainerRecords },
+-    [UNDERGROUND_START_MENU_OPTION_GO_UP]     = { .bankEntry = UndergroundCommon_Text_GoUp,           .callback = (u64)UndergroundMenu_GoUpCallback       },
+-    [UNDERGROUND_START_MENU_OPTION_CLOSE]     = { .bankEntry = UndergroundCommon_Text_Close,          .callback = (u64)UndergroundMenu_CloseCallback      }
++    [UNDERGROUND_START_MENU_OPTION_TRAPS]     = { .bankEntry = UndergroundCommon_Text_Traps,          .callback = (uintptr_t)UndergroundMenu_OpenTrapsMenu      },
++    [UNDERGROUND_START_MENU_OPTION_SPHERES]   = { .bankEntry = UndergroundCommon_Text_Spheres,        .callback = (uintptr_t)UndergroundMenu_OpenSpheresMenu    },
++    [UNDERGROUND_START_MENU_OPTION_GOODS]     = { .bankEntry = UndergroundCommon_Text_Goods,          .callback = (uintptr_t)UndergroundMenu_OpenGoodsMenu      },
++    [UNDERGROUND_START_MENU_OPTION_TREASURES] = { .bankEntry = UndergroundCommon_Text_Treasures,      .callback = (uintptr_t)UndergroundMenu_OpenTreasuresMenu  },
++    [UNDERGROUND_START_MENU_OPTION_TRAINER]   = { .bankEntry = UndergroundCommon_Text_PlayerTemplate, .callback = (uintptr_t)UndergroundMenu_OpenTrainerRecords },
++    [UNDERGROUND_START_MENU_OPTION_GO_UP]     = { .bankEntry = UndergroundCommon_Text_GoUp,           .callback = (uintptr_t)UndergroundMenu_GoUpCallback       },
++    [UNDERGROUND_START_MENU_OPTION_CLOSE]     = { .bankEntry = UndergroundCommon_Text_Close,          .callback = (uintptr_t)UndergroundMenu_CloseCallback      }
+     #endif
+ };
+ // clang-format on
+diff --git a/src/underground/player_talk.c b/src/underground/player_talk.c
+index e02f512e13086241d1c8c9e6e5f58b9c8a8c1aa7..2849191d8ce47e2c2254c3e12518f70fe2f6283e 100644
+--- a/src/underground/player_talk.c
++++ b/src/underground/player_talk.c
+@@ -1,3 +1,5 @@
++#include <stdint.h>
++
+ #include "underground/player_talk.h"
+ 
+ #include <nitro.h>
+@@ -217,7 +219,7 @@
+     #ifdef SDK_BUILD_ARM
+     u32 callback;
+     #else
+-    u64 callback;
++    uintptr_t callback;
+     #endif
+ } sTalkOptions[] = {
+     #ifdef SDK_BUILD_ARM
+@@ -226,10 +228,10 @@
+     { UndergroundCommon_Text_GiveGoods, (u32)UndergroundTalk_OpenGiveGiftMenu },
+     { UndergroundCommon_Text_Exit, (u32)UndergroundTalk_CancelTalk }
+     #else
+-    { UndergroundCommon_Text_Greet, (u64)UndergroundTalk_OfferExchangeTrainerCases },
+-    { UndergroundCommon_Text_Question, (u64)UndergroundTalk_StartAskingQuestions },
+-    { UndergroundCommon_Text_GiveGoods, (u64)UndergroundTalk_OpenGiveGiftMenu },
+-    { UndergroundCommon_Text_Exit, (u64)UndergroundTalk_CancelTalk }
++    { UndergroundCommon_Text_Greet, (uintptr_t)UndergroundTalk_OfferExchangeTrainerCases },
++    { UndergroundCommon_Text_Question, (uintptr_t)UndergroundTalk_StartAskingQuestions },
++    { UndergroundCommon_Text_GiveGoods, (uintptr_t)UndergroundTalk_OpenGiveGiftMenu },
++    { UndergroundCommon_Text_Exit, (uintptr_t)UndergroundTalk_CancelTalk }
+     #endif
+ };
+ 
+diff --git a/src/applications/bag/main.c b/src/applications/bag/main.c
+index 8baa1d736135e43bdbf7c87176b909ed974e108d..c71ba254ce6e4c473e1398b95edb3bd48a71c862 100644
+--- a/src/applications/bag/main.c
++++ b/src/applications/bag/main.c
+@@ -1,3 +1,5 @@
++#include <stdint.h>
++
+ #include "applications/bag/main.h"
+ 
+ #include <nitro.h>
+@@ -340,19 +342,19 @@
+     [ITEM_ACTION_CANCEL] = MENU_CANCEL
+ };
+ #else
+-static const u64 sItemActionFuncs[] = {
+-    [ITEM_ACTION_USE] = (u64)ItemActionFunc_Use,
+-    [ITEM_ACTION_WALK] = (u64)ItemActionFunc_Use,
+-    [ITEM_ACTION_CHECK] = (u64)ItemActionFunc_Use,
+-    [ITEM_ACTION_PLANT] = (u64)ItemActionFunc_Use,
+-    [ITEM_ACTION_OPEN] = (u64)ItemActionFunc_Use,
+-    [ITEM_ACTION_TRASH] = (u64)ItemActionFunc_Trash,
+-    [ITEM_ACTION_REGISTER] = (u64)ItemActionFunc_Register,
+-    [ITEM_ACTION_DESELECT] = (u64)ItemActionFunc_Deselect,
+-    [ITEM_ACTION_GIVE] = (u64)ItemActionFunc_Give,
+-    [ITEM_ACTION_CHECK_TAG] = (u64)ItemActionFunc_CheckTag,
+-    [ITEM_ACTION_CONFIRM] = (u64)ItemActionFunc_Confirm,
+-    [ITEM_ACTION_CANCEL] = MENU_CANCEL
++static const uintptr_t sItemActionFuncs[] = {
++    [ITEM_ACTION_USE] = (uintptr_t)ItemActionFunc_Use,
++    [ITEM_ACTION_WALK] = (uintptr_t)ItemActionFunc_Use,
++    [ITEM_ACTION_CHECK] = (uintptr_t)ItemActionFunc_Use,
++    [ITEM_ACTION_PLANT] = (uintptr_t)ItemActionFunc_Use,
++    [ITEM_ACTION_OPEN] = (uintptr_t)ItemActionFunc_Use,
++    [ITEM_ACTION_TRASH] = (uintptr_t)ItemActionFunc_Trash,
++    [ITEM_ACTION_REGISTER] = (uintptr_t)ItemActionFunc_Register,
++    [ITEM_ACTION_DESELECT] = (uintptr_t)ItemActionFunc_Deselect,
++    [ITEM_ACTION_GIVE] = (uintptr_t)ItemActionFunc_Give,
++    [ITEM_ACTION_CHECK_TAG] = (uintptr_t)ItemActionFunc_CheckTag,
++    [ITEM_ACTION_CONFIRM] = (uintptr_t)ItemActionFunc_Confirm,
++    [ITEM_ACTION_CANCEL] = (uintptr_t)MENU_CANCEL
+ };
+ #endif
+ 
+@@ -2241,6 +2243,9 @@
+ const u64 BagApplication_GetItemActionFunc(enum ItemAction action)
+ #endif
+ {
++    if (action == ITEM_ACTION_CANCEL) {
++        return MENU_CANCEL;
++    }
+     return sItemActionFuncs[action];
+ }
+ 
+diff --git a/include/overlay076/struct_ov76_0223BF74.h b/include/overlay076/struct_ov76_0223BF74.h
+index a851a397ee8735d8a764eac45c8c12da626a0fbc..035ddc2a451ec4438f31e3d566f1ad9d85f3fe3d 100644
+--- a/include/overlay076/struct_ov76_0223BF74.h
++++ b/include/overlay076/struct_ov76_0223BF74.h
+@@ -1,12 +1,14 @@
+ #ifndef POKEPLATINUM_STRUCT_OV76_0223BF74_H
+ #define POKEPLATINUM_STRUCT_OV76_0223BF74_H
++
++#include <stdint.h>
+ 
+ typedef struct {
+     int unk_00;
+     #ifdef SDK_BUILD_ARM
+     u32 unk_04;
+     #else
+-    u64 unk_04;
++    uintptr_t unk_04;
+     #endif
+ } UnkStruct_ov76_0223BF74;
+ 
+diff --git a/src/overlay076/ov76_0223D338.c b/src/overlay076/ov76_0223D338.c
+index e039c07f6fa749c1a303cf42a9eeaa80046babfd..ddbb5379fa5f1214ef697174bfdefa646db47d0a 100644
+--- a/src/overlay076/ov76_0223D338.c
++++ b/src/overlay076/ov76_0223D338.c
+@@ -1,3 +1,5 @@
++#include <stdint.h>
++
+ #include "overlay076/ov76_0223D338.h"
+ 
+ #include <nitro.h>
+@@ -224,11 +226,11 @@
+     { 3, (const u32)ov76_0223D530 },
+     { 4, (const u32)ov76_0223D540 },
+     #else
+-    { 0, (const u64)ov76_0223D4FC },
+-    { 1, (const u64)ov76_0223D4C4 },
+-    { 2, (const u64)ov76_0223D50C },
+-    { 3, (const u64)ov76_0223D530 },
+-    { 4, (const u64)ov76_0223D540 },
++    { 0, (uintptr_t)ov76_0223D4FC },
++    { 1, (uintptr_t)ov76_0223D4C4 },
++    { 2, (uintptr_t)ov76_0223D50C },
++    { 3, (uintptr_t)ov76_0223D530 },
++    { 4, (uintptr_t)ov76_0223D540 },
+     #endif
+ };
+ 
