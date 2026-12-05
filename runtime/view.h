@@ -18,6 +18,11 @@ extern const VitanumViewport VITANUM_CENTER_VIEW;
  * visible menu receives the touch; touches outside the center are rejected. */
 bool Vitanum_MapCenterTouch(int x, int y, VitanumTouchPoint *point);
 
+/* Rowan's Poké Ball tutorial receives a central tap at its original button.
+ * Other scenes receive DS coordinates only while the lower screen is visible. */
+bool Vitanum_RouteCenterTouch(int x, int y, bool lowerScreenVisible,
+    bool rowanBallActive, VitanumTouchPoint *point);
+
 #ifdef __cplusplus
 }
 #endif

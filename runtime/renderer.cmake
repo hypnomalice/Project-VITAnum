@@ -37,6 +37,7 @@ if(VITANUM_BUILD_BOOT)
     endif()
     file(GLOB ORIGINAL_SHADERS CONFIGURE_DEPENDS "${SIM_SOURCE}/shaders/*.glsl")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ORIGINAL_SHADERS}
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/g2_compositor_vita.glsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/generate_vita_shaders.py")
 endif()
 add_library(platinum_renderer STATIC

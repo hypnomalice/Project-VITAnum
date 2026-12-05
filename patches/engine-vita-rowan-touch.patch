@@ -1,0 +1,57 @@
+diff --git a/src/applications/rowan_intro/rowan_intro_app.c b/src/applications/rowan_intro/rowan_intro_app.c
+index 46c031a21188b717679f37e7eebd7699b4b175b8..a74da69ac8f692215410f8869e052da85444a634 100644
+--- a/src/applications/rowan_intro/rowan_intro_app.c
++++ b/src/applications/rowan_intro/rowan_intro_app.c
+@@ -44,6 +44,11 @@
+ #include "yes_no_touch_menu.h"
+ 
+ #include "res/text/bank/rowan_intro.h"
++
++#ifdef SDK_BUILD_VITA
++#include "constants/charcode.h"
++extern void Vitanum_SetRowanBallTouch(int active);
++#endif
+ 
+ FS_EXTERN_OVERLAY(game_start);
+ 
+@@ -428,6 +433,9 @@
+ 
+ BOOL RowanIntro_Exit(ApplicationManager *appMan, int *unusedState)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetRowanBallTouch(FALSE);
++#endif
+     RowanIntro *manager = ApplicationManager_Data(appMan);
+     enum HeapID heapID = manager->heapID;
+ 
+@@ -998,6 +1006,18 @@
+             manager->string = String_Init(0x400, manager->heapID);
+ 
+             MessageLoader_GetString(manager->msgLoader, textID, tmpString);
++#ifdef SDK_BUILD_VITA
++            if (textID == RowanIntro_Text_HavePokeBall || textID == RowanIntro_Text_PokeBallUseTouchscreen) {
++                static const charcode_t tapPrompt[] = {
++                    CHAR_T, CHAR_a, CHAR_p, CHAR_SPACE, CHAR_t, CHAR_h, CHAR_e, CHAR_SPACE, CHAR_s,
++                    CHAR_c, CHAR_r, CHAR_e, CHAR_e, CHAR_n, CHAR_SPACE, CHAR_t, CHAR_o, CHAR_SPACE,
++                    CHAR_o, CHAR_p, CHAR_e, CHAR_n, CHAR_CR, CHAR_t, CHAR_h, CHAR_e, CHAR_SPACE,
++                    CHAR_P, CHAR_o, CHAR_k, CHAR_e_ACUTE, CHAR_SPACE, CHAR_B, CHAR_a, CHAR_l, CHAR_l,
++                    CHAR_PERIOD, CHAR_EOS,
++                };
++                String_CopyChars(tmpString, tapPrompt);
++            }
++#endif
+             StringTemplate_SetString(
+                 manager->strFormatter,
+                 0,
+@@ -2032,6 +2052,11 @@
+ {
+     BOOL isFinished = FALSE;
+ 
++#ifdef SDK_BUILD_VITA
++    /* Keep Rowan visible; the one central tap targets the hidden ball button. */
++    Vitanum_SetRowanBallTouch(manager->state == RI_STATE_PKBL_WAIT_INPUT);
++#endif
++
+     switch (manager->state) {
+     case RI_STATE_FIRST_FADE_BLACK_START:
+         Sound_SetSceneAndPlayBGM(SOUND_SCENE_2, SEQ_OPENING_sseq, 1);

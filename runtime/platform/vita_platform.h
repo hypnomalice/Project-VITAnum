@@ -7,6 +7,9 @@ extern "C" {
 
 int Vitanum_PlatformInit(void);
 void Vitanum_PollInput(void);
+void Vitanum_SetRowanBallTouch(int active);
+void Vitanum_SetNamingScreen(int active);
+void Vitanum_SetFirstRunScreen(int active);
 void Vitanum_Fatal(const char *message);
 void Vitanum_Log(const char *message);
 void Vitanum_InitializeRegisters(void);

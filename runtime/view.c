@@ -13,3 +13,15 @@ bool Vitanum_MapCenterTouch(int x, int y, VitanumTouchPoint *point)
     point->y = (uint16_t)((y - view->y) * 192 / view->height);
     return true;
 }
+
+bool Vitanum_RouteCenterTouch(int x, int y, bool lowerScreenVisible,
+    bool rowanBallActive, VitanumTouchPoint *point)
+{
+    if ((!lowerScreenVisible && !rowanBallActive)
+        || !Vitanum_MapCenterTouch(x, y, point)) return false;
+    if (rowanBallActive) {
+        point->x = 128;
+        point->y = 100;
+    }
+    return true;
+}

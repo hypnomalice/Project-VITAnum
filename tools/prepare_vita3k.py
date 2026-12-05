@@ -55,7 +55,9 @@ def main() -> None:
     parser.add_argument("--rom", type=Path, required=True)
     parser.add_argument("--shader-compiler", type=Path, required=True)
     parser.add_argument("--vpk", type=Path)
-    parser.add_argument("--capture", action="store_true", help="Enable a few guest-frame dumps for boot validation")
+    capture = parser.add_mutually_exclusive_group()
+    capture.add_argument("--capture", action="store_true", help="Enable a few guest-frame dumps for boot validation")
+    capture.add_argument("--no-capture", action="store_true", help="Disable guest-frame dumps and use the source config's normal synchronization settings")
     parser.add_argument("--emulator-exe", type=Path, help="Copy an existing Windows emulator into a local runner directory")
     args = parser.parse_args()
     supported = json.loads((ROOT / "runtime/supported_roms.json").read_text())
@@ -86,6 +88,8 @@ def main() -> None:
     copy_verified(args.shader_compiler, prefix / "ur0/data/libshacccg.suprx", MODULE_HASH)
     if args.capture:
         (prefix / "ux0/data/VITAnum/capture.enabled").write_text("Boot-test frame capture enabled\n")
+    elif args.no_capture:
+        (prefix / "ux0/data/VITAnum/capture.enabled").unlink(missing_ok=True)
     config = args.config.read_text(encoding="utf-8-sig")
     settings = {
         "pref-path": windows_path(prefix) + "/", "check-for-updates-mode": "0",

@@ -11,6 +11,14 @@
 #include <stdarg.h>
 
 extern TPData s_tpData;
+static int sRowanBallTouch;
+
+void Vitanum_SetRowanBallTouch(int active)
+{
+    if (!!active != sRowanBallTouch)
+        Vitanum_Log(active ? "Rowan: central tap opens the Poke Ball" : "Rowan: Poke Ball tap routing ended");
+    sRowanBallTouch = !!active;
+}
 
 void Vitanum_Log(const char *message)
 {
@@ -66,10 +74,9 @@ void Vitanum_PollInput(void)
     s_tpData.validity = TP_VALIDITY_VALID;
     SceTouchData touch;
     VitanumTouchPoint point;
-    /* Central touches target the original lower screen only while that screen
-     * is displayed. Context-specific menu routing follows the native boot. */
-    if (SIM_GetScreensSwapped() && sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1) > 0
-        && touch.reportNum && Vitanum_MapCenterTouch(touch.report[0].x / 2, touch.report[0].y / 2, &point)) {
+    if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1) > 0 && touch.reportNum
+        && Vitanum_RouteCenterTouch(touch.report[0].x / 2, touch.report[0].y / 2,
+            SIM_GetScreensSwapped(), sRowanBallTouch, &point)) {
         s_tpData.x = point.x;
         s_tpData.y = point.y;
         s_tpData.touch = 1;

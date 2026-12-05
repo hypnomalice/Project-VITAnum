@@ -14,6 +14,7 @@
 #include <cerrno>
 
 extern "C" void NitroMain(void);
+extern "C" void GameSpeed_SetFixed30Hz(BOOL enabled);
 extern "C" FILE *RomImport_OpenAsset(const char *);
 extern u8 s_mosaicTable[16][256];
 
@@ -71,9 +72,9 @@ int main(int, char **)
     memset(config, 0, sizeof(*config));
     config->internalResolutionScale = 1;
     config->vsyncEnabled = TRUE;
-    config->frameRateMode = SIM_CONFIG_FRAME_RATE_60;
-    config->movementSpeed = 2;
-    config->battleSpeed = 2;
+    config->frameRateMode = SIM_CONFIG_FRAME_RATE_30;
+    config->movementSpeed = 0; // Upstream setting zero means x1 (units = value + 2).
+    config->battleSpeed = 0;
     config->cameraDistance = 1;
     config->monitor = 1;
     config->skipIntroMode = SIM_CONFIG_SKIP_INTRO_NONE;
@@ -103,6 +104,13 @@ int main(int, char **)
     WM_sp_SIM_init();
     SIM_Net_Init(); // Disconnected state only; no socket, server, or network worker is started.
     SIM_RenderInit(nullptr);
+    GameSpeed_SetFixed30Hz(TRUE);
+    FILE *profileFlag = fopen("profile.enabled", "rb");
+    if (profileFlag) {
+        fclose(profileFlag);
+        setenv("LIBNTR_PERF_LOG", "1", 1);
+    }
+    Vitanum_Log("timing: 30 game updates/s, 60 VBlanks/s, normal movement and battles");
     Vitanum_Log("entering original NitroMain");
     NitroMain();
     Vitanum_Fatal("The original game main loop returned unexpectedly");

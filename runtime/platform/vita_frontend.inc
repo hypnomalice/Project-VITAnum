@@ -2,21 +2,29 @@
 #include "view.h"
 
 static std::atomic<int> sScreenOverride{-1};
+static std::atomic<bool> sNamingScreenActive{false};
+static std::atomic<bool> sFirstRunScreenActive{false};
 static char sMissingResource[512];
 static u64 sNextFrame;
 static u32 sRenderFrame;
 
 SIM_config_type *SIM_GetConfigPtr() { return &s_SIM_config; }
 BOOL SIM_GetScreensSwapped() {
+    if (sNamingScreenActive.load() || sFirstRunScreenActive.load()) return TRUE;
     int overrideValue = sScreenOverride.load();
     return overrideValue < 0 ? s_SIM_config.swapScreens : overrideValue;
 }
 void SIM_SetScreensSwapped(BOOL swapped) { sScreenOverride.store(!!swapped); }
+void Vitanum_SetNamingScreen(int active) {
+    sNamingScreenActive.store(!!active);
+    Vitanum_Log(active ? "naming: original lower-screen keyboard in center" : "naming: restored previous game view");
+}
+void Vitanum_SetFirstRunScreen(int active) { sFirstRunScreenActive.store(!!active); }
 u32 SIM_GetInternalResolutionScale() { return 1; }
 u32 SIM_GetWindowSizeMode() { return 1; }
 u32 SIM_GetSkipIntroMode() { return s_SIM_config.skipIntroMode; }
 u32 SIM_GetVsyncEnabled() { return s_SIM_config.vsyncEnabled; }
-u32 SIM_GetFrameRateMode() { return SIM_CONFIG_FRAME_RATE_60; }
+u32 SIM_GetFrameRateMode() { return SIM_CONFIG_FRAME_RATE_30; }
 u32 SIM_GetMonitor() { return 1; }
 u32 SIM_GetMonitorCount() { return 1; }
 u32 SIM_GetFpsCounterEnabled() { return s_SIM_config.showFps; }
@@ -29,7 +37,7 @@ void SIM_RequestFpsCounterEnabled(u32 enabled) { s_SIM_config.showFps = !!enable
 void SIM_RequestInternalResolutionScale(u32) { s_SIM_config.internalResolutionScale = 1; }
 void SIM_RequestWindowSizeMode(u32) { s_SIM_config.windowSizeMode = 1; }
 void SIM_RequestMonitor(u32) { s_SIM_config.monitor = 1; }
-void SIM_RequestFrameRateMode(u32) { s_SIM_config.frameRateMode = SIM_CONFIG_FRAME_RATE_60; }
+void SIM_RequestFrameRateMode(u32) { s_SIM_config.frameRateMode = SIM_CONFIG_FRAME_RATE_30; }
 void SIM_RequestVsyncEnabled(u32 enabled) {
     s_SIM_config.vsyncEnabled = !!enabled;
     vglWaitVblankStart(enabled ? GL_TRUE : GL_FALSE);
@@ -86,10 +94,15 @@ void SIM_PreRenderVBlank() {
 }
 
 #include "vita_diagnostics.inc"
+#include "vita_profile.inc"
 
 void *SIM_Render(void *) {
     ++sRenderFrame;
+    RenderProfileBegin();
     G3SIM_DrawItems();
+    RenderProfileMark(PROFILE_G3);
+    CaptureG3Output();
+    RenderProfileMark(PROFILE_CAPTURE);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindRenderbuffer(GL_RENDERBUFFER, 0);
     glViewport(0, 0, 960, 544);
@@ -105,17 +118,22 @@ void *SIM_Render(void *) {
     // screen. Its game logic and registers continue to update normally.
     DrawEngine((s_reg_GX_POWCNT & 0x8000) ? SIM_GetScreensSwapped() : !SIM_GetScreensSwapped());
     G2SIM_EndRaster();
+    RenderProfileMark(PROFILE_COMPOSE);
     OS_IRQTable[OS_IE_V_BLANK - 1]();
     s_HW_INTR_CHECK_BUF |= 1;
     ++*((u32 *)HW_VBLANK_COUNT_BUF);
+    RenderProfileMark(PROFILE_IRQ);
     CaptureBootFrame();
+    RenderProfileMark(PROFILE_CAPTURE);
 
     const u64 frequency = SDL_GetPerformanceFrequency();
     const u64 now = SDL_GetPerformanceCounter();
     if (!sNextFrame || now > sNextFrame + frequency / 10) sNextFrame = now;
     sNextFrame += frequency / 60;
     while (SDL_GetPerformanceCounter() < sNextFrame) SDL_Delay(1);
+    RenderProfileMark(PROFILE_PACE);
     vglSwapBuffers(GL_FALSE);
+    RenderProfileMark(PROFILE_SWAP);
     static bool firstPresent = true;
     if (firstPresent) {
         Vitanum_Log("first original game frame submitted to the display queue");
@@ -132,6 +150,8 @@ void *SIM_Render(void *) {
     glEnable(GL_CULL_FACE);
     glCullFace(GL_FRONT);
     glFrontFace(GL_CW);
+    RenderProfileMark(PROFILE_RESTORE);
+    RenderProfileEnd();
     return nullptr;
 }
 

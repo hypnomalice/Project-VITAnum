@@ -1,6 +1,20 @@
 #include <nitro.h>
 #include "game_overlay.h"
 #include "vita_platform.h"
+#include "game_opening/const_ov77_021D742C.h"
+#include <stdio.h>
+
+extern const ApplicationManagerTemplate gOpeningCutsceneAppTemplate;
+
+/* Development flag only. Both choices use the original application lifecycle. */
+const ApplicationManagerTemplate *Vitanum_OpeningTemplate(void)
+{
+    FILE *flag = fopen("skip-opening.enabled", "rb");
+    if (!flag) return &gOpeningCutsceneAppTemplate;
+    fclose(flag);
+    Vitanum_Log("opening movie skipped; entering original title screen");
+    return &gTitleScreenAppTemplate;
+}
 
 /* libntr's SDK_PORT intentionally maps all named overlays to image ID zero.
  * Every original game object is linked into this executable; application

@@ -1,0 +1,101 @@
+diff --git a/src/applications/title_screen.c b/src/applications/title_screen.c
+index e4e1e6a5bed18c42f87e2f01286aadbf0350d1b7..7bd1a914aef99cf5edfae3fa10621ded8233e4e5 100644
+--- a/src/applications/title_screen.c
++++ b/src/applications/title_screen.c
+@@ -37,6 +37,10 @@
+ #include "unk_0202419C.h"
+ 
+ #include "res/graphics/title_screen/titledemo.naix"
++
++#ifdef SDK_BUILD_VITA
++extern const ApplicationManagerTemplate *Vitanum_StartMenuTemplate(SaveData *save);
++#endif
+ 
+ FS_EXTERN_OVERLAY(game_opening);
+ FS_EXTERN_OVERLAY(main_menu);
+@@ -466,7 +470,11 @@
+     switch (nextApp) {
+     default:
+     case NEXT_APP_START_MENU:
++#ifdef SDK_BUILD_VITA
++        EnqueueApplication(FS_OVERLAY_ID_NONE, Vitanum_StartMenuTemplate(((ApplicationArgs *)ApplicationManager_Args(appMan))->saveData));
++#else
+         EnqueueApplication(FS_OVERLAY_ID_NONE, &Unk_020F8AB4);
++#endif
+         break;
+     case NEXT_APP_CLEAR_SAVE_FILE:
+         EnqueueApplication(FS_OVERLAY_ID_NONE, &Unk_020F8A48);
+diff --git a/src/game_start.c b/src/game_start.c
+index 9e568478095e6ac115d8791606d64df3aaeec076..f445a56757201e09b318ad31568a7f35125ce724 100644
+--- a/src/game_start.c
++++ b/src/game_start.c
+@@ -181,6 +181,10 @@
+ static void StartNewSave(int unused, SaveData *saveData)
+ {
+     SaveData_Clear(saveData);
++#ifdef SDK_BUILD_VITA
++    extern void Vitanum_ApplyFirstRunOptions(SaveData *save);
++    Vitanum_ApplyFirstRunOptions(saveData);
++#endif
+     InitPlayerStartLocation(saveData);
+     TrainerInfo_SetMoney(SaveData_GetTrainerInfo(saveData), 3000);
+     SystemFlag_SetBagAcquired(SaveData_GetVarsFlags(saveData));
+diff --git a/src/game_options.c b/src/game_options.c
+index 856fd92f5d3ef652d2194ccfb490d7d0bc0f3097..09b5a76ccf0a97f2cc9abb91016908ae2b636db9 100644
+--- a/src/game_options.c
++++ b/src/game_options.c
+@@ -70,6 +70,10 @@
+ u8 Options_TextFrameDelay(const Options *options)
+ {
+     int speed = Options_TextSpeed(options);
++#ifdef SDK_BUILD_VITA
++    /* Use the fourth existing two-bit value; no saved fields move. */
++    if (speed == 3) return 0xFE; // Asynchronous instant dialogue, not static-label mode.
++#endif
+ 
+     if (speed == OPTIONS_TEXT_SPEED_SLOW) {
+         return TEXT_SPEED_SLOW;
+diff --git a/src/applications/options_menu.c b/src/applications/options_menu.c
+index 75e76ad2f255487a07e5c67e221172918c76f64a..478a2296b21ba50879d10ff1a39e8a5b3c2bdc87 100644
+--- a/src/applications/options_menu.c
++++ b/src/applications/options_menu.c
+@@ -1241,7 +1241,11 @@
+ #endif
+ 
+ static const int sNumChoicesPerEntry[MAX_ENTRIES] = {
++#ifdef SDK_BUILD_VITA
++    4,
++#else
+     3,
++#endif
+     2,
+     2,
+     2,
+@@ -1308,7 +1312,9 @@
+ #endif
+         for (j = 0; j < menuData->entries.asArray[i].numChoices; j++) {
+ #ifdef SDK_PORT
+-            if (i == ENTRY_RESOLUTION_SCALE) {
++            if (i == ENTRY_TEXT_SPEED && j == 3) {
++                menuData->entries.asArray[i].choices[j] = Mods_StringFromUtf8("Instant", menuData->heapID);
++            } else if (i == ENTRY_RESOLUTION_SCALE) {
+                 char resolutionValue[24];
+                 u32 scale = j + 1;
+                 // Show each screen's render resolution as width x height.
+@@ -1398,7 +1404,16 @@
+     red = TEXT_COLOR(3, 4, 15);
+ 
+     Window_FillRectWithColor(&menuData->windows.entries, PIXEL_FILL(15), CHOICES_X + sEntryXOffsets[entry], row * SINGLE_ENTRY_HEIGHT, CHOICES_WIDTH, SINGLE_ENTRY_HEIGHT);
++#ifdef SDK_BUILD_VITA
++    if (entry == ENTRY_TEXT_SPEED) {
++        Options_SetTextSpeed(menuData->saveOptions, menuData->entries.textSpeed.selected);
++        PrintEntryDescription(menuData, entry, FALSE);
++    }
++#endif
+     if (entry == ENTRY_MESSAGE_BOX_FRAME
++#ifdef SDK_BUILD_VITA
++        || entry == ENTRY_TEXT_SPEED
++#endif
+ #ifdef SDK_PORT
+         || entry == ENTRY_RESOLUTION_SCALE
+         || entry == ENTRY_WINDOW_SIZE

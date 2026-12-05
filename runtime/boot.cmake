@@ -41,10 +41,11 @@ list(FILTER RESIDENT_GAME_SOURCES EXCLUDE REGEX "/src/game_overlay\\.c$")
 set_property(TARGET platinum_game PROPERTY SOURCES "${RESIDENT_GAME_SOURCES}")
 add_library(platinum_game_hooks STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/port/debug_field.c"
-    platform/mod_compat.c platform/resident_overlays.c)
+    platform/mod_compat.c platform/resident_overlays.c
+    platform/first_run.c first_run_settings.c)
 get_target_property(GAME_INCLUDE_DIRS platinum_game INCLUDE_DIRECTORIES)
 get_target_property(GAME_COMPILE_DEFINITIONS platinum_game COMPILE_DEFINITIONS)
-target_include_directories(platinum_game_hooks PRIVATE ${GAME_INCLUDE_DIRS})
+target_include_directories(platinum_game_hooks PRIVATE ${GAME_INCLUDE_DIRS} "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(platinum_game_hooks PRIVATE ${GAME_COMPILE_DEFINITIONS})
 target_link_libraries(platinum_game_hooks PUBLIC platinum_fx)
 target_compile_features(vitanum PRIVATE cxx_std_17)

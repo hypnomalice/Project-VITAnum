@@ -2,6 +2,7 @@
 """Adapt the original shader interfaces to VitaGL's legacy GLSL translator."""
 
 import argparse
+import hashlib
 from pathlib import Path
 import re
 
@@ -93,6 +94,39 @@ def adapt(text: str, name: str) -> str:
     return text
 
 
+# The straight-line compositor reproduces this exact original. Review it and
+# rerun tools/check_vita_compositor.py whenever the original changes.
+ORIGINAL_G2_FRAGMENT_SHA256 = "9179ca7e3e60b51c488f22496cf3fbab9b5b78bb9a33ee7d1eab63a1330d8546"
+COMPOSITOR = ROOT / "runtime/shaders/g2_compositor_vita.glsl"
+
+
+def vita_compositor() -> str:
+    original = ROOT / "engine/subprojects/libntr/libraries/sim/src/shaders/g2_fragment.glsl"
+    if hashlib.sha256(original.read_bytes()).hexdigest() != ORIGINAL_G2_FRAGMENT_SHA256:
+        raise ValueError("The original G2 compositor changed; review runtime/shaders/g2_compositor_vita.glsl")
+    text = COMPOSITOR.read_text().replace("\r\n", "\n")
+    steps = ""
+    for k in range(4):
+        steps += f"""    // Priority step {k} (back to front): an OBJ above this BG, then the BG.
+    bg = bgOrder{k};
+    insertObj = !objDrawn && objPriority > Vitanum_select(bg, bgPriorities0, bgPriorities1, bgPriorities2, bgPriorities3);
+    take = insertObj && obj.a > 0.0;
+    back = take ? front : back;
+    backLayer = take ? frontLayer : backLayer;
+    front = take ? obj : front;
+    frontLayer = take ? 4.0 : frontLayer;
+    objDrawn = objDrawn || insertObj;
+    pixel = Vitanum_selectColor(bg, s0, s1, s2, s3);
+    take = Vitanum_bit(windowMask, Vitanum_pow2(bg)) > 0.5 && pixel.a > 0.0;
+    back = take ? front : back;
+    backLayer = take ? frontLayer : backLayer;
+    front = take ? pixel : front;
+    frontLayer = take ? bg : frontLayer;
+"""
+    if text.count("@UNROLLED_PRIORITY_STEPS@\n") != 1:
+        raise ValueError("Review the compositor priority-step placeholder")
+    return text.replace("@UNROLLED_PRIORITY_STEPS@\n", steps)
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -102,10 +136,17 @@ def main() -> None:
     for variable, name in SHADERS.items():
         text = adapt((source / f"{name}.glsl").read_text(), name)
         native = text
+        if name == "g2_fragment":
+            # The adapted original stays available as the reference program;
+            # the native build uses the equivalent straight-line compositor.
+            native = vita_compositor()
+            compositor_file = args.output.parent / "g2_compositor_vita.frag"
+            if not compositor_file.is_file() or compositor_file.read_text() != native:
+                compositor_file.write_text(native)
         if name.startswith("g2_"):
-            native = text.replace("#version 130", "")
+            native = native.replace("#version 130", "")
             native = re.sub(r"attribute vec[23] (position|texCoord);", "", native)
-            native = native.replace("varying vec2 fragTexCoord;", "")
+            native = re.sub(r"varying vec2 fragTexCoord;", "", native)
             native = re.sub(r"\bvec([234])\b", r"float\1", native)
             native = native.replace("texture2D(", "tex2D(")
             native = re.sub(r"\.t\b", ".y", native)

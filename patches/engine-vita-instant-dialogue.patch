@@ -1,0 +1,93 @@
+diff --git a/src/text.c b/src/text.c
+index 0d8040c092548056c75cef20368c57465d0de318..eb54bfbfdeaa1c05bfe191baf71e3b5d9df673f6 100644
+--- a/src/text.c
++++ b/src/text.c
+@@ -30,6 +30,11 @@
+ 
+ static u8 sPausePrinter = FALSE;
+ static SysTask *sTextPrinterTasks[MAX_TEXT_PRINTERS] = { 0 };
++#ifdef SDK_BUILD_VITA
++/* 0 remains the original synchronous static-label path. */
++#define VITANUM_INSTANT_DIALOGUE 0xFE
++static BOOL sInstantDialogue[MAX_TEXT_PRINTERS];
++#endif
+ static u16 sFontHalfRowLookupTable[4 * 4 * 4 * 4];
+ static u16 sBgColor, sFgColor, sShadowColor;
+ 
+@@ -76,6 +81,9 @@
+ 
+ static BOOL Text_IsPrinterTaskActive(u8 printerID)
+ {
++#ifdef SDK_BUILD_VITA
++    if (printerID >= MAX_TEXT_PRINTERS) return FALSE;
++#endif
+     return sTextPrinterTasks[printerID] != NULL;
+ }
+ 
+@@ -83,6 +91,9 @@
+ {
+     for (int i = 0; i < MAX_TEXT_PRINTERS; i++) {
+         sTextPrinterTasks[i] = NULL;
++#ifdef SDK_BUILD_VITA
++        sInstantDialogue[i] = FALSE;
++#endif
+     }
+ }
+ 
+@@ -93,6 +104,9 @@
+ 
+ void Text_RemovePrinter(u8 printerID)
+ {
++#ifdef SDK_BUILD_VITA
++    if (printerID >= MAX_TEXT_PRINTERS) return;
++#endif
+     Text_DestroyPrinterTask(printerID);
+ }
+ 
+@@ -195,9 +209,16 @@
+     Text_ZeroPrinterIconGfx(printer);
+ 
+     if (renderDelay != TEXT_SPEED_NO_TRANSFER && renderDelay != TEXT_SPEED_INSTANT) {
++#ifdef SDK_BUILD_VITA
++        if (renderDelay == VITANUM_INSTANT_DIALOGUE) printer->textSpeedBottom = 1;
++#endif
+         printer->textSpeedBottom--;
+         printer->textSpeedTop = 1;
+         printer->id = Text_CreatePrinterTask(SysTask_RunTextPrinter, printer, 1);
++#ifdef SDK_BUILD_VITA
++        if (printer->id < MAX_TEXT_PRINTERS)
++            sInstantDialogue[printer->id] = renderDelay == VITANUM_INSTANT_DIALOGUE;
++#endif
+         return printer->id;
+     }
+ 
+@@ -233,6 +254,29 @@
+ 
+     TextPrinter *printer = (TextPrinter *)data;
+ 
++#ifdef SDK_BUILD_VITA
++    if (sInstantDialogue[printer->id] && printer->callbackResult == 0) {
++        BOOL dirty = FALSE;
++        Text_GenerateFontHalfRowLookupTable(printer->template.fgColor, printer->template.bgColor, printer->template.shadowColor);
++        /* Batch glyphs, but yield at every page wait, scripted pause or callback.
++         * A budget keeps malformed text from monopolizing the game loop. */
++        for (unsigned int n = 0; n < 1024; ++n) {
++            printer->callbackParam = 0;
++            enum RenderResult result = TextPrinter_Render(printer);
++            if (result == RENDER_FINISH) {
++                if (dirty) Window_CopyToVRAM(printer->template.window);
++                Text_DestroyPrinterTask(printer->id);
++                return;
++            }
++            if (result == RENDER_PRINT) dirty = TRUE;
++            if (printer->callback != NULL)
++                printer->callbackResult = printer->callback(&printer->template, printer->callbackParam);
++            if (result != RENDER_PRINT || printer->callbackResult != 0) break;
++        }
++        if (dirty) Window_CopyToVRAM(printer->template.window);
++        return;
++    }
++#endif
+     if (printer->callbackResult == 0) {
+         printer->callbackParam = 0;
+         Text_GenerateFontHalfRowLookupTable(printer->template.fgColor, printer->template.bgColor, printer->template.shadowColor);

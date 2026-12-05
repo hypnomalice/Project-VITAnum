@@ -1,5 +1,7 @@
 param(
-    [ValidateRange(10, 600)][int]$TimeoutSeconds = 120
+    [ValidateRange(10, 600)][int]$TimeoutSeconds = 120,
+    # Show the emulator window instead of running it hidden.
+    [switch]$Visible
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,7 +22,7 @@ if (Test-Path -LiteralPath $pidPath) {
 }
 $testProcess = Start-Process -FilePath $runnerPath `
     -ArgumentList @('--frontend', 'sdl', '--keep-config', '--installed-path', 'VITANUM01') `
-    -WorkingDirectory (Split-Path -Parent $runnerPath) -WindowStyle Hidden `
+    -WorkingDirectory (Split-Path -Parent $runnerPath) -WindowStyle $(if ($Visible) { 'Normal' } else { 'Hidden' }) `
     -RedirectStandardOutput (Join-Path $testRoot 'emu-stdout.txt') `
     -RedirectStandardError (Join-Path $testRoot 'emu-stderr.txt') -PassThru
 $testProcess.Id | Set-Content -LiteralPath $pidPath
