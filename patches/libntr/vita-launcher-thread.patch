@@ -1,0 +1,23 @@
+diff --git a/libraries/os/src/os_thread.c b/libraries/os/src/os_thread.c
+index 62cdf01deacf3d48d0c35f3d1e1e379d20264b43..ecb5595002f6196786270a98badffec133841071 100644
+--- a/libraries/os/src/os_thread.c
++++ b/libraries/os/src/os_thread.c
+@@ -456,6 +456,18 @@
+ 
+     OS_SetCurrentThread(&OSi_LauncherThread);
+ 
++#ifdef SDK_BUILD_VITA
++    // The native entry thread does not pass through SIM_OS_RunThread.
++    // Register its real SDK context before game initialization uses mutexes,
++    // thread-local SDK data, or asynchronous filesystem/card operations.
++    pthread_mutex_lock(&osiThreadMutex);
++    s_threadList[s_curThreadListIdx].thread = &OSi_LauncherThread;
++    s_threadList[s_curThreadListIdx].threadId = SDL_GetThreadID(NULL);
++    OSi_LauncherThread.threadListIdx = s_curThreadListIdx;
++    s_curThreadListIdx = (s_curThreadListIdx + 1) % SIM_OS_THREAD_LIST_MAX;
++    pthread_mutex_unlock(&osiThreadMutex);
++#endif
++
+     #if defined(SDK_PORT) && defined(SDK_BUILD_OSX)
+     // The launcher does not pass through SIM_OS_RunThread(). Record it in
+     // thread-local storage so every OS_GetCurrentThread() is constant-time and

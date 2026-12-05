@@ -6,7 +6,7 @@ VITAnum uses the original game logic through the portable implementation in the 
 
 The central viewport is always 720×540 at x120, y2 on the 960×544 display. Its content, framing, and position must stay intact. Each side column is 120 pixels wide. Final side-panel artwork will be revisited after the game runtime works.
 
-`runtime/view.c` defines the immutable viewport and maps central display touches to the original 256×192 coordinates. Its headless check covers all 522,240 display pixels, rejects the side columns and borders, and verifies that every original touch coordinate can be reached. The Vita frame loop and menu routing still need to connect to this module.
+`runtime/view.c` defines the immutable viewport and maps central display touches to the original 256×192 coordinates. Its headless check covers all 522,240 display pixels, rejects the side columns and borders, and verifies that every original touch coordinate can be reached. The native input layer uses this mapping when the lower screen is displayed. Context-specific menu routing and side controls remain integration work.
 
 In the overworld, holding a button will show the original interactive Pokétch over the center. The button is still undecided. The side columns will eventually support user-selected information.
 
@@ -26,9 +26,11 @@ The current CMake targets build the fixed-point math, NitroSystem support librar
 
 Game and portable SDK targets use 32-bit enums, matching the original compiler's `-enum int` setting. VitaSDK otherwise defaults to compact enums. Compile-time assertions check the enum width alongside the original integer widths and Vita's 32-bit pointers.
 
-The remaining NitroSDK system libraries and platform/frontend symbols still need to be compiled and linked into the game executable. Integration work includes the Vita startup and frame loop, register storage and timing, resource paths and saves, single-context rendering, controller and touch input, and audio startup. The desktop display thread and its GL synchronization cannot simply be reused as the Vita frame loop. Desktop GLSL shaders also need adaptation and validation against VitaGL's translator.
+The local boot target links the portable SDK, communication libraries, and native frontend into the game executable. It initializes VitaGL on the game thread, adapts the original shaders, supplies register storage and timing, verifies/imports the ROM into the application data directory, and initializes controller, touch, and audio interfaces. Vita3K reaches the original `NitroMain`; this establishes startup progress, not correct gameplay or audio output. See the integration notes for current limits.
 
-The six desktop debug and inspector files are excluded from the Vita source list. Their dependencies must be resolved through the Vita frontend before final linking. Required game behavior must not be replaced by empty stubs to obtain a successful link.
+The native build uses resident overlay code rather than loading DS ARM machine code. The original game objects are already in the Vita executable, and the portable SDK maps named overlays to a single resident image. Application init/exit callbacks continue to own their original tasks, heaps, and resources. Nested users retain references to the image. Overlay transitions and static-state reuse still require gameplay testing.
+
+Desktop GUI and inspector implementations are excluded from the Vita source list. The boot target retains the original field-system accessors from `debug_field.c` in its game-support target. Required game behavior must not be replaced by empty stubs to obtain a successful link.
 
 The Vita patches in `patches/engine-vita-callbacks.patch` store static callback addresses in pointer-sized integers. The Bag getter preserves the existing 64-bit cancel sentinel when returning its result. The build applies these patches to the pinned engine checkout after verifying every original or already-patched Git blob hash. Unknown local changes are preserved and cause preparation to stop. Git reports the expected patched engine files as local submodule modifications; the pinned upstream commit does not change.
 
@@ -42,4 +44,4 @@ The Vita patches in `patches/engine-vita-callbacks.patch` store static callback 
 4. Integrate battle commands and move selection into the side columns while preserving the center.
 5. Check other menus and game modes, performance, suspend/resume, and longer play sessions.
 
-Only major milestones are pushed. Build success, headless checks, visual correctness, and gameplay verification are recorded separately. The physical Vita and Vita3K are unavailable for this work until Sophie changes those constraints.
+Only major milestones are pushed. Build success, headless checks, visual correctness, and gameplay verification are recorded separately. Sophie has authorized Vita3K testing in an isolated local profile. The physical Vita remains unavailable and must not be accessed.

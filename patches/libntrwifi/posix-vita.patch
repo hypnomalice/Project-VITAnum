@@ -1,0 +1,256 @@
+diff --git a/libraries/cps/src/network.c b/libraries/cps/src/network.c
+index cab8e3eb9de2606b26d815c352f077c77ceae344..fd2ea122f9481bb70f96b03f9e8d2adba63f6baf 100644
+--- a/libraries/cps/src/network.c
++++ b/libraries/cps/src/network.c
+@@ -5,7 +5,7 @@
+ #ifdef SDK_BUILD_WIN64
+ #include <winsock2.h>
+ #endif
+-#if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_NX) || defined(SDK_BUILD_OUNCE) || defined(SDK_BUILD_ORBIS) || defined(SDK_BUILD_PROSPERO)
++#if (defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)) || defined(SDK_BUILD_NX) || defined(SDK_BUILD_OUNCE) || defined(SDK_BUILD_ORBIS) || defined(SDK_BUILD_PROSPERO)
+ #include <errno.h>
+ #include <sys/socket.h>
+ #include <sys/select.h>
+@@ -20,6 +20,23 @@
+ #ifndef SDK_BUILD_ARM
+ #include <SDL2/SDL.h>
+ #include <SDL2/SDL_thread.h>
++#ifdef SDK_BUILD_VITA
++#include <psp2/net/netctl.h>
++#include <arpa/inet.h>
++
++static int Vitanum_CPSCreateSocket(int type)
++{
++  int descriptor = socket(AF_INET, type, 0);
++  if (descriptor >= 0) {
++    int enabled = 1;
++    if (setsockopt(descriptor, SOL_SOCKET, SO_NONBLOCK, &enabled, sizeof(enabled)) < 0) {
++      close(descriptor);
++      return -1;
++    }
++  }
++  return descriptor;
++}
++#endif
+ #endif
+ 
+ #include "nitroWiFi/cps.h"
+@@ -148,7 +165,7 @@
+ u8 WIN_EventTotal = 0;
+ #endif
+ 
+-#ifdef SDK_BUILD_LINUX
++#if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+ u8 WIN_SocketTotal = 0;
+ #define MAX_NUM_OPEN_SOCKETS 128
+ CPSSoc * WIN_SocketArray[MAX_NUM_OPEN_SOCKETS] = {0};
+@@ -183,7 +200,7 @@
+   WIN_EventTotal++;
+   SDL_UnlockMutex(s_SocketSharedMutex);
+   #endif
+-  #ifdef SDK_BUILD_LINUX
++  #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+   SDL_LockMutex(s_SocketSharedMutex);
+   WIN_SocketArray[WIN_SocketTotal] = aSoc;
+   WIN_SocketTotal++;
+@@ -261,7 +278,7 @@
+     }
+   }
+   #endif
+-  #ifdef SDK_BUILD_LINUX
++  #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+ 
+   while(TRUE)
+   {
+@@ -2725,7 +2742,7 @@
+     printf("network.c WinError: %d", WSAGetLastError());
+   }
+   #endif
+-  #ifdef SDK_BUILD_LINUX
++  #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+   server.sin_addr.s_addr = aSoc->remote_ip;
+   while(!s_SocThreadReady) {
+     SDL_Delay(1);
+@@ -3356,7 +3373,7 @@
+     #ifdef SDK_BUILD_WIN64
+     remote.sin_addr.S_un.S_addr = ADDR_ANY;
+     #endif
+-    #ifdef SDK_BUILD_LINUX
++    #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+     remote.sin_addr.s_addr = INADDR_ANY;
+     #endif
+     remote.sin_family = AF_INET;
+@@ -3375,7 +3392,7 @@
+       #ifdef SDK_BUILD_WIN64
+       closesocket(mySoc->WIN_socket);
+       #endif
+-      #ifdef SDK_BUILD_LINUX
++      #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+       close(mySoc->WIN_socket);
+       #endif
+       mySoc->WIN_socket = 0;
+@@ -3388,8 +3405,14 @@
+       char setting = 1;
+       setsockopt(mySoc->WIN_socket, SOL_SOCKET, SO_REUSEADDR, &setting, sizeof(int));
+       #endif
+-      #ifdef SDK_BUILD_LINUX
+-      mySoc->WIN_socket = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK, 0);
++      #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
++      mySoc->WIN_socket = 
++#ifdef SDK_BUILD_VITA
++        Vitanum_CPSCreateSocket(SOCK_DGRAM)
++#else
++        socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK, 0)
++#endif
++;
+       setsockopt(mySoc->WIN_socket, SOL_SOCKET, SO_REUSEADDR, &(int){1}, sizeof(int));
+       #endif
+     } else {
+@@ -3397,8 +3420,14 @@
+       #ifdef SDK_BUILD_WIN64
+       mySoc->WIN_socket = socket(AF_INET, SOCK_STREAM, 0);
+       #endif
+-      #ifdef SDK_BUILD_LINUX
+-      mySoc->WIN_socket = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
++      #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
++      mySoc->WIN_socket = 
++#ifdef SDK_BUILD_VITA
++        Vitanum_CPSCreateSocket(SOCK_STREAM)
++#else
++        socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0)
++#endif
++;
+       #endif
+     }
+ 
+@@ -3418,7 +3447,7 @@
+       printf("network.c WinError: %d\n", WSAGetLastError());
+     }
+     #endif
+-    #ifdef SDK_BUILD_LINUX
++    #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+     if(status != 0) {
+       printf("network.c Socket Error during bind() %d. RemotePort %d\n", errno, mySoc->remote_port);
+     } else {
+@@ -3474,8 +3503,14 @@
+     //#ifdef SDK_BUILD_WIN64
+     //mySoc->WIN_socket = socket(AF_INET, SOCK_DGRAM, 0);
+     //#endif
+-    //#ifdef SDK_BUILD_LINUX
+-    //mySoc->WIN_socket = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK, 0);
++    //#if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
++    //mySoc->WIN_socket = 
++#ifdef SDK_BUILD_VITA
++        Vitanum_CPSCreateSocket(SOCK_DGRAM)
++#else
++        socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK, 0)
++#endif
++;
+     //#endif
+   }
+   return;
+@@ -3858,7 +3893,7 @@
+     mySoc->remote_port_bound = 0;
+     mySoc->remote_ip_bound = 0;
+   #endif
+-    #ifdef SDK_BUILD_LINUX
++    #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+     SDL_LockMutex(s_SocketSharedMutex);
+     for(int i=0; i < MAX_NUM_OPEN_SOCKETS; i++) {
+       if(WIN_SocketArray[i] == mySoc) {
+@@ -3882,7 +3917,7 @@
+     }
+     SDL_UnlockMutex(s_SocketThreadStartupMutex);
+     #endif
+-    #ifdef SDK_BUILD_LINUX
++    #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+     SDL_LockMutex(s_SocketThreadStartupMutex);
+     if(WIN_SocketTotal > 0 && WIN_socThread == NULL) {
+       WIN_socThread = SDL_CreateThread( WIN_CPS_SocThreadFunc, "CPS_SocThread", NULL );
+@@ -4087,6 +4122,14 @@
+ 
+   freeifaddrs(ifap);
+   #endif
++  #ifdef SDK_BUILD_VITA
++  SceNetCtlInfo info;
++  struct in_addr local;
++  if (sceNetCtlInetGetInfo(SCE_NETCTL_INFO_GET_IP_ADDRESS, &info) >= 0
++      && inet_pton(AF_INET, info.ip_address, &local) == 1) {
++    CPSMyIp = CPS_htonl(local.s_addr);
++  }
++  #endif
+   #if SDK_BUILD_WIN64
+ 
+   HOSTENT *hp=NULL;
+@@ -4318,7 +4361,7 @@
+ 
+ u32 CPSi_TcpConnectRaw(CPSSoc *soc)
+ {
+-#if (defined(SDK_BUILD_WIN64) || defined(SDK_BUILD_LINUX))
++#if (defined(SDK_BUILD_WIN64) || (defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)))
+   struct sockaddr_in theSockaddr;
+ 
+   theSockaddr.sin_family = AF_INET;
+@@ -4330,7 +4373,7 @@
+   #ifdef SDK_BUILD_WIN64
+   FD_SET WriteSet;
+   #endif
+-  #ifdef SDK_BUILD_LINUX
++  #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+   fd_set WriteSet;
+   #endif
+   int peerNameLen = sizeof(theSockaddr);
+@@ -4349,7 +4392,7 @@
+       printf("CPSi_TcpConnectRaw select WinError %d\n", WSAGetLastError());
+     }
+     #endif
+-    #ifdef SDK_BUILD_LINUX
++    #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+     int connectStatus = connect(soc->WIN_socket, (struct sockaddr *)&theSockaddr, sizeof(theSockaddr));
+     if(connectStatus != 0 && errno != EINPROGRESS) {
+       printf("CPSi_TcpConnectRaw socket error: %d\n", errno);
+@@ -4365,7 +4408,7 @@
+       #ifdef SDK_BUILD_WIN64
+       getpeername(soc->WIN_socket, (SOCKADDR*)&theSockaddr, &peerNameLen) == SOCKET_ERROR
+       #endif
+-      #ifdef SDK_BUILD_LINUX
++      #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+       getpeername(soc->WIN_socket, (struct sockaddr *)&theSockaddr, &peerNameLen) != 0
+       #endif
+       ) {
+@@ -4491,7 +4534,7 @@
+   //local_10 = buf;
+   //local_8 = buf2;
+   local_4 = len2;
+-#if (defined(SDK_BUILD_WIN64) || defined(SDK_BUILD_LINUX))
++#if (defined(SDK_BUILD_WIN64) || (defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)))
+ //TODO: Use more of the actual logic. For now on simulator platforms we just wrap OS sockets
+   //PCPORT_TODO: Send the data
+ 
+@@ -4501,7 +4544,7 @@
+   #ifdef SDK_BUILD_WIN64
+   server.sin_addr.S_un.S_addr = soc->remote_ip;
+   #endif
+-  #ifdef SDK_BUILD_LINUX
++  #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+   server.sin_addr.s_addr = soc->remote_ip;
+   #endif
+   int sendOk;
+@@ -4512,7 +4555,7 @@
+       #ifdef SDK_BUILD_WIN64
+       sendOk == SOCKET_ERROR
+       #endif
+-      #ifdef SDK_BUILD_LINUX
++      #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+       sendOk < 0
+       #endif
+      )
+@@ -4536,7 +4579,7 @@
+         printf("CPSi_TcpWrite2Raw WinError: %d", WSAGetLastError());
+       }
+       #endif
+-      #ifdef SDK_BUILD_LINUX
++      #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_VITA)
+       //TODO Linux support for reconnecting.
+       printf("CPSi_TcpWrite2Raw error %d. Trying to reconnect.\n", errno);
+       if(retries < 5) {

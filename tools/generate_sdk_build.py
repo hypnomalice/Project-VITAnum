@@ -82,6 +82,7 @@ def main() -> int:
             includes.append(directory / "include")
     sources = list(dict.fromkeys(path for paths in inventory.values() for path in paths))
     replacements = apply_sdk_patches(output / "patched")
+    includes.insert(0, output / "patched/include")
     sources = [replacements.get(path.relative_to(sdk).as_posix(), path) for path in sources]
     content = ""
     for name, paths in (("VITANUM_NITRO_SOURCES", sources), ("VITANUM_NITRO_DEFINITIONS", definitions), ("VITANUM_NITRO_INCLUDES", includes), ("VITANUM_NITRO_PATCH_INPUTS", [sdk / name for name in replacements])):

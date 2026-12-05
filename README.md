@@ -12,7 +12,7 @@ The planned Vita interface preserves Platinum's original artwork, menus, and tou
 
 The first milestone is the native build foundation. All 1,020 original game C sources cross-compile for Vita, with the original enum and character layout checked. The renderer and audio sources compile against the Vita libraries, and the native ROM tools link as ARM executables. The shared ROM validator, resource importer, and fixed-center touch mapping pass headless PC checks.
 
-The game executable and playable VPK are still being developed. Remaining SDK, startup, rendering, input, audio, and save integration work is described in [the porting plan](docs/PORTING.md). [Validation details](docs/VALIDATION.md) distinguish build checks from gameplay verification.
+The local integration build links a native game executable and produces a ROM-free boot-test VPK. An isolated Vita3K run verifies/imports the supplied ROM and reaches Platinum's original title screen with “PRESS START.” Copyright and opening graphics are visible, and audio is audible. Some scenes retain black/magenta artifacts and audio stutters; gameplay, saves, input, and Vita performance remain unverified. The physical Vita has not been used. See [local integration](docs/LOCAL-INTEGRATION.md) and [the porting plan](docs/PORTING.md).
 
 ## Game data
 
@@ -43,7 +43,7 @@ python3 tools/build_vita.py --sdk --game-support --renderer --link-checks --jobs
 python3 tools/check_vita_build.py --sdk --game-support --renderer --link-checks
 ```
 
-Dependencies install into project-local prefixes. The build produces game objects and native support libraries. The optional renderer target checks the original renderer against VitaGL's API. Link checks produce ARM ROM-tool executables without running them. There is no playable VPK target yet.
+Dependencies install into project-local prefixes. The build produces game objects and native support libraries. The optional renderer target checks the original renderer against VitaGL's API. Link checks produce ARM ROM-tool executables without running them. Add `--boot` to both build and inspection commands for the experimental `build-runtime/vitanum-boot.vpk` target. It contains only executable code and application metadata; it is not yet a playable release.
 
 The subsequent [local integration checkpoint](docs/LOCAL-INTEGRATION.md) adds the portable SDK and game helper builds. It remains local until the next major milestone.
 

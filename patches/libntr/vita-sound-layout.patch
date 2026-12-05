@@ -1,0 +1,44 @@
+diff --git a/include/nitro/snd/common/bank.h b/include/nitro/snd/common/bank.h
+index 36d0358958fd516a0d79820669b14b38b7d2f29f..a4a82f0fab5752912a9533d5d9e65157eae85fee 100644
+--- a/include/nitro/snd/common/bank.h
++++ b/include/nitro/snd/common/bank.h
+@@ -43,7 +43,7 @@
+ } WIN_SNDWaveArcLink;
+ #endif
+ 
+-#ifdef SDK_PORT
++#if defined(SDK_PORT) && !defined(SDK_BUILD_VITA)
+ typedef struct SNDWaveArc
+ {
+ 	struct SNDBinaryFileHeader fileHeader;
+diff --git a/libraries/snd/src/snd_bank.c b/libraries/snd/src/snd_bank.c
+index c85201b4d3794a3bf3cd47333c6656c8f14d4298..8bafa3a29ea6efd7369e7bbaea95adec03551fad 100644
+--- a/libraries/snd/src/snd_bank.c
++++ b/libraries/snd/src/snd_bank.c
+@@ -192,7 +192,7 @@
+     case SND_INST_NULL:
+     {
+         #ifdef SDK_PORT
+-        const SNDInstParam * param = (const SNDInstParam *)((u8 *)bank + instOffset + 32);
++        const SNDInstParam * param = (const SNDInstParam *)((u8 *)bank + instOffset + (sizeof(SNDWaveArcLink) - sizeof(WIN_SNDWaveArcLink)) * SND_BANK_TO_WAVEARC_MAX);
+         #else
+         const SNDInstParam * param = (const SNDInstParam *)((u8 *)bank + instOffset);
+         #endif
+@@ -203,7 +203,7 @@
+     case SND_INST_DRUM_SET:
+     {
+         #ifdef SDK_PORT
+-        const SNDDrumSet * drumSet = (const SNDDrumSet *)((u8 *)bank + instOffset + 32);
++        const SNDDrumSet * drumSet = (const SNDDrumSet *)((u8 *)bank + instOffset + (sizeof(SNDWaveArcLink) - sizeof(WIN_SNDWaveArcLink)) * SND_BANK_TO_WAVEARC_MAX);
+         #else
+         const SNDDrumSet * drumSet = (const SNDDrumSet *)((u8 *)bank + instOffset);
+         #endif
+@@ -222,7 +222,7 @@
+     {
+         int index = 0;
+         #ifdef SDK_PORT
+-        const SNDKeySplit * keySplit = (const SNDKeySplit *)((u8 *)bank + instOffset + 32);
++        const SNDKeySplit * keySplit = (const SNDKeySplit *)((u8 *)bank + instOffset + (sizeof(SNDWaveArcLink) - sizeof(WIN_SNDWaveArcLink)) * SND_BANK_TO_WAVEARC_MAX);
+         #else
+         const SNDKeySplit * keySplit = (const SNDKeySplit *)((u8 *)bank + instOffset);
+         #endif

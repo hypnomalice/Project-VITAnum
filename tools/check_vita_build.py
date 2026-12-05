@@ -17,6 +17,8 @@ ABI_TARGETS = {
     "platinum_game", "platinum_fx", "platinum_nitrosystem", "platinum_audio",
     "platinum_renderer", "platinum_nitro", "platinum_registers",
     "platinum_runtime_util", "platinum_game_support", "vitanum_crypto",
+    "platinum_frontend", "platinum_wifi", "platinum_dwc", "platinum_voice",
+    "platinum_game_hooks", "vitanum",
 }
 
 
@@ -32,6 +34,7 @@ def main() -> int:
     parser.add_argument("--game-support", action="store_true")
     parser.add_argument("--renderer", action="store_true")
     parser.add_argument("--link-checks", action="store_true")
+    parser.add_argument("--boot", action="store_true", help="Also inspect the fully linked native game")
     args = parser.parse_args()
     try:
         build = args.build_dir.resolve()
@@ -58,7 +61,9 @@ def main() -> int:
             if target == "platinum_game":
                 require("-DLINK_PPWLOBBY" in arguments, f"Missing lobby ABI flag for {source}")
         game = sources.get("platinum_game", [])
-        require(len(game) == len(set(game)) == 1020, f"Expected 1020 distinct game sources, found {len(game)}")
+        expected_game_sources = 1019 if args.boot else 1020
+        require(len(game) == len(set(game)) == expected_game_sources,
+                f"Expected {expected_game_sources} distinct game sources, found {len(game)}")
         archives = ["libplatinum_fx.a", "libplatinum_nitrosystem.a", "libplatinum_audio.a",
                     "libvitanum_assets.a", "libvitanum_view.a", "rom/libvitanum_rom.a"]
         if args.renderer:
@@ -71,6 +76,11 @@ def main() -> int:
             archives.append("libplatinum_game_support.a")
         if args.sdk or args.game_support:
             archives.append("libvitanum_crypto.a")
+        if args.boot:
+            for target, count in (("platinum_wifi", 28), ("platinum_dwc", 129), ("platinum_voice", 12)):
+                require(len(sources.get(target, [])) == count, f"Expected {count} original sources for {target}")
+            archives += ["libplatinum_frontend.a", "libplatinum_wifi.a", "libplatinum_dwc.a",
+                         "libplatinum_voice.a", "libplatinum_game_hooks.a", "libplatinum_trainer_ai.a"]
         for name in archives:
             path = build / name
             require(path.is_file() and path.stat().st_size > 0, f"Missing archive: {path}")
@@ -82,16 +92,21 @@ def main() -> int:
         abi = subprocess.check_output([readelf, "-A", str(build / "CMakeFiles/platinum_fx.dir/abi.c.obj")], text=True)
         require(bool(re.search(r"Tag_ABI_enum_size:\s+int", abi)), "Game enums must occupy 32 bits")
         require("Tag_ABI_VFP_args: VFP registers" in abi, "Expected hard-float calling convention")
+        executables = []
         if args.link_checks:
-            for executable in ("vitanum-rom-linkcheck", "vitanum-import-linkcheck"):
-                header = subprocess.check_output([readelf, "-h", str(build / executable)], text=True)
-                require("ELF32" in header and bool(re.search(r"Machine:\s+ARM", header))
-                        and "hard-float ABI" in header, f"Unexpected executable format: {executable}")
+            executables += ["vitanum-rom-linkcheck", "vitanum-import-linkcheck"]
+        if args.boot:
+            executables.append("vitanum")
+        for executable in executables:
+            header = subprocess.check_output([readelf, "-h", str(build / executable)], text=True)
+            require("ELF32" in header and bool(re.search(r"Machine:\s+ARM", header))
+                    and "hard-float ABI" in header, f"Unexpected executable format: {executable}")
         report = {
             "scope": "Cross-build inspection only; no target executable was run.",
             "game_sources": len(game), "source_counts": {name: len(paths) for name, paths in sorted(sources.items())},
             "enum_bits": 32, "signed_char": True, "arm_hard_float": True,
             "archives": archives, "native_rom_link_checks": args.link_checks,
+            "native_game_link": args.boot,
         }
         (build / "validation.json").write_text(json.dumps(report, indent=2) + "\n")
         print(f"Verified {len(game)} game sources, original enum/char ABI, and {len(archives)} ARM archives.")

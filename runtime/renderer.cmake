@@ -26,11 +26,24 @@ endif()
 if(NOT HANDLER_CONTENT STREQUAL PREVIOUS_HANDLER)
     file(WRITE "${VITA_HANDLER}" "${HANDLER_CONTENT}")
 endif()
+set(SHADER_SOURCE "${SIM_SOURCE}/sim_shaders.cpp")
+if(VITANUM_BUILD_BOOT)
+    set(SHADER_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/renderer/vita_shaders.cpp")
+    execute_process(
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/generate_vita_shaders.py" "${SHADER_SOURCE}"
+        RESULT_VARIABLE SHADER_GENERATION_RESULT)
+    if(NOT SHADER_GENERATION_RESULT EQUAL 0)
+        message(FATAL_ERROR "The original game shader interfaces could not be adapted")
+    endif()
+    file(GLOB ORIGINAL_SHADERS CONFIGURE_DEPENDS "${SIM_SOURCE}/shaders/*.glsl")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ORIGINAL_SHADERS}
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/generate_vita_shaders.py")
+endif()
 add_library(platinum_renderer STATIC
     "${SIM_SOURCE}/g3_draw.cpp"
     "${VITA_HANDLER}"
     "${SIM_SOURCE}/sim_g2.cpp"
-    "${SIM_SOURCE}/sim_shaders.cpp")
+    "${SHADER_SOURCE}")
 target_compile_features(platinum_renderer PRIVATE cxx_std_17)
 # Match the upstream GCC safeguards for the portable register implementation.
 target_compile_options(platinum_renderer PRIVATE -fno-strict-aliasing -fno-toplevel-reorder)

@@ -1,0 +1,110 @@
+#include "vita_platform.h"
+#include "assets.h"
+#include <nitro.h>
+#include <nitro/snd/common/exchannel.h>
+#include <nitro/snd/common/seq.h>
+#include <nitro/wm/ARM7/wm_sp.h>
+#include <simulator/sim.h>
+#include <simulator/sim_net.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <cerrno>
+
+extern "C" void NitroMain(void);
+extern "C" FILE *RomImport_OpenAsset(const char *);
+extern u8 s_mosaicTable[16][256];
+
+extern "C" {
+unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
+unsigned int _pthread_stack_default_user = 256 * 1024;
+}
+
+static bool EnsureDirectory(const char *path)
+{
+    struct stat info;
+    if (stat(path, &info) == 0) return S_ISDIR(info.st_mode);
+    return errno == ENOENT && mkdir(path, 0777) == 0;
+}
+
+static bool PrepareFirmware(void)
+{
+    /* Synthetic user settings, never a Nintendo firmware dump. Preserve an
+     * existing settings file; the original DWC code owns its later updates. */
+    struct stat info;
+    if (stat("firmware.bin", &info) == 0) return info.st_size >= 1584;
+    if (errno != ENOENT) return false;
+    unsigned char bytes[1584] = {};
+    bytes[0x20] = 0xc0;
+    FILE *file = fopen("firmware.bin", "wb");
+    if (!file) return false;
+    bool ok = fwrite(bytes, 1, sizeof(bytes), file) == sizeof(bytes);
+    return fclose(file) == 0 && ok;
+}
+
+int main(int, char **)
+{
+    if (!EnsureDirectory("ux0:data/VITAnum") || chdir("ux0:data/VITAnum") != 0) return EXIT_FAILURE;
+    FILE *log = fopen("boot.log", "w");
+    if (!log || fclose(log) != 0) return EXIT_FAILURE;
+    if (!freopen("boot.log", "a", stdout) || !freopen("boot.log", "a", stderr)) return EXIT_FAILURE;
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    setvbuf(stderr, nullptr, _IONBF, 0);
+    Vitanum_Log("native startup; ROM and saves remain in ux0:data/VITAnum");
+
+    if (!Vitanum_PlatformInit()) Vitanum_Fatal("Platform initialization failed");
+    char error[512];
+    if (!Vitanum_ImportGameData("platinum.nds", ".", error, sizeof(error))) Vitanum_Fatal(error);
+    Vitanum_Log("supported ROM verified and game resources prepared");
+    if (!PrepareFirmware()) Vitanum_Fatal("Unable to prepare local user settings");
+
+    Vitanum_InitializeRegisters();
+    FILE *header = RomImport_OpenAsset("header.bin");
+    if (!header) Vitanum_Fatal("Missing verified game header");
+    bool headerOK = fread((void *)HW_ROM_HEADER_BUF, 1, 0x160, header) == 0x160;
+    fclose(header);
+    if (!headerOK) Vitanum_Fatal("Truncated game header");
+
+    SIM_config_type *config = SIM_GetConfigPtr();
+    memset(config, 0, sizeof(*config));
+    config->internalResolutionScale = 1;
+    config->vsyncEnabled = TRUE;
+    config->frameRateMode = SIM_CONFIG_FRAME_RATE_60;
+    config->movementSpeed = 2;
+    config->battleSpeed = 2;
+    config->cameraDistance = 1;
+    config->monitor = 1;
+    config->skipIntroMode = SIM_CONFIG_SKIP_INTRO_NONE;
+    config->macAddr[0] = 0x02; // Local identifier; no physical or network MAC is read.
+    config->macAddr[5] = 1;
+    const u16 nickname[] = {'P', 'l', 'a', 'y', 'e', 'r', 0};
+    memcpy(config->osNvramConfig.ncd.owner.nickname.str, nickname, sizeof(nickname));
+    config->osNvramConfig.ncd.owner.nickname.length = 6;
+    config->osNvramConfig.ncd.option.language = 1;
+    config->osNvramConfig.ncd.option.input_nickname = TRUE;
+    config->osNvramConfig.ncd.option.input_favoriteColor = TRUE;
+    config->osNvramConfig.ncd.option.input_language = TRUE;
+    config->osNvramConfig.ncd.option.input_tp = TRUE;
+    config->osNvramConfig.ncd.option.input_rtc = TRUE;
+    SIM_Config_SetOSNVRAMConfig(config);
+
+    for (unsigned int size = 0; size < 16; ++size)
+        for (unsigned int position = 0; position < 256; ++position)
+            s_mosaicTable[size][position] = position % (size + 1);
+    SIM_pxiInit();
+    SND_ExChannelInit();
+    SND_SeqInit();
+    if (!SDL_CreateThread(SIM_procPxiThread, "PXI", nullptr)
+        || !SDL_CreateThread(SIM_procPxi7to9Thread, "PXI7to9", nullptr)) {
+        Vitanum_Fatal("Unable to start game system workers");
+    }
+    WM_sp_SIM_init();
+    SIM_Net_Init(); // Disconnected state only; no socket, server, or network worker is started.
+    SIM_RenderInit(nullptr);
+    Vitanum_Log("entering original NitroMain");
+    NitroMain();
+    Vitanum_Fatal("The original game main loop returned unexpectedly");
+    return EXIT_FAILURE;
+}

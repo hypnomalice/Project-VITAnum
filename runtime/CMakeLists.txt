@@ -12,6 +12,16 @@ find_package(SDL2 CONFIG REQUIRED PATHS "${VITANUM_DEPENDENCY_PREFIX}/lib/cmake/
 include(assets.cmake)
 
 set(LIBNTR_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../engine/subprojects/libntr")
+set(SDK_OVERRIDE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/sdk/patched")
+file(GLOB SDK_COMPAT_PATCHES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../patches/libntr/*.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SDK_COMPAT_PATCHES}
+    "${CMAKE_CURRENT_SOURCE_DIR}/../tools/apply_sdk_patches.py"
+    "${LIBNTR_ROOT}/include/nitro/snd/common/bank.h")
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/apply_sdk_patches.py"
+    "${SDK_OVERRIDE_ROOT}" RESULT_VARIABLE SDK_COMPAT_RESULT)
+if(NOT SDK_COMPAT_RESULT EQUAL 0)
+    message(FATAL_ERROR "The Vita SDK compatibility overrides could not be prepared")
+endif()
 set(FX_CONSTANTS "${CMAKE_CURRENT_BINARY_DIR}/include/nitro/fx/fx_const.h")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/include/nitro/fx")
 add_custom_command(
@@ -45,6 +55,7 @@ target_compile_options(platinum_fx PUBLIC -fno-short-enums -fsigned-char)
 target_compile_definitions(platinum_fx PUBLIC
     SDK_PORT SDK_X86 SDK_TS SDK_4M SDK_FINALROM NNS_FINALROM _NITRO SDK_BUILD_VITA SDK_VERSION_MAJOR=4)
 target_include_directories(platinum_fx PUBLIC
+    "${SDK_OVERRIDE_ROOT}/include"
     "${LIBNTR_ROOT}/include"
     "${CMAKE_CURRENT_BINARY_DIR}/include"
     "${VITANUM_DEPENDENCY_PREFIX}/include")
@@ -134,3 +145,19 @@ endif()
 if(VITANUM_BUILD_GAME_SUPPORT)
     include(game_support.cmake)
 endif()
+
+option(VITANUM_BUILD_BOOT "Build the native game startup and experimental boot-test VPK" OFF)
+if(VITANUM_BUILD_BOOT)
+    include(boot.cmake)
+endif()
+
+# Common and optional SDK targets share compatibility-patch inputs. Ninja's
+# generated missing-input rules require each path to appear only once.
+get_property(VITA_CONFIGURE_INPUT_PATHS DIRECTORY PROPERTY CMAKE_CONFIGURE_DEPENDS)
+set(VITA_CONFIGURE_INPUTS)
+foreach(VITA_INPUT IN LISTS VITA_CONFIGURE_INPUT_PATHS)
+    get_filename_component(VITA_INPUT_ABSOLUTE "${VITA_INPUT}" ABSOLUTE)
+    list(APPEND VITA_CONFIGURE_INPUTS "${VITA_INPUT_ABSOLUTE}")
+endforeach()
+list(REMOVE_DUPLICATES VITA_CONFIGURE_INPUTS)
+set_property(DIRECTORY PROPERTY CMAKE_CONFIGURE_DEPENDS ${VITA_CONFIGURE_INPUTS})
