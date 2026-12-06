@@ -2,7 +2,6 @@
 #include "battle_controls.h"
 static VitanumBattleControls sControls;
 static int sTouchHeld,sPending=-1;
-static int sLastBottomAction=2;
 VitanumBattleControls *Vitanum_BattleControls(void) { return &sControls; }
 void Vitanum_BattleControlsSetDockMode(int enabled) {
     int want=!!enabled;
@@ -56,59 +55,58 @@ int Vitanum_BattleControlsOpen(unsigned mode,unsigned allowed,uintptr_t owner,in
     return changed;
 }
 static void DockTouch(int x,int y) {
-    /* Option A Bottom Command Dock occupies y = 422..543 (960x122, mapped to 960x144 canvas). */
-    if (y<422 || y>=544 || x<0 || x>=960) return;
-    int dy=(y-422)*144/122;
+    /* Concept B Bottom Command Zone occupies y = 418..543 (exact 960x126 1:1 pixels). */
+    if (y<418 || y>=544 || x<0 || x>=960) return;
+    int dy=y-418;
     int footer=Vitanum_BattleFooterIndex(sControls.mode);
     if (sControls.mode==VITANUM_BATTLE_ACTIONS) {
-        /* Right cluster: FIGHT (504..947, dy 12..69), BAG/POKEMON/RUN (dy 78..131). */
-        if (x>=504 && x<948 && dy>=12 && dy<70 && enabled(0)) {
-            sControls.focus=0; ++sControls.revision;
-            sPending=Vitanum_BattleCellIndex(sControls.mode,0);
-            return;
-        }
-        if (dy>=78 && dy<132) {
-            static const int bx[3]={504,655,806};
-            for (int i=0;i<3;++i) {
-                if (x>=bx[i] && x<bx[i]+142 && enabled(i+1)) {
-                    sControls.focus=(unsigned)(i+1); sLastBottomAction=i+1; ++sControls.revision;
-                    sPending=Vitanum_BattleCellIndex(sControls.mode,i+1);
-                    return;
-                }
+        /* Right 2x2 Platinum Command Window: x=580..951, dy=6..119
+         * [0: FIGHT (top-left)]    [1: BAG (top-right)]
+         * [2: POKEMON (bot-left)]  [3: RUN (bot-right)] */
+        if (x>=580 && x<952 && dy>=6 && dy<120) {
+            int col=(x>=766) ? 1 : 0;
+            int row=(dy>=63) ? 1 : 0;
+            int cell=row*2+col;
+            if (enabled(cell)) {
+                sControls.focus=(unsigned)cell; ++sControls.revision;
+                sPending=Vitanum_BattleCellIndex(sControls.mode,cell);
             }
         }
-        return;
-    }
-    /* Top-right BACK pill for Moves / Targets: x=832..947, dy=12..59. */
-    if (footer>=0 && (sControls.allowed&(1u<<footer)) && x>=832 && x<948 && dy>=12 && dy<60) {
-        sPending=footer; ++sControls.revision;
         return;
     }
     if (sControls.mode==VITANUM_BATTLE_MOVES) {
-        /* 1x4 Move Strip: 4 equal buttons (228x64, 8px gap) at x=12,248,484,720, dy=68..131. */
-        if (dy>=68 && dy<132) {
-            for (int i=0;i<4;++i) {
-                int bx=12+i*236;
-                if (x>=bx && x<bx+228 && enabled(i)) {
-                    /* Touch safeguard: first tap highlights & previews; second tap confirms! */
-                    if (sControls.focus==(unsigned)i) {
-                        sPending=Vitanum_BattleCellIndex(sControls.mode,i);
-                    } else {
-                        sControls.focus=(unsigned)i;
-                        ++sControls.revision;
-                    }
-                    return;
+        /* Right info window bottom-right BACK area: x=850..951, dy=6..44 */
+        if (footer>=0 && (sControls.allowed&(1u<<footer)) && x>=840 && x<952 && dy>=6 && dy<48) {
+            sPending=footer; ++sControls.revision;
+            return;
+        }
+        /* Left 2x2 Platinum Move Window: x=8..623, dy=6..119 */
+        if (x>=8 && x<624 && dy>=6 && dy<120) {
+            int col=(x>=316) ? 1 : 0;
+            int row=(dy>=63) ? 1 : 0;
+            int cell=row*2+col;
+            if (enabled(cell)) {
+                /* Touch safeguard: first tap highlights & shows PP/Type/PWR; second tap confirms! */
+                if (sControls.focus==(unsigned)cell) {
+                    sPending=Vitanum_BattleCellIndex(sControls.mode,cell);
+                } else {
+                    sControls.focus=(unsigned)cell;
+                    ++sControls.revision;
                 }
             }
         }
         return;
     }
-    /* Targets / Choices / Pal Park / Stop: horizontal buttons in dy=68..131. */
+    /* Targets / Choices / Pal Park / Stop: horizontal cells inside y=418..543 */
+    if (footer>=0 && (sControls.allowed&(1u<<footer)) && x>=832 && x<952 && dy>=6 && dy<48) {
+        sPending=footer; ++sControls.revision;
+        return;
+    }
     int count=Vitanum_BattleCellCount(sControls.mode);
-    if (dy>=68 && dy<132 && count>0) {
-        int gap=8, w=(936-gap*(count-1))/count;
+    if (dy>=52 && dy<120 && count>0) {
+        int gap=8, w=(944-gap*(count-1))/count;
         for (int i=0;i<count;++i) {
-            int bx=12+i*(w+gap);
+            int bx=8+i*(w+gap);
             if (x>=bx && x<bx+w && enabled(i)) {
                 sControls.focus=(unsigned)i; ++sControls.revision;
                 sPending=Vitanum_BattleCellIndex(sControls.mode,i);
@@ -147,44 +145,32 @@ void Vitanum_BattleControlsFocus(int index) {
 }
 static int DockInput(unsigned pressed,int canCancelAction) {
     int old=(int)sControls.focus,next=old;
-    if (sControls.mode==VITANUM_BATTLE_ACTIONS) {
-        if (pressed&0x80) { /* DOWN: FIGHT -> bottom row (remember last column) */
-            if (old==0) {
-                int order[3]={sLastBottomAction,2,1};
-                for (int i=0;i<3;++i) if (enabled(order[i])) { next=order[i]; break; }
-                if (next==old && enabled(3)) next=3;
-            }
-        } else if (pressed&0x40) { /* UP: bottom row -> FIGHT */
-            if (old>=1 && enabled(0)) next=0;
+    if (sControls.mode==VITANUM_BATTLE_ACTIONS || sControls.mode==VITANUM_BATTLE_MOVES) {
+        /* Natural 2x2 Pokémon RPG grid navigation:
+         * [0] [1]
+         * [2] [3] */
+        if (pressed&0x40) { /* UP */
+            int cand=(old>=2) ? (old-2) : old;
+            if (enabled(cand)) next=cand;
+        } else if (pressed&0x80) { /* DOWN */
+            int cand=(old<2) ? (old+2) : old;
+            if (enabled(cand)) next=cand;
+            else if (old<2 && enabled((old^1)+2)) next=(old^1)+2;
         } else if (pressed&0x20) { /* LEFT */
-            if (old==0) {
-                if (enabled(1)) next=1;
-            } else {
-                for (int step=1;step<=3;++step) {
-                    int cand=1+((old-1+3-step)%3);
-                    if (enabled(cand)) { next=cand; break; }
-                }
-            }
+            int cand=old&~1;
+            if (enabled(cand)) next=cand;
         } else if (pressed&0x10) { /* RIGHT */
-            if (old==0) {
-                if (enabled(3)) next=3;
-            } else {
-                for (int step=1;step<=3;++step) {
-                    int cand=1+((old-1+step)%3);
-                    if (enabled(cand)) { next=cand; break; }
-                }
-            }
+            int cand=old|1;
+            if (enabled(cand)) next=cand;
         }
-        if (next>=1 && next<=3) sLastBottomAction=next;
     } else {
-        /* 1x4 Move Strip / Targets / Choices: horizontal wrap-around skipping empty slots! */
         int count=Vitanum_BattleCellCount(sControls.mode);
-        if (pressed&0x20) { /* LEFT wrap-around */
+        if (pressed&0x20) {
             for (int step=1;step<=count;++step) {
                 int cand=(old+count-step)%count;
                 if (enabled(cand)) { next=cand; break; }
             }
-        } else if (pressed&0x10) { /* RIGHT wrap-around */
+        } else if (pressed&0x10) {
             for (int step=1;step<=count;++step) {
                 int cand=(old+step)%count;
                 if (enabled(cand)) { next=cand; break; }

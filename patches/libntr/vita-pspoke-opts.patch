@@ -282,3 +282,54 @@ index 02fb865a1129bd51efe94d3dfdab3e3513e820b2..6395fa8f7c27f0f0ab31044b4e20f0b2
  		switch(origin)
  		{
  			case FS_SEEK_SET:
+diff --git a/libraries/rtc/src/external.c b/libraries/rtc/src/external.c
+index a65937acb191a1668831e0c929ae58110fffb75b..a8f6bab123272fc0802b8a83f483305127fc0d32 100644
+--- a/libraries/rtc/src/external.c
++++ b/libraries/rtc/src/external.c
+@@ -172,7 +172,45 @@
+     }
+ }
+ 
+-#ifdef SDK_PORT
++#ifdef SDK_BUILD_VITA
++#include <psp2/rtc.h>
++static void getPCTime( RTCTime* theTime )
++{
++    SceDateTime dt;
++    if (sceRtcGetCurrentClockLocalTime(&dt) >= 0) {
++        theTime->hour = dt.hour;
++        theTime->minute = dt.minute;
++        theTime->second = dt.second;
++        return;
++    }
++    struct tm * timeinfo;
++    time_t currentTime = time( NULL );
++    timeinfo = localtime( &currentTime );
++    theTime->hour = timeinfo->tm_hour;
++    theTime->minute = timeinfo->tm_min;
++    theTime->second = timeinfo->tm_sec;
++}
++
++static void getPCDate( RTCDate* theDate )
++{
++    SceDateTime dt;
++    if (sceRtcGetCurrentClockLocalTime(&dt) >= 0) {
++        theDate->year = (dt.year >= 2000) ? (dt.year - 2000) : 0;
++        theDate->month = dt.month;
++        theDate->day = dt.day;
++        theDate->week = sceRtcGetDayOfWeek(dt.year, dt.month, dt.day);
++        return;
++    }
++    struct tm * timeinfo;
++    time_t currentTime = time( NULL );
++    timeinfo = localtime( &currentTime );
++
++    theDate->year = timeinfo->tm_year - 100;
++    theDate->month = timeinfo->tm_mon + 1;
++    theDate->day = timeinfo->tm_mday;
++    theDate->week = timeinfo->tm_wday;
++}
++#elif defined(SDK_PORT)
+ static void getPCTime( RTCTime* theTime )
+ {
+     struct tm * timeinfo;

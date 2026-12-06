@@ -299,6 +299,72 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
     u16 bldcnt, bool hasSpecialObj, const int *bgPrio, const bool *bgPlotted, u8 oamDrawnMask,
     const float *backdropVec, int mbMode, float mbFactor)
 {
+    if (sNativeComposition && !isSub && IsBattleSplitFrame()) {
+        /* Concept B Layered 16:9 Battle Stage:
+         * - BG3 (sky/field/cave background) expands cleanly to full 960x418.
+         * - BG0 (3D Pokemon + floor platforms), BG2, and OBJ (healthbars) stay
+         *   100% unstretched 1:1 size (744x418 centered at x=108) in original positions!
+         * - Bottom 960x126 renders BG1 (original Platinum dialogue) + Concept B 2x2 windows. */
+        const float baseV = topHalf ? 0.5f : 0.0f;
+        const float stageVMin = baseV + 0.125f, stageVSpan = 0.375f;
+        const float dlgVMin = baseV, dlgVSpan = 0.125f;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+        glViewport(0, 0, 960, 544);
+        glClearColor(0x28 / 255.0f, 0x24 / 255.0f, 0x20 / 255.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        {
+            float r = backdropVec[0], g = backdropVec[1], b = backdropVec[2];
+            float master = mbFactor / 16.0f;
+            if (master < 0.0f) master = 0.0f;
+            if (master > 1.0f) master = 1.0f;
+            if (mbMode == 1) { r += (1.0f - r) * master; g += (1.0f - g) * master; b += (1.0f - b) * master; }
+            else if (mbMode == 2) { r *= (1.0f - master); g *= (1.0f - master); b *= (1.0f - master); }
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(0, 126, 960, 418);
+            glClearColor(r, g, b, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glDisable(GL_SCISSOR_TEST);
+        }
+        for (int prio = 3; prio >= 0; --prio) {
+            if (bgPlotted[3] && bgPrio[3] == prio) {
+                PresentQuadWithProgram(s_bgTextureId[3], 256.0f, 144.0f,
+                    0, 126, 960, 418, false, stageVMin, stageVSpan, false, mbMode, mbFactor, true, false);
+            }
+            if (bgPlotted[2] && bgPrio[2] == prio) {
+                PresentQuadWithProgram(s_bgTextureId[2], 256.0f, 144.0f,
+                    108, 126, 744, 418, false, stageVMin, stageVSpan, false, mbMode, mbFactor, true, false);
+            }
+            if (bg0Is3D && bgPrio[0] == prio) {
+                PresentQuadWithProgram(g3RenderTextureId, (float)sG3Width, (float)(sG3Height / 2),
+                    108, 126, 744, 418, sNativeAreaScaling, stageVMin, stageVSpan, true, mbMode, mbFactor, true, false);
+            } else if (!bg0Is3D && bgPlotted[0] && bgPrio[0] == prio) {
+                PresentQuadWithProgram(s_bgTextureId[0], 256.0f, 144.0f,
+                    108, 126, 744, 418, false, stageVMin, stageVSpan, false, mbMode, mbFactor, true, false);
+            }
+            if (oamDrawnMask & (1u << prio)) {
+                PresentQuadWithProgram(s_objTextureId[prio], 256.0f, 144.0f,
+                    108, 126, 744, 418, false, stageVMin, stageVSpan, false, mbMode, mbFactor, true, false);
+            }
+        }
+        const VitanumBattleControls *view = Vitanum_BattleControls();
+        if (!view->mode || !view->lifetime) {
+            if (bgPlotted[1]) {
+                PresentQuadWithProgram(s_bgTextureId[1], 256.0f, 48.0f,
+                    160, 3, 640, 120, false, dlgVMin, dlgVSpan, false, mbMode, mbFactor, true, false);
+            }
+        } else if (view->mode == VITANUM_BATTLE_ACTIONS) {
+            if (bgPlotted[1]) {
+                PresentQuadWithProgram(s_bgTextureId[1], 256.0f, 48.0f,
+                    12, 10, 560, 105, false, dlgVMin, dlgVSpan, false, mbMode, mbFactor, true, false);
+            }
+            DrawBattleDockOverlay(view, true);
+        } else {
+            DrawBattleDockOverlay(view, false);
+        }
+        sFast3DHandled = true;
+        return true;
+    }
     const bool wide3D = sFast3DActive && !isSub && bg0Is3D;
     const bool pure2D = !bg0Is3D;
     if (!sNativeComposition || IsBattleSplitFrame() || needRasterMask || ((bldcnt & 0xC0) != 0) || hasSpecialObj || (!wide3D && !pure2D)) {

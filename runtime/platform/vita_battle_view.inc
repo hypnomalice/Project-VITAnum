@@ -54,7 +54,7 @@ static void DrawBattleDockOverlay(const VitanumBattleControls *view, bool blendA
          1,-1,0, 1,1,  -1,1,0, 0,0,  1, 1,0, 1,0
     };
     glBindFramebuffer(GL_FRAMEBUFFER,0);
-    glViewport(0,0,VITANUM_DOCK_WIDTH,122);
+    glViewport(0,0,VITANUM_DOCK_WIDTH,VITANUM_DOCK_HEIGHT);
     glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);
     glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);glDisableVertexAttribArray(2);
     glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,5*sizeof(float),quad);
