@@ -25,3 +25,19 @@ bool Vitanum_RouteCenterTouch(int x, int y, bool lowerScreenVisible,
     }
     return true;
 }
+
+bool Vitanum_RouteDisplayContact(VitanumTouchContact *contact,int x,int y,
+    bool lowerScreenVisible,bool rowanBallActive,VitanumTouchPoint *point)
+{
+    if (!contact || !point) return false;
+    if (x<0 || y<0) { contact->held=contact->centerOwned=false;return false; }
+    if (!contact->held) {
+        contact->held=true;
+        contact->lowerAtStart=lowerScreenVisible;
+        contact->rowanAtStart=rowanBallActive;
+        contact->centerOwned=Vitanum_RouteCenterTouch(x,y,lowerScreenVisible,rowanBallActive,point);
+    }
+    if (contact->lowerAtStart!=lowerScreenVisible || contact->rowanAtStart!=rowanBallActive)
+        contact->centerOwned=false;
+    return contact->centerOwned && Vitanum_RouteCenterTouch(x,y,lowerScreenVisible,rowanBallActive,point);
+}

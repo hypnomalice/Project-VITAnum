@@ -4,15 +4,24 @@
 
 # Project VITAnum
 
-A native PlayStation Vita port of Pokémon Platinum, based on [xgcModding/platinum](https://github.com/xgcModding/platinum).
+> **VERY EARLY WORK IN PROGRESS (WIP)**
+> This project is in active early development and is **not** a finished or general-use release. Expect rough edges, unverified late-game progression, missing secondary interfaces (such as the full Pokétch), and ongoing visual/UI iteration. No prebuilt release binaries are published yet.
 
-The planned Vita interface preserves Platinum's original artwork, menus, and touch interactions on one screen. The central game view stays fixed. Battle commands and moves will occupy the side columns, Bag and Pokémon menus will use the center, and holding a button will bring up the interactive Pokétch.
+A native PlayStation Vita (ARMv7 / VitaGL) port of Pokémon Platinum, based on [xgcModding/platinum](https://github.com/xgcModding/platinum).
 
-## Development status
+## Current WIP Highlights
 
-The first milestone is the native build foundation. All 1,020 original game C sources cross-compile for Vita, with the original enum and character layout checked. The renderer and audio sources compile against the Vita libraries, and the native ROM tools link as ARM executables. The shared ROM validator, resource importer, and fixed-center touch mapping pass headless PC checks.
-
-The local integration build links a native game executable and produces a ROM-free boot-test VPK. An isolated Vita3K run verifies/imports the supplied ROM and reaches Platinum's original title screen with “PRESS START.” Copyright and opening graphics are visible, and audio is audible. Some scenes retain black/magenta artifacts and audio stutters; gameplay, saves, input, and Vita performance remain unverified. The physical Vita has not been used. See [local integration](docs/LOCAL-INTEGRATION.md) and [the porting plan](docs/PORTING.md).
+- **Native ARMv7 Vita Runtime:** All 1,020 original Pokémon Platinum C sources cross-compile natively for PS Vita with VitaSDK + VitaGL, reading assets from a user-supplied Europe English rev 10 ROM (`CPUE`).
+- **Locked 30.0 fps Retail DS Pacing:** Hardware 2-VBlank OLED phase-locking (`33.33 ms`), persistent ref-counted ROM file + 4 MiB block cache, zero-`malloc` borrowed G3 command lists, lazy clip matrix, deferred G3 clears, and direct 1-sampler SGX543 presentation.
+- **Unstretched 16:9 Presentation (`960×544`):**
+  - True unstretched 16:9 widescreen 3D overworld rendered at 2× vertical resolution (`512×384`) with crisp pixel-area scaling and seam healing.
+  - Seamless 16:9 edge-extended framing for 2D menus/screens (no harsh 4:3 black pillarboxes, zero sprite stretching).
+  - Custom **960×544 Single-Screen Battle UI** using original Platinum ROM button/move-plate artwork: unstretched battle stage on top + a `960×144` Bottom Command Dock (live dialogue + `FIGHT`/`BAG`/`POKéMON`/`RUN` cluster + in-place 1×4 Move Strip with live Type/Category/Power/Accuracy/Description bar and 2-tap touch safeguard).
+- **Controls & Prompts:**
+  - Choice of **Vita controls (`✕ = A, ○ = B`)** or **Classic controls (`✕ = B, ○ = A`)** in First-Run Setup and in-game Options.
+  - D-Pad + 4-way dominant-axis left analog stick support, plus direct front touchscreen support.
+  - Contextual runtime adaptation of DS `"Touch Screen"` / `"bottom screen"` / `"A/B/X/Y Button"` prompts for PS Vita.
+- **Optional QoL Features:** Configurable in First-Run Setup (reusable TMs, 2× HP bar speed, BW2 repel prompt, Bag+Badge HMs, instant honey trees, no-trade evolutions, nature stat hints, decapitalized battle names, and more).
 
 ## Game data
 
@@ -23,17 +32,17 @@ SHA-256
 7f703c7911864a6a99e63339c6bb7f7a32aabd5fb7d56a902a949a2d8bfccba4
 ```
 
-Check a local dump with Python 3.
+Check a local dump with Python 3:
 
 ```sh
 python3 runtime/check_rom.py /path/to/platinum.nds
 ```
 
-The repository stores source, project tooling, and branding. ROMs, saves, extracted assets, and build outputs stay local. Upstream source dependencies are pinned separately.
+The repository stores source, patches, project tooling, and branding only. ROMs, saves, extracted assets, and build outputs are never committed.
 
 ## Local build components
 
-Use a Linux shell with VitaSDK (including pthread, zlib, and taihen development files), Python 3.11+, CMake, Ninja, Make, Git, native C/C++ compilers, and native libpng/zlib development files available. Set `VITASDK` to the SDK root.
+Use a Linux shell (or WSL Ubuntu) with VitaSDK (including pthread, zlib, and taihen development files), Python 3.11+, CMake, Ninja, Make, Git, native C/C++ compilers, and native libpng/zlib development files available. Set `VITASDK` to the SDK root.
 
 ```sh
 git submodule update --init
@@ -43,28 +52,13 @@ python3 tools/build_vita.py --sdk --game-support --renderer --link-checks --jobs
 python3 tools/check_vita_build.py --sdk --game-support --renderer --link-checks
 ```
 
-Dependencies install into project-local prefixes. The build produces game objects and native support libraries. The optional renderer target checks the original renderer against VitaGL's API. Link checks produce ARM ROM-tool executables without running them. Add `--boot` to both build and inspection commands for the experimental `build-runtime/vitanum-boot.vpk` target. It contains only executable code and application metadata; it is not yet a playable release.
-
-The subsequent [local integration checkpoint](docs/LOCAL-INTEGRATION.md) adds the portable SDK and game helper builds. It remains local until the next major milestone.
-
-Import a verified local dump and check the native gate without opening a window.
-
-```sh
-python3 tools/import_assets.py /path/to/platinum.nds
-python3 tools/check_rom_gate.py --rom /path/to/platinum.nds
-build-host/vitanum-view-check
-build-host/vitanum-rc4-check
-```
-
-Resources are written under the ignored `local-data/platinum` directory. [Porting details](docs/PORTING.md) describe the accepted layout and remaining runtime work. [Dependency notes](docs/DEPENDENCIES.md) cover pinned sources and local library builds.
+Add `--boot` to both build and inspection commands for the experimental `build-runtime/vitanum-boot.vpk` target. It contains only executable code and application metadata.
 
 ## Development workflow
 
-Changes are pushed at major milestones. Enable the local push guard after cloning.
+Enable the local push guard after cloning to ensure no ROMs, saves, extracted assets, or build artifacts are staged:
 
 ```sh
 git config core.hooksPath .githooks
 python3 tools/check_push.py --index
 ```
-
-On Windows, the hook can use the project's Ubuntu WSL environment when a native Python interpreter is unavailable.

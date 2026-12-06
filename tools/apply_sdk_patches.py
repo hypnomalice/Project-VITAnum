@@ -1,6 +1,7 @@
 """Generate verified Vita SDK source overrides without changing the dependency."""
 
 import importlib.util
+import hashlib
 from pathlib import Path
 
 
@@ -8,7 +9,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def apply_sdk_patches(output: Path) -> dict[str, Path]:
-    return apply_source_overrides(ROOT / "engine/subprojects/libntr", ROOT / "patches/libntr", output)
+    replacements = apply_source_overrides(ROOT / "engine/subprojects/libntr", ROOT / "patches/libntr", output)
+    # A newly shadowed SDK header is absent from existing compiler depfiles.
+    # Include a content fingerprint in every native translation unit so adding
+    # or removing an override invalidates PCHs as well as ordinary objects.
+    digest = hashlib.sha256()
+    for name, path in sorted(replacements.items()):
+        if name.startswith("include/"):
+            digest.update(name.encode()); digest.update(path.read_bytes())
+    fingerprint = output / "vitanum_sdk_overrides.h"
+    content = '#define VITANUM_SDK_OVERRIDE_HASH "' + digest.hexdigest() + '"\n'
+    if not fingerprint.is_file() or fingerprint.read_text() != content:
+        fingerprint.parent.mkdir(parents=True, exist_ok=True)
+        fingerprint.write_text(content)
+    return replacements
 
 
 def apply_source_overrides(sdk: Path, patch_directory: Path, output: Path) -> dict[str, Path]:

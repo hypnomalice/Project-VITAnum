@@ -1,0 +1,197 @@
+diff --git a/src/battle/battle_main.c b/src/battle/battle_main.c
+index b99db9f..5e1d6f0 100644
+--- a/src/battle/battle_main.c
++++ b/src/battle/battle_main.c
+@@ -1,5 +1,10 @@
+ #include "battle/battle_main.h"
+ 
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_SetBattleSubmenuScreen(int active);
++extern void Vitanum_SetBattleActive(int active);
++#endif
++
+ #include <dwc.h>
+ #include <nitro.h>
+ #include <nitro/sinit.h>
+@@ -319,10 +324,17 @@ void BattleSystem_EnterSubMenu(BattleSystem *battleSys)
+     }
+ 
+     Overlay_LoadByID(FS_OVERLAY_ID(battle_sub_menus), OVERLAY_LOAD_ASYNC);
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetBattleSubmenuScreen(TRUE);
++#endif
+ }
+ 
+ void BattleSystem_FreeGraphics(BattleSystem *battleSys)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetBattleSubmenuScreen(FALSE);
++    Vitanum_SetBattleActive(FALSE);
++#endif
+     SetVBlankCallback(NULL, NULL);
+     BattleSubscreen_Free(battleSys->btlSubscreen);
+     Window_Remove(&battleSys->windows[0]);
+@@ -368,6 +380,9 @@ void BattleSystem_ExitSubMenu(BattleSystem *battleSys)
+     TextPrinter_SetScrollArrowBaseTile(1);
+     BattleSys_SetRenderControlFlags(battleSys);
+     SetSubScreenViewRect(SpriteSystem_GetRenderer(battleSys->spriteSys), 0, (192 + 80) << FX32_SHIFT);
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetBattleSubmenuScreen(FALSE);
++#endif
+ }
+ 
+ void BattleSystem_HideBattleScreen(BattleSystem *battleSys)
+@@ -623,6 +638,9 @@ static void BattleMain_InitGraphics(ApplicationManager *appMan)
+     battleSys->yOffset = -51;
+ 
+     BattleSys_SetRenderControlFlags(battleSys);
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetBattleActive(TRUE);
++#endif
+     BagCursor_ResetBattle(BattleSystem_GetBagCursor(battleSys));
+ 
+     battleSys->monAnimMan = PokemonAnimManager_New(HEAP_ID_BATTLE, 4, FALSE);
+diff --git a/src/battle/battle_subscreen.c b/src/battle/battle_subscreen.c
+index e3c8a88..9139292 100644
+--- a/src/battle/battle_subscreen.c
++++ b/src/battle/battle_subscreen.c
+@@ -52,6 +52,13 @@
+ 
+ #include "res/text/bank/battle_strings.h"
+ 
++#ifdef SDK_BUILD_VITA
++#include "battle_controls.h"
++extern int Vitanum_BattleMenuInput(BattleSubscreen *, int, unsigned, int, unsigned);
++extern void Vitanum_BattleResetLabels(BattleSubscreen *);
++extern void Vitanum_BattleCaptureLabel(BattleSubscreen *, int, const String *);
++#endif
++
+ static void *BattleSubscreen_Alloc(void);
+ static void BattleSubscreen_OpenActionMenu(BattleSubscreen *btlSubscreen, int unused1, int unused2);
+ static void BattleSubscreen_DrawActionMenu(BattleSubscreen *btlSubscreen, int unused1, int unused2);
+@@ -965,6 +972,10 @@ void *BattleSubscreen_New(NARC *unused1, NARC *unused2, BattleSystem *battleSys,
+ 
+ void BattleSubscreen_Free(BattleSubscreen *btlSubscreen)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_BattleControlsClear();
++    Vitanum_BattleResetLabels(NULL);
++#endif
+     if (btlSubscreen->suppressActivationSfxPtr) {
+         *btlSubscreen->suppressActivationSfxPtr = btlSubscreen->suppressActivationSfx;
+     }
+@@ -1033,6 +1044,10 @@ void BattleSubscreen_FreeGraphics(BattleSubscreen *btlSubscreen)
+ 
+ void BattleSubscreen_SetupBackground(NARC *unused, NARC *spriteNarc, BattleSubscreen *btlSubscreen, int menuConfigIndex, int forceRedraw, void *battleDisplayData)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_BattleControlsClear();
++    Vitanum_BattleResetLabels(btlSubscreen);
++#endif
+     const BattleMenuConfig *newBattleMenuConfig, *activeBattleMenuConfig;
+ 
+     if (battleDisplayData) {
+@@ -1280,6 +1295,9 @@ int BattleSystem_MenuInput(BattleSubscreen *btlSubscreen)
+     const BattleMenuConfig *battleMenuConfig = &sBattleMenuConfigs[btlSubscreen->activeMenuConfigIndex];
+ 
+     if (!battleMenuConfig->touchScreenRects || btlSubscreen->isPanelSliding == TRUE) {
++#ifdef SDK_BUILD_VITA
++        Vitanum_BattleControlsClear();
++#endif
+         return 0xffffffff;
+     }
+ 
+@@ -1288,14 +1306,73 @@ int BattleSystem_MenuInput(BattleSubscreen *btlSubscreen)
+     int buttonResult, buttonIndex, buttonSlot;
+ 
+     if (BattleSystem_GetBattleType(btlSubscreen->battleSys) & BATTLE_TYPE_CATCH_TUTORIAL) {
++#ifdef SDK_BUILD_VITA
++        Vitanum_BattleControlsClear();
++#endif
+         buttonIndex = GetCatchTutorialInput(btlSubscreen);
+     } else {
+         buttonIndex = TouchScreen_CheckRectanglePressed(battleMenuConfig->touchScreenRects);
+ 
++#ifdef SDK_BUILD_VITA
++        int mode = battleMenuConfig->handleCursorInput == BattleSystem_Cursor_Menu ? VITANUM_BATTLE_ACTIONS
++            : battleMenuConfig->handleCursorInput == BattleSystem_Cursor_Moves ? VITANUM_BATTLE_MOVES
++            : battleMenuConfig->handleCursorInput == BattleSystem_Cursor_Battler ? VITANUM_BATTLE_TARGETS
++            : battleMenuConfig->handleCursorInput == BattleSystem_Cursor_YesNo ? VITANUM_BATTLE_CHOICES
++            : battleMenuConfig->handleCursorInput == BattleSystem_Cursor_PalPark ? VITANUM_BATTLE_PAL_PARK
++            : battleMenuConfig->processInput == BattleSubscreen_ProcessStopInput ? VITANUM_BATTLE_STOP : 0;
++        if (mode) {
++            unsigned allowed = 0, groupMask = 0;
++            for (int i = 0; battleMenuConfig->touchScreenRects[i].rect.top != 0xff; ++i) {
++                if (mode != VITANUM_BATTLE_MOVES || i == 0 || btlSubscreen->activeMenuData.moveData.moveIDs[i-1]) allowed |= 1u << i;
++            }
++            if (mode == VITANUM_BATTLE_TARGETS) {
++                u8 targetFlags[4];
++                GetTargetSlotFlags(btlSubscreen, targetFlags, TRUE);
++                allowed = 1u << 4;
++                for (int i = 0; i < 4; ++i) if (targetFlags[i]) allowed |= 1u << i;
++                switch (btlSubscreen->targetingLayout) {
++                case 1: case 2: case 3: case 5: case 7:
++                    groupMask = allowed & 15u;
++                    break;
++                }
++            }
++            VitanumBattleControls *controls = Vitanum_BattleControls();
++            int initialIndex = -1;
++            if (controls->mode != mode || controls->owner != (uintptr_t)btlSubscreen || controls->menu != btlSubscreen->activeMenuConfigIndex) {
++                if (battleMenuConfig->handleCursorInput) battleMenuConfig->handleCursorInput(btlSubscreen, TRUE);
++                switch (mode) {
++                case VITANUM_BATTLE_ACTIONS:
++                    initialIndex = sBattleMenuButtonLayout[btlSubscreen->cursor.y][btlSubscreen->cursor.x];break;
++                case VITANUM_BATTLE_MOVES:
++                    initialIndex = sMoveMenuButtonLayout[btlSubscreen->cursor.y][btlSubscreen->cursor.x];break;
++                case VITANUM_BATTLE_TARGETS:
++                    if (groupMask && btlSubscreen->cursor.y == 0) {
++                        for (int i = 0; i < 4; ++i) if (allowed & (1u << i)) { initialIndex = i;break; }
++                    } else initialIndex = sSelectTargetMenuButtonLayout[btlSubscreen->cursor.y][btlSubscreen->cursor.x];
++                    break;
++                case VITANUM_BATTLE_CHOICES:
++                    initialIndex = sYesNoMenuButtonLayout[btlSubscreen->cursor.y][btlSubscreen->cursor.x];break;
++                case VITANUM_BATTLE_PAL_PARK:
++                    initialIndex = palParkMenuButtonLayout[btlSubscreen->cursor.y][btlSubscreen->cursor.x];break;
++                case VITANUM_BATTLE_STOP: initialIndex = 0;break;
++                }
++            }
++            int adaptedIndex = Vitanum_BattleMenuInput(btlSubscreen, mode, allowed, initialIndex, groupMask);
++            if (adaptedIndex != -1) {
++                buttonIndex = adaptedIndex;
++                if (gSystem.pressedKeys & (PAD_BUTTON_A | PAD_BUTTON_B)) isKeyInput++;
++            }
++            if (buttonIndex != TOUCHSCREEN_INPUT_NONE) Vitanum_BattleControlsFocus(buttonIndex);
++        } else {
++            Vitanum_BattleControlsClear();
++#endif
+         if (buttonIndex == TOUCHSCREEN_INPUT_NONE) {
+             buttonIndex = BattleSystem_MenuKeys(btlSubscreen);
+             isKeyInput++;
+         }
++#ifdef SDK_BUILD_VITA
++        }
++#endif
+     }
+ 
+     if (buttonIndex == 0xffffffff) {
+@@ -1310,6 +1387,9 @@ int BattleSystem_MenuInput(BattleSubscreen *btlSubscreen)
+         buttonResult = battleMenuConfig->processInput(btlSubscreen, buttonResult, buttonSlot);
+ 
+         if (buttonResult != 0xffffffff) {
++#ifdef SDK_BUILD_VITA
++            Vitanum_BattleControlsClear();
++#endif
+             if (battleMenuConfig->saveCursorPos) {
+                 battleMenuConfig->saveCursorPos(btlSubscreen, buttonIndex);
+             }
+@@ -2195,6 +2275,9 @@ static void CalcStringDimensions(const String *str, int font, int *textWidth, in
+ 
+ static void BattleSubscreen_NewFontOAM(BattleSubscreen *btlSubscreen, FontOAMEntry *fontOAMEntry, const String *str, enum Font font, TextColor textColor, int plttOffset, int plttResID, int x, int y, int centerX, TextWindowLayout *precomputedLayout)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_BattleCaptureLabel(btlSubscreen, fontOAMEntry - btlSubscreen->fontOAMEntry, str);
++#endif
+     GF_ASSERT(fontOAMEntry->fontOAM == NULL);
+ 
+     UnkStruct_020127E8 fontOAMParams;

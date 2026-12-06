@@ -1,0 +1,5 @@
+void main(float4 position : POSITION, float2 texCoord : TEXCOORD0,
+    out float4 p : POSITION, out float2 uv : TEXCOORD0) {
+    p=position;
+    uv=texCoord;
+}

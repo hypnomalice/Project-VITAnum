@@ -1,5 +1,6 @@
 #include "vita_platform.h"
 #include "assets.h"
+#include "first_run_settings.h"
 #include <nitro.h>
 #include <nitro/snd/common/exchannel.h>
 #include <nitro/snd/common/seq.h>
@@ -12,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <cerrno>
+#include <psp2/power.h>
 
 extern "C" void NitroMain(void);
 extern "C" void GameSpeed_SetFixed30Hz(BOOL enabled);
@@ -19,8 +21,9 @@ extern "C" FILE *RomImport_OpenAsset(const char *);
 extern u8 s_mosaicTable[16][256];
 
 extern "C" {
-unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
+unsigned int _newlib_heap_size_user = 128 * 1024 * 1024;
 unsigned int _pthread_stack_default_user = 256 * 1024;
+unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024;
 }
 
 static bool EnsureDirectory(const char *path)
@@ -47,6 +50,10 @@ static bool PrepareFirmware(void)
 
 int main(int, char **)
 {
+    scePowerSetArmClockFrequency(444);
+    scePowerSetBusClockFrequency(222);
+    scePowerSetGpuClockFrequency(222);
+    scePowerSetGpuXbarClockFrequency(166);
     if (!EnsureDirectory("ux0:data/VITAnum") || chdir("ux0:data/VITAnum") != 0) return EXIT_FAILURE;
     FILE *log = fopen("boot.log", "w");
     if (!log || fclose(log) != 0) return EXIT_FAILURE;
@@ -55,10 +62,21 @@ int main(int, char **)
     setvbuf(stderr, nullptr, _IONBF, 0);
     Vitanum_Log("native startup; ROM and saves remain in ux0:data/VITAnum");
 
+    const u64 tBoot0 = SDL_GetPerformanceCounter();
+    const double tInv = 1000.0 / (double)SDL_GetPerformanceFrequency();
     if (!Vitanum_PlatformInit()) Vitanum_Fatal("Platform initialization failed");
+    fprintf(stderr, "[boot] platformInit=%.1fms\n", (SDL_GetPerformanceCounter() - tBoot0) * tInv);
     char error[512];
     if (!Vitanum_ImportGameData("platinum.nds", ".", error, sizeof(error))) Vitanum_Fatal(error);
+    fprintf(stderr, "[boot] importGameData=%.1fms\n", (SDL_GetPerformanceCounter() - tBoot0) * tInv);
     Vitanum_Log("supported ROM verified and game resources prepared");
+    {
+        VitanumFirstRunSettings frs;
+        if (Vitanum_ReadFirstRunSettings("first-run.cfg", &frs)) {
+            Vitanum_SetActiveQoLMask(frs.qolMask);
+            fprintf(stderr, "[vitanum] loaded first-run QoL flags: 0x%08x\n", (unsigned)frs.qolMask);
+        }
+    }
     if (!PrepareFirmware()) Vitanum_Fatal("Unable to prepare local user settings");
 
     Vitanum_InitializeRegisters();
@@ -104,6 +122,7 @@ int main(int, char **)
     WM_sp_SIM_init();
     SIM_Net_Init(); // Disconnected state only; no socket, server, or network worker is started.
     SIM_RenderInit(nullptr);
+    fprintf(stderr, "[boot] renderInit=%.1fms\n", (SDL_GetPerformanceCounter() - tBoot0) * tInv);
     GameSpeed_SetFixed30Hz(TRUE);
     FILE *profileFlag = fopen("profile.enabled", "rb");
     if (profileFlag) {

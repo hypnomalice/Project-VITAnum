@@ -101,6 +101,29 @@ def main() -> int:
             header = subprocess.check_output([readelf, "-h", str(build / executable)], text=True)
             require("ELF32" in header and bool(re.search(r"Machine:\s+ARM", header))
                     and "hard-float ABI" in header, f"Unexpected executable format: {executable}")
+        if args.boot:
+            symbols = subprocess.check_output([readelf, "-Ws", str(build / "vitanum")], text=True)
+            from generate_register_banks import layout
+            symbol_addresses = {m[3]: (int(m[1],16),int(m[2])) for m in re.finditer(
+                r'^\s*\d+:\s+([0-9a-fA-F]+)\s+(\d+)\s+OBJECT\s+GLOBAL\s+\w+\s+\w+\s+(\S+)\s*$',symbols,re.M)}
+            for kind,size,name,bank,offset in layout()[1]:
+                require(bank in symbol_addresses and name in symbol_addresses,
+                        f"Missing native G3 table storage or alias: {name}")
+                require(symbol_addresses[name] == (symbol_addresses[bank][0]+offset,size),
+                        f"Wrong native G3 table alias address/size: {name}")
+            for symbol in ("Vitanum_CardRead", "Vitanum_CardWrite", "CARDi_VitanumBackupComplete"):
+                require(bool(re.search(r"\b" + symbol + r"$", symbols, re.M)),
+                        f"Native save backend not linked: {symbol}; check for stale SDK precompiled headers")
+            for symbol in ("Vitanum_BattleMenuInput", "Vitanum_BattleControlsTouch", "Vitanum_QABattleFixture"):
+                require(bool(re.search(r"\b" + symbol + r"$", symbols, re.M)),
+                        f"Native battle adapter/test hook not linked: {symbol}")
+            require(bool(re.search(r"\bsceUserMainThreadStackSize$", symbols, re.M)),
+                    "Real Vita build must set sceUserMainThreadStackSize")
+            phdrs = subprocess.check_output([readelf, "-l", str(build / "vitanum")], text=True)
+            for m in re.finditer(r"^\s*LOAD\s+\S+\s+\S+\s+\S+\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)", phdrs, re.M):
+                memsz = int(m[2], 16)
+                require(memsz <= 48 * 1024 * 1024,
+                        f"PT_LOAD MemSiz {memsz / (1024*1024):.1f} MiB exceeds 48 MiB real-Vita loader budget (C1-14738-3)")
         report = {
             "scope": "Cross-build inspection only; no target executable was run.",
             "game_sources": len(game), "source_counts": {name: len(paths) for name, paths in sorted(sources.items())},

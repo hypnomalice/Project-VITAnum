@@ -16,6 +16,7 @@ import json
 import os
 import struct
 import sys
+import tempfile
 import zlib
 from pathlib import Path
 
@@ -54,7 +55,12 @@ def main():
     parser.add_argument("--shader", choices=("original", "vita"), default="original",
                         help="adapted original compositor, or the Vita straight-line form")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--native-resolution", action="store_true", help="Compose at 256x192, then nearest-upscale the completed color frame into the fixed viewport")
+    parser.add_argument("--presentation", choices=("nearest","area"), default="nearest",
+                        help="Final-color scaling reference; area requires --native-resolution")
     args = parser.parse_args()
+    if args.presentation=='area' and not args.native_resolution:
+        parser.error('--presentation area requires --native-resolution')
     prefix = args.data / f"trace-{args.frame:06d}-"
     meta = json.loads(Path(f"{prefix}{args.engine}.json").read_text())
     native = Path(f"{prefix}display.rgba").read_bytes()
@@ -167,31 +173,67 @@ def main():
     viewport(0, 0, W, H)
     bind(gl, "glClearColor", None, c.c_float, c.c_float, c.c_float, c.c_float)(0, 0, 0, 1)
     bind(gl, "glClear", None, u32)(0x4000)
-    viewport(*VIEW)
+    viewport(*(0,0,256,192) if args.native_resolution else VIEW)
     bind(gl, "glDrawArrays", None, u32, i32, i32)(4, 0, 6)
     pixels = (c.c_ubyte * (W * H * 4))()
     bind(gl, "glReadPixels", None, i32, i32, i32, i32, u32, u32, p)(0, 0, W, H, 0x1908, 0x1401, pixels)
     if bind(gl, "glGetError", u32)():
         raise SystemExit("OpenGL error during replay")
     reference = bytes(pixels)
+    if args.native_resolution:
+        scene = b''.join(reference[y*W*4:(y*W+256)*4] for y in range(192))
+        write_png(args.out/'native-resolution.png',256,192,scene)
+        (args.out/'native-resolution.rgba').write_bytes(scene)
+        expanded = bytearray(bytes((0,0,0,255))*(W*H))
+        if args.presentation=='area':
+            from presentation_reference import compile_reference,area_upscale
+            with tempfile.TemporaryDirectory(prefix='vitanum-g2-area-') as directory:
+                scaled=area_upscale(compile_reference(directory),scene,256,192,720,540)
+            for y in range(540):expanded[((y+2)*W+120)*4:((y+2)*W+840)*4]=scaled[y*720*4:(y+1)*720*4]
+        else:
+            for y in range(540):
+                sy=((2*y+1)*192)//1080
+                for x in range(720):
+                    sx=((2*x+1)*256)//1440
+                    dest=((y+2)*W+x+120)*4
+                    start=(sy*256+sx)*4
+                    expanded[dest:dest+4]=scene[start:start+4]
+        reference=bytes(expanded)
 
     diff = bytearray(W * H * 4)
     bad = 0
+    accepted_ties = 0
     box = [W, H, -1, -1]
     for y in range(H):
         for x in range(W):
             o = (y * W + x) * 4
             if max(abs(reference[o + k] - native[o + k]) for k in range(3)) > 2:
                 bad += 1
+                if args.native_resolution and args.presentation=='nearest' and 120<=x<840 and 2<=y<542:
+                    # At exact source-cell boundaries nearest GL sampling may
+                    # choose either neighbor. Accept only an actual legal
+                    # source color, not every pixel on an ambiguous column.
+                    xn=(2*(x-120)+1)*256;yn=(2*(y-2)+1)*192
+                    sx=xn//1440;sy=yn//1080
+                    xs=(sx-1,sx) if xn%1440==0 else (sx,)
+                    ys=(sy-1,sy) if yn%1080==0 else (sy,)
+                    accepted_ties+=any(max(abs(scene[(yy*256+xx)*4+k]-native[o+k]) for k in range(3))<=2
+                        for yy in ys for xx in xs if 0<=xx<256 and 0<=yy<192)
                 diff[o:o + 4] = b"\xff\x00\xff\xff"
                 box = [min(box[0], x), min(box[1], H - 1 - y), max(box[2], x), max(box[3], H - 1 - y)]
             else:
                 diff[o:o + 4] = bytes((reference[o] // 3, reference[o + 1] // 3, reference[o + 2] // 3, 255))
     write_png(args.out / "reference.png", W, H, reference)
+    (args.out/'reference.rgba').write_bytes(reference)
     write_png(args.out / "native.png", W, H, native)
     write_png(args.out / "diff.png", W, H, bytes(diff))
     print(f"renderer: {renderer}; run {meta['run']} frame {meta['frame']}")
     print(f"pixels differing by >2: {bad} of {W * H}; bounding box (top-left origin): {box if bad else 'none'}")
+    if accepted_ties:print(f'Accepted exact nearest-source boundary choices: {accepted_ties}; unexplained: {bad-accepted_ties}')
+    (args.out/'comparison.json').write_text(json.dumps({'scope':'Matched G2 input replay; not retail rendering or motion approval',
+        'run':meta['run'],'frame':meta['frame'],'shader':args.shader,'native_resolution':args.native_resolution,
+        'presentation':args.presentation,'pixels_differing_gt2':bad,'accepted_nearest_boundary_choices':accepted_ties,
+        'unexplained_pixels_gt2':bad-accepted_ties,'bounds':box if bad else None},indent=2)+'\n')
 
 
 if __name__ == "__main__":

@@ -20,6 +20,8 @@ def main() -> None:
     args = parser.parse_args()
     source = (ROOT / "engine/subprojects/libntr/libraries/sim/src/sim_main.cpp").read_text()
     content = '''// Generated from the pinned libntr portable renderer; do not edit.
+#define FX_Mul(v1, v2) FX_MulInline(v1, v2)
+#define FX_Mul32x64c(v32, v64c) FX_Mul32x64cInline(v32, v64c)
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -50,11 +52,198 @@ u8 G2SIM_WindowMask(int x, int y, u8 isSub, bool objWindow);
 '''
     content += section(source, "u8 s_SIM_DBG_BGenable[4]", "static u8 isMouseDown")
     content += section(source, "GLuint SIM_GetTextureID() {", "static void DrawScreenQuad() {")
-    content += '\nstatic void DrawScreenQuad();\nstatic void CaptureRasterInputs(BOOL, const GLint *, const GLint *, const float *);\n'
+    content += '''
+namespace SIM { extern const char *G3ZFragmentShader; }
+static GLuint sG3ZProgram, sG3WProgram;
+extern "C" void Vitanum_SetDSViewport(unsigned);
+extern "C" void Vitanum_SelectG3DepthMode(unsigned wbuffer) {
+    GLuint program = wbuffer ? sG3WProgram : sG3ZProgram;
+    g3shaderProgramID = program;
+    glUseProgram(program);
+}
+static void DrawScreenQuad();
+static void CaptureRasterInputs(BOOL, const GLint *, const GLint *, const float *);
+static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, bool needRasterMask,
+    u16 bldcnt, bool hasSpecialObj, const int *bgPrio, const bool *bgPlotted, u8 oamDrawnMask,
+    const float *backdropVec, int mbMode, float mbFactor);
+extern "C" int Vitanum_WidescreenEnabled(void);
+extern "C" unsigned Vitanum_G3Width(void);
+extern "C" unsigned Vitanum_G3Height(void);
+'''
     content += section(source, "static u64 map(u64 x, u64 in_min, u64 in_max, u64 out_min, u64 out_max) {", "void *runVblankInterrupt(void *arg) {")
+    viewport = 'case DRAW_CMD_G3_VIEWPORT:\n    // TODO\n    break;'
+    if content.count(viewport) != 1:
+        raise ValueError('Review the original viewport dispatch')
+    content = content.replace(viewport, 'case DRAW_CMD_G3_VIEWPORT:\n    Vitanum_SetDSViewport(msg->data.numU32);\n    break;')
+    # Register/FIFO and display-list commands keep their first parameter in
+    # numsU64[1]. Slot zero still holds the register address or stale data.
+    viewport_params = 'case DRAW_CMD_G3_VIEWPORT:\n    break;'
+    if content.count(viewport_params) != 1:
+        raise ValueError('Review the original viewport parameter conversion')
+    content = content.replace(viewport_params,
+        'case DRAW_CMD_G3_VIEWPORT:\n    msg->data.numU32 = tmpMsg.data.numsU64[1];\n    break;')
+    # Fast direct dispatch for all hot G3 display-list ops + borrowed (zero-malloc) entry point.
+    cmdlist_end_marker = '          case G3OP_END:\n            continue;\n          default:\n            break;'
+    if content.count(cmdlist_end_marker) != 1:
+        raise ValueError('Review the DRAW_CMD_G3_CMD_LIST fast dispatch boundary')
+    content = content.replace(cmdlist_end_marker, '''          case G3OP_END:
+            continue;
+          case G3OP_MTX_MODE:
+            G3SIM_MtxMode((GXMtxMode)(*(const u32 *)paramPtr));
+            paramPtr += 4; curOffset += 4;
+            continue;
+          case G3OP_MTX_PUSH:
+            G3SIM_MtxPush();
+            continue;
+          case G3OP_MTX_POP:
+            G3SIM_MtxPop((u8)(*(const u32 *)paramPtr));
+            paramPtr += 4; curOffset += 4;
+            continue;
+          case G3OP_MTX_STORE:
+            G3SIM_MtxStore((u8)(*(const u32 *)paramPtr));
+            paramPtr += 4; curOffset += 4;
+            continue;
+          case G3OP_MTX_RESTORE:
+            G3SIM_MtxRestore((u8)(*(const u32 *)paramPtr));
+            paramPtr += 4; curOffset += 4;
+            continue;
+          case G3OP_MTX_IDENTITY:
+            G3SIM_Identity();
+            continue;
+          case G3OP_MTX_LOAD_4x4: {
+            MtxFx44 m;
+            memcpy(&m, paramPtr, 64);
+            G3SIM_MtxLoad44(&m);
+            paramPtr += 64; curOffset += 64;
+            continue;
+          }
+          case G3OP_MTX_LOAD_4x3: {
+            MtxFx43 m;
+            memcpy(&m, paramPtr, 48);
+            G3SIM_MtxLoad43(&m);
+            paramPtr += 48; curOffset += 48;
+            continue;
+          }
+          case G3OP_MTX_MULT_4x4: {
+            MtxFx44 m;
+            memcpy(&m, paramPtr, 64);
+            G3SIM_MtxMult44(&m);
+            paramPtr += 64; curOffset += 64;
+            continue;
+          }
+          case G3OP_MTX_MULT_4x3: {
+            MtxFx43 m;
+            memcpy(&m, paramPtr, 48);
+            G3SIM_MtxMult43(&m);
+            paramPtr += 48; curOffset += 48;
+            continue;
+          }
+          case G3OP_MTX_MULT_3x3: {
+            MtxFx33 m;
+            memcpy(&m, paramPtr, 36);
+            G3SIM_MtxMult33(&m);
+            paramPtr += 36; curOffset += 36;
+            continue;
+          }
+          case G3OP_MTX_SCALE: {
+            fx32 s[3];
+            memcpy(s, paramPtr, 12);
+            G3SIM_MtxScale(s);
+            paramPtr += 12; curOffset += 12;
+            continue;
+          }
+          case G3OP_MTX_TRANS: {
+            fx32 t[3];
+            memcpy(t, paramPtr, 12);
+            G3SIM_MtxTranslate(t);
+            paramPtr += 12; curOffset += 12;
+            continue;
+          }
+          case G3OP_POLYGON_ATTR:
+            G3SIM_PolygonAttr(*(const u32 *)paramPtr);
+            paramPtr += 4; curOffset += 4;
+            continue;
+          case G3OP_TEXIMAGE_PARAM:
+            G3SIM_FlushArray();
+            G3SIM_TexImageParam(*(const u32 *)paramPtr);
+            paramPtr += 4; curOffset += 4;
+            continue;
+          case G3OP_TEXPLTT_BASE:
+            G3SIM_FlushArray();
+            G3SIM_TexPlttBase(*(const u32 *)paramPtr);
+            paramPtr += 4; curOffset += 4;
+            continue;
+          case G3OP_DIF_AMB:
+            G3SIM_DiffAmb(*(const u32 *)paramPtr);
+            paramPtr += 4; curOffset += 4;
+            continue;
+          case G3OP_SPE_EMI:
+            G3SIM_SpecEmi(*(const u32 *)paramPtr);
+            paramPtr += 4; curOffset += 4;
+            continue;
+          case G3OP_LIGHT_VECTOR:
+            G3SIM_LightVector(*(const u32 *)paramPtr);
+            paramPtr += 4; curOffset += 4;
+            continue;
+          case G3OP_LIGHT_COLOR:
+            G3SIM_LightColor(*(const u32 *)paramPtr);
+            paramPtr += 4; curOffset += 4;
+            continue;
+          default:
+            break;''')
+    free_marker = '      sProfCmdListTicks += SDL_GetPerformanceCounter() - tCl0;\n    }\n    free(msg->data.ptr);\n    // TODO\n    break;'
+    if content.count(free_marker) != 1:
+        raise ValueError('Review the DRAW_CMD_G3_CMD_LIST free boundary')
+    content = content.replace(free_marker, '''      sProfCmdListTicks += SDL_GetPerformanceCounter() - tCl0;
+    }
+    if (!sVitanumBorrowedCmdList) free(msg->data.ptr);
+    break;''')
+    content = content.replace('void SIM_HandleG3Command(draw_msg_t *msg) {', '''static bool sVitanumBorrowedCmdList = false;
+void SIM_HandleG3Command(draw_msg_t *msg);
+extern "C" void Vitanum_HandleG3CommandsBorrowed(const void *ptr, u32 size) {
+  if (!ptr || !size) return;
+  draw_msg_t msg = {};
+  msg.type = DRAW_CMD_G3_CMD_LIST;
+  msg.data.ptr = const_cast<void *>(ptr);
+  msg.size = size;
+  const bool prev = sVitanumBorrowedCmdList;
+  sVitanumBorrowedCmdList = true;
+  SIM_HandleG3Command(&msg);
+  sVitanumBorrowedCmdList = prev;
+}
+void SIM_HandleG3Command(draw_msg_t *msg) {''')
     content += r'''
+#include <sys/stat.h>
+#include <vector>
 static bool CompileNativeShader(GLuint shader, const char *source) {
     if (!shader) return false;
+    uint64_t hash = 14695981039346656037ULL;
+    for (const unsigned char *p = (const unsigned char *)source; *p; ++p) {
+        hash ^= (uint64_t)(*p);
+        hash *= 1099511628211ULL;
+    }
+    char cachePath[128];
+    snprintf(cachePath, sizeof(cachePath), "shader-cache/%016llx.gxp", (unsigned long long)hash);
+    FILE *cf = fopen(cachePath, "rb");
+    if (cf) {
+        fseek(cf, 0, SEEK_END);
+        long sz = ftell(cf);
+        fseek(cf, 0, SEEK_SET);
+        if (sz > 0 && sz < 4 * 1024 * 1024) {
+            std::vector<unsigned char> bin((size_t)sz);
+            if (fread(bin.data(), 1, (size_t)sz, cf) == (size_t)sz) {
+                fclose(cf);
+                glShaderBinary(1, &shader, 0, bin.data(), (GLsizei)sz);
+                GLint status = GL_FALSE;
+                glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
+                if (status == GL_TRUE) return true;
+            } else {
+                fclose(cf);
+            }
+        } else {
+            fclose(cf);
+        }
+    }
     shark_install_log_cb([](const char *message, shark_log_level level, int line) {
         if (level == SHARK_LOG_ERROR) fprintf(stderr, "[shader compiler:%d] %s\n", line, message);
     });
@@ -62,7 +251,20 @@ static bool CompileNativeShader(GLuint shader, const char *source) {
     glCompileShader(shader);
     GLint status = GL_FALSE;
     glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
-    if (status == GL_TRUE) return true;
+    if (status == GL_TRUE) {
+        mkdir("shader-cache", 0777);
+        std::vector<unsigned char> bin(512 * 1024);
+        GLsizei binLen = 0;
+        vglGetShaderBinary(shader, (GLsizei)bin.size(), &binLen, bin.data());
+        if (binLen > 0 && binLen <= (GLsizei)bin.size()) {
+            FILE *wf = fopen(cachePath, "wb");
+            if (wf) {
+                fwrite(bin.data(), 1, (size_t)binLen, wf);
+                fclose(wf);
+            }
+        }
+        return true;
+    }
     char log[4096] = {};
     GLsizei length = 0;
     glGetShaderInfoLog(shader, sizeof(log), &length, log);
@@ -85,6 +287,24 @@ static bool LinkNativeProgram(GLuint program, GLuint vertex, GLuint fragment) {
     fprintf(stderr, "[shader] linking failed: %s\n", log);
     return false;
 }
+extern "C" unsigned Vitanum_CompilePostProgram(const char *vertex,const char *fragment) {
+    GLuint vs=glCreateShader(GL_CG_VERTEX_SHADER_EXT),fs=glCreateShader(GL_CG_FRAGMENT_SHADER_EXT);
+    GLuint program=glCreateProgram();
+    bool ok=CompileNativeShader(vs,vertex) && CompileNativeShader(fs,fragment)
+        && LinkNativeProgram(program,vs,fs);
+    glDeleteShader(vs);glDeleteShader(fs);
+    if(!ok){glDeleteProgram(program);return 0;}
+    return program;
+}
+extern "C" unsigned Vitanum_CompileGeometryProgram(const char *vertex,const char *fragment) {
+    GLuint vs=glCreateShader(GL_VERTEX_SHADER),fs=glCreateShader(GL_FRAGMENT_SHADER);
+    GLuint program=glCreateProgram();
+    bool ok=CompileNativeShader(vs,vertex) && CompileNativeShader(fs,fragment)
+        && LinkNativeProgram(program,vs,fs);
+    glDeleteShader(vs);glDeleteShader(fs);
+    if(!ok){glDeleteProgram(program);return 0;}
+    return program;
+}
 '''
     content += '\nstatic bool InitializeGraphics() {\n'
     init = section(source, "  GLenum glErrCode;", "  SDL_GL_SwapWindow(window);\n\n  // Setup ImGui")
@@ -94,12 +314,48 @@ static bool LinkNativeProgram(GLuint program, GLuint vertex, GLuint fragment) {
     macro_start = init.index("#define LinkShader(")
     macro_end = init.index("  GenerateTexture(dummyScreenTextureId")
     init = init[:macro_start] + "#define LinkShader(_id, _vertex, _fragment) if (!LinkNativeProgram(_id, _vertex, _fragment)) return false; glUseProgram(_id);\n\n" + init[macro_end:]
+    init = init.replace(
+        "SIM_NDS_SCREEN_WIDTH * s_SIM_config.internalResolutionScale",
+        "Vitanum_G3Width()",
+    )
+    init = init.replace(
+        "SIM_NDS_SCREEN_HEIGHT * 2 * s_SIM_config.internalResolutionScale",
+        "Vitanum_G3Height()",
+    )
+    init = init.replace(
+        "glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);",
+        "glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);",
+    )
+    init = init.replace(
+        "glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);",
+        "glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);",
+    )
+    init = init.replace(
+        "glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);",
+        "glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);",
+    )
     init = init.replace('printf("Framebuffer error: %d\\n", fboStatus);', 'fprintf(stderr, "[graphics] framebuffer error: %d\\n", fboStatus); return false;')
     for shader, stage in (("g2VertexShader", "VERTEX"), ("g2FragmentShader", "FRAGMENT")):
         original = f"Compile{stage.title()}Shader({shader}, SIM::G2{stage.title()}Shader);"
         if init.count(original) != 1:
             raise ValueError(f"Review the G2 {stage} shader creation")
         init = init.replace(original, f"{shader} = glCreateShader(GL_CG_{stage}_SHADER_EXT); if (!CompileNativeShader({shader}, SIM::G2{stage.title()}Shader)) return false;")
+    original = "  LinkShader(g3shaderProgramID, myVertexShader, myFragmentShader);"
+    if init.count(original) != 1:
+        raise ValueError("Review original G3 program creation")
+    init = init.replace(original, original + '''
+  sG3WProgram = g3shaderProgramID;
+  GLuint zFragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
+  if (!CompileNativeShader(zFragmentShader, SIM::G3ZFragmentShader)) return false;
+  sG3ZProgram = glCreateProgram();
+  if (!LinkNativeProgram(sG3ZProgram, myVertexShader, zFragmentShader)) return false;
+  glUseProgram(sG3WProgram);
+  glUniform1i(glGetUniformLocation(sG3WProgram,"dsOpacityClass"),0);
+  g3shaderProgramID = sG3ZProgram;
+  glUseProgram(g3shaderProgramID);
+  glUniform1i(glGetUniformLocation(g3shaderProgramID,"dsOpacityClass"),0);
+  fprintf(stderr, "[graphics] G3 programs: fixed Z depth and explicit W depth\\n");
+''')
     content += init
     content += '''
   for (int i = 0; i < 4; ++i) {
@@ -147,7 +403,31 @@ static bool LinkNativeProgram(GLuint program, GLuint vertex, GLuint fragment) {
     draw_engine, count = re.subn(r'(glGetUniformLocation\(g2shaderProgramID, "dispcnt"\),\s*)dispcnt\);', r'\1(dispcnt & 0xffff));', draw_engine)
     if count != 1:
         raise ValueError("Review the original DISPCNT shader upload")
-    content += draw_engine.replace("  DrawScreenQuad();", "  CaptureRasterInputs(isSub, bgOrder, bgPriorities, backdropVec);\n  DrawScreenQuad();")
+    prio_save_needle = "  bgPriorities[3] = bg3cnt & (u16)3;"
+    if draw_engine.count(prio_save_needle) != 1:
+        raise ValueError("Review DrawEngine bgPriorities boundary")
+    draw_engine = draw_engine.replace(prio_save_needle,
+        prio_save_needle + "\n  const int vitanumBgPrio[4] = { bgPriorities[0], bgPriorities[1], bgPriorities[2], bgPriorities[3] };")
+    oam_alpha_needle = "            u32 a = bitmap ? ((obj >> 24) & 31u) : ((obj & 0x80000000) ? 254u : 255u);"
+    if draw_engine.count(oam_alpha_needle) != 1:
+        raise ValueError("Review DrawEngine OAM alpha boundary")
+    draw_engine = draw_engine.replace("  u8 oamDrawnMask = 0;", "  u8 oamDrawnMask = 0;\n  bool vitanumHasSpecialObj = false;")
+    draw_engine = draw_engine.replace(oam_alpha_needle,
+        oam_alpha_needle + "\n            if (a != 255u) vitanumHasSpecialObj = true;")
+    bg_loop_needle = "  // Draw the BGs\n  for (int i = 0; i < 4; i++) {"
+    if draw_engine.count(bg_loop_needle) != 1:
+        raise ValueError("Review DrawEngine BG loop boundary")
+    draw_engine = draw_engine.replace(bg_loop_needle, "  bool vitanumBgPlotted[4] = { false, false, false, false };\n" + bg_loop_needle)
+    bg_plot_needle = "      if (!(curBgNum == 0 && !isSub && bg0as3d) && !G2SIM_LastBGPlotted()) {"
+    if draw_engine.count(bg_plot_needle) != 1:
+        raise ValueError("Review DrawEngine BG plotted check")
+    draw_engine = draw_engine.replace(bg_plot_needle,
+        "      if (!(curBgNum == 0 && !isSub && bg0as3d) && G2SIM_LastBGPlotted()) { vitanumBgPlotted[curBgNum] = true; }\n" + bg_plot_needle)
+    content += draw_engine.replace("  DrawScreenQuad();",
+        "  CaptureRasterInputs(isSub, bgOrder, bgPriorities, backdropVec);\n"
+        "  if (!Vitanum_TryFast3DPresent(isSub, topScreen != 0, bgEnabled[0] && bg0as3d, needRasterMask, bldcnt, vitanumHasSpecialObj, vitanumBgPrio, vitanumBgPlotted, oamDrawnMask, backdropVec, masterBrightMode, masterBrightFactor)) {\n"
+        "    DrawScreenQuad();\n"
+        "  }")
     content += '\n#include "vita_frontend.inc"\n'
     args.output.parent.mkdir(parents=True, exist_ok=True)
     if not args.output.is_file() or args.output.read_text() != content:

@@ -1,8 +1,8 @@
 diff --git a/src/main.c b/src/main.c
-index 664c4b3debb6274a4f3e13c235517dd8dee49b50..94a66673b220b64a6f06c1e5f5c04da9f2a5a9fc 100644
+index 664c4b3..f55671c 100644
 --- a/src/main.c
 +++ b/src/main.c
-@@ -194,7 +194,13 @@
+@@ -194,7 +194,13 @@ void NitroMain(void)
                  }
                  break;
              default:
@@ -16,3 +16,163 @@ index 664c4b3debb6274a4f3e13c235517dd8dee49b50..94a66673b220b64a6f06c1e5f5c04da9
                  break;
              }
  #else
+@@ -230,15 +236,26 @@ void NitroMain(void)
+     u64 perfVBlankTime = 0;
+     u64 perfExtraVBlankTime = 0;
+     u32 perfLoopCount = 0;
++    u64 vitaLastVBlankEndNs = 0;
+ #endif
+ 
+     while (TRUE) {
+ #ifdef SDK_PORT
+         u64 perfLoopStart = perfLogEnabled ? PerfNowNs() : 0;
+-        u64 perfExtraWait = 0;
++        u64 perfPreWait = 0;
++        u64 perfPostWait = 0;
++#endif
++#ifdef SDK_BUILD_VITA
++        BOOL vitaWantExtraVBlank = FALSE;
+ #endif
+         CheckHeapCanary();
+         HandleConsoleFold();
++#ifdef SDK_BUILD_VITA
++        {
++            extern void Vitanum_PollInput(void);
++            Vitanum_PollInput();
++        }
++#endif
+         ReadKeypadAndTouchpad();
+ 
+ #ifdef SDK_PORT
+@@ -264,14 +281,34 @@ void NitroMain(void)
+                 !gSystem.frameCounter
+ #endif
+             ) {
++#ifdef SDK_BUILD_VITA
++                // Deferred to after the main VBlank below so we check actual
++                // elapsed frame time (logic + render + swap) and never add a
++                // On Vita, phase-lock 30 Hz frames to an exact 2-VBlank (33.33 ms) OLED cadence:
++                // 1) If logic finished before VBlank #1 (< 15.5 ms), sleep to VBlank #1 so
++                //    OS_WaitIrq / vglSwapBuffers always submits in the [16.67, 33.33) ms
++                //    window and presents on VBlank #2 (never oscillating between 1 and 3 VBlanks).
++                // 2) After OS_WaitIrq, if we haven't reached VBlank #2 yet (< 31 ms), sleep
++                //    to VBlank #2 so the next loop starts cleanly on VBlank #2.
++                vitaWantExtraVBlank = TRUE;
++                if (vitaLastVBlankEndNs && (PerfNowNs() - vitaLastVBlankEndNs) < 15500000ULL) {
++                    extern void Vitanum_WaitExtraVBlank(void);
++                    u64 perfWaitStart = perfLogEnabled ? PerfNowNs() : 0;
++                    Vitanum_WaitExtraVBlank();
++                    if (perfLogEnabled) {
++                        perfPreWait += PerfNowNs() - perfWaitStart;
++                    }
++                }
++#else
+ #ifdef SDK_PORT
+                 u64 perfWaitStart = perfLogEnabled ? PerfNowNs() : 0;
+ #endif
+                 OS_WaitIrq(TRUE, OS_IE_V_BLANK);
+ #ifdef SDK_PORT
+                 if (perfLogEnabled) {
+-                    perfExtraWait += PerfNowNs() - perfWaitStart;
++                    perfPreWait += PerfNowNs() - perfWaitStart;
+                 }
++#endif
+ #endif
+                 gSystem.vblankCounter++;
+             }
+@@ -286,8 +323,27 @@ void NitroMain(void)
+         u64 perfVBlankStart = perfLogEnabled ? PerfNowNs() : 0;
+ #endif
+         OS_WaitIrq(TRUE, OS_IE_V_BLANK);
+-#ifdef SDK_PORT
+-        u64 perfVBlankEnd = perfLogEnabled ? PerfNowNs() : 0;
++#ifdef SDK_BUILD_VITA
++        u64 perfVBlankEnd = PerfNowNs();
++        if (vitaWantExtraVBlank) {
++            u64 loopElapsedNs = vitaLastVBlankEndNs ? (perfVBlankEnd - vitaLastVBlankEndNs) : 0;
++            if (loopElapsedNs < 30500000ULL) {
++                extern void Vitanum_WaitExtraVBlank(void);
++                u64 perfWaitStart = perfLogEnabled ? perfVBlankEnd : 0;
++                Vitanum_WaitExtraVBlank();
++                perfVBlankEnd = PerfNowNs();
++                if (perfLogEnabled) {
++                    perfPostWait += perfVBlankEnd - perfWaitStart;
++                }
++            }
++        }
++        vitaLastVBlankEndNs = perfVBlankEnd;
++        {
++            extern void Vitanum_BeginNextFrameG3(void);
++            Vitanum_BeginNextFrameG3();
++        }
++#elif defined(SDK_PORT)
++        u64 perfVBlankEnd = PerfNowNs();
+ #endif
+ 
+         gSystem.vblankCounter++;
+@@ -306,10 +362,63 @@ void NitroMain(void)
+ #ifdef SDK_PORT
+         if (perfLogEnabled) {
+             u64 perfLoopEnd = PerfNowNs();
+-            u64 vblankTime = perfVBlankEnd - perfVBlankStart;
++            u64 vblankTime = (perfVBlankEnd - perfVBlankStart) - perfPostWait;
++            u64 perfExtraWait = perfPreWait + perfPostWait;
++            u64 totalNs = perfLoopEnd - perfLoopStart;
++            u64 logicTime = totalNs - vblankTime - perfExtraWait;
++#ifdef SDK_BUILD_VITA
++            extern u32 gVitanumFsOpens, gVitanumFsMisses;
++            static u32 sPrevOpens = 0, sPrevMisses = 0;
++            u32 dO = gVitanumFsOpens - sPrevOpens;
++            u32 dM = gVitanumFsMisses - sPrevMisses;
++            sPrevOpens = gVitanumFsOpens;
++            sPrevMisses = gVitanumFsMisses;
++            {
++                typedef struct { u32 totalUs, logicUs, preUs, vbUs, postUs, keys, fsMiss; } WalkSample;
++                static WalkSample sWalk[60];
++                static int sWalkIdx = 0;
++                static int sWalkDumped = 0;
++                if (!sWalkDumped && (gSystem.heldKeysRaw & 0xF0)) {
++                    sWalk[sWalkIdx].totalUs = (u32)(totalNs / 1000ULL);
++                    sWalk[sWalkIdx].logicUs = (u32)(logicTime / 1000ULL);
++                    sWalk[sWalkIdx].preUs   = (u32)(perfPreWait / 1000ULL);
++                    sWalk[sWalkIdx].vbUs    = (u32)(vblankTime / 1000ULL);
++                    sWalk[sWalkIdx].postUs  = (u32)(perfPostWait / 1000ULL);
++                    sWalk[sWalkIdx].keys    = gSystem.heldKeysRaw;
++                    sWalk[sWalkIdx].fsMiss  = dM;
++                    if (++sWalkIdx >= 60) {
++                        sWalkDumped = 1;
++                        for (int i = 0; i < 60; i++) {
++                            fprintf(stderr, "[walk %02d] dt=%.2f logic=%.2f pre=%.2f vb=%.2f post=%.2f keys=0x%x miss=%u\n",
++                                i, sWalk[i].totalUs / 1000.0, sWalk[i].logicUs / 1000.0,
++                                sWalk[i].preUs / 1000.0, sWalk[i].vbUs / 1000.0,
++                                sWalk[i].postUs / 1000.0, sWalk[i].keys, sWalk[i].fsMiss);
++                        }
++                    }
++                }
++            }
++            if (totalNs > 45000000ULL) {
++                fprintf(stderr,
++                        "[spike] total=%.1fms logic=%.1fms vblank=%.1fms extra=%.1fms fs_open=%u fs_miss=%u\n",
++                        (double)totalNs / 1000000.0,
++                        (double)logicTime / 1000000.0,
++                        (double)vblankTime / 1000000.0,
++                        (double)perfExtraWait / 1000000.0,
++                        dO, dM);
++            }
++#else
++            if (totalNs > 45000000ULL) {
++                fprintf(stderr,
++                        "[spike] total=%.1fms logic=%.1fms vblank=%.1fms extra=%.1fms\n",
++                        (double)totalNs / 1000000.0,
++                        (double)logicTime / 1000000.0,
++                        (double)vblankTime / 1000000.0,
++                        (double)perfExtraWait / 1000000.0);
++            }
++#endif
+             perfVBlankTime += vblankTime;
+             perfExtraVBlankTime += perfExtraWait;
+-            perfLogicTime += perfLoopEnd - perfLoopStart - vblankTime - perfExtraWait;
++            perfLogicTime += logicTime;
+             perfLoopCount++;
+ 
+             u64 perfWindowDuration = perfLoopEnd - perfWindowStart;

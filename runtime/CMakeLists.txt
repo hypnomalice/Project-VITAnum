@@ -50,6 +50,9 @@ target_compile_features(platinum_fx PRIVATE c_std_11)
 # The original game/SDK was built with 32-bit enums. VitaSDK defaults to
 # compact enums, which would silently change resource and state layouts.
 target_compile_options(platinum_fx PUBLIC -fno-short-enums -fsigned-char)
+target_compile_options(platinum_fx PUBLIC
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-include>"
+    "$<$<COMPILE_LANGUAGE:C,CXX>:${SDK_OVERRIDE_ROOT}/vitanum_sdk_overrides.h>")
 # libntr currently uses SDK_X86 to select the portable simulator implementation.
 # VitaSDK chooses the actual ARMv7 instructions and calling convention.
 target_compile_definitions(platinum_fx PUBLIC

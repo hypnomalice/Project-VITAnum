@@ -2,6 +2,8 @@
 
 Source audit for Project VITAnum, 5 December 2026. This inventories interfaces that need a visible input surface or an input adapter. It is not a claim that these features have been playtested or already ported.
 
+The [implementation plan](BOTTOM-SCREEN-IMPLEMENTATION-PLAN.md), reviewed offline on 6 December, proposes a layout and input route for every interface below, including the full Pokétch list, shared input architecture, priorities and acceptance checks. These proposals are not implemented-status updates.
+
 The fixed central viewport remains 720×540 at x120, y2. Showing an application's original lower screen there changes which screen is presented, not its viewport dimensions. Mixed interfaces need both useful information and their controls preserved; blindly switching every application to the lower screen will not solve them all.
 
 ## Confirmed in the current PC test
@@ -22,13 +24,13 @@ The fixed central viewport remains 720×540 at x120, y2. Showing an application'
 | Rowan's introductory control help | Touch yes/no prompts as well as button dialogue | `src/applications/rowan_intro/rowan_intro_app.c` | Ball step adapted; other tutorial touch prompts need routing |
 | Rowan's Poké Ball | Tap the ball's button | Same | Adapted and user-confirmed |
 | Shared naming keyboard | Player, rival, Pokémon nicknames, PC boxes, groups, Pal Pad entries and Shaymin's gratitude text; letters, pages, delete and OK. Buttons also work | `src/applications/naming_screen.c`, `include/applications/naming_screen.h` | Automatic presentation and touch confirmed |
-| Battle commands | Fight, Bag, Pokémon, Run and special battle commands | `src/battle/battle_subscreen.c` | Planned side controls; not implemented |
-| Battle move/target selection | Four moves, PP/type display, cancel, target selection in multi-target battles | Same, `src/battle/battle_controller_player.c` | Planned move buttons in columns |
-| Battle Bag | Pockets, items, quantities, item targets, back/cancel | `src/battle_sub_menus/battle_bag.c` | Pending |
-| Battle party | Switches, replacement after fainting, selection and cancellation | `src/battle_sub_menus/battle_party.c` | Pending |
-| Field Bag | Pocket changes, list/scroll controls, item operations, registered items and submenus; buttons also work | `src/applications/bag/main.c` | Pending |
-| Field party menu | Pokémon selection, switching positions, item/field-move actions and context menus; buttons also work | `src/applications/party_menu/main.c` | Pending |
-| Pokémon summary | Page buttons, Pokémon changes, moves and their ordering/detail; Chatot-related controls are in this interface family | `src/applications/pokemon_summary_screen/` | Pending; microphone is a separate concern |
+| Battle commands | Fight, Bag, Pokémon, Run and special battle commands | `src/battle/battle_subscreen.c` | Original-asset side prototype tested in isolated native fixtures; learning Yes/No and replacement/decline tested; Pal Park/recording Stop adapters host-tested only |
+| Battle move/target selection | Four moves, PP/type display, cancel, target selection in multi-target battles | Same, `src/battle/battle_controller_player.c` | Four populated cards, empty slots, single/group/ally targets, invalid-target rejection and Cancel tested in unsaved native fixtures; fainted-target and other special states pending |
+| Battle Bag | Pockets, items, quantities, item targets, back/cancel | `src/battle_sub_menus/battle_bag.c` | Original lower interface automatically centered; touch pocket/back/return tested with empty pockets; populated item/target flows pending |
+| Battle party | Switches, replacement after fainting, selection and cancellation | `src/battle_sub_menus/battle_party.c` | Original lower interface centered; Summary/moves/back and active-Pokémon rejection tested; actual switches and forced replacement pending |
+| Field Bag | Pocket changes, list/scroll controls, item operations, registered items and submenus; buttons also work | `src/applications/bag/main.c` | [Native side controls](FIELD-BAG-CONTROLS.md): eight empty pockets, held Back/Confirm, center preservation and battle return tested; populated items/dialogs and restricted callers pending |
+| Field party menu | Pokémon selection, switching positions, item/field-move actions and context menus; buttons also work | `src/applications/party_menu/main.c` | [Side controls](FIELD-PARTY-CONTROLS.md): one-member selection/Summary, action menu, held contact and caller returns tested; multi-member switching/items/field moves and restricted callers pending |
+| Pokémon summary | Page buttons, Pokémon changes, moves and their ordering/detail; Chatot-related controls are in this interface family | `src/applications/pokemon_summary_screen/` | [Side page/navigation controls](FIELD-PARTY-CONTROLS.md): Info/Memo/Skills/Moves, details/reorder/restore and party return native-tested; Eggs, contest/ribbons, restricted callers and microphone pending |
 | Pokédex | List navigation, sorting/search, information pages, forms, size comparison and cry-analysis controls | `src/applications/pokedex/` | Pending |
 | PC Pokémon storage | Selection/movement, box changes, touch dial, item/marking operations and related submenus | `src/applications/pc_boxes/` | Pending; mixed information/control screens |
 | Town Map / map selection | Map navigation, touch selection/scrolling and destination interfaces; keep Fly's destination UI accessible | `src/applications/town_map/` | Pending |

@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Prepare optional DS projection/scanlines and exact polygon tracing on Vita."""
+import argparse
+from pathlib import Path
+from adapt_g3_matrices import adapt_matrices
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    args = parser.parse_args()
+    text = (ROOT/'engine/subprojects/libntr/libraries/sim/src/g3_handler.cpp').read_text()
+    # Inline 2-cycle ARMv7 SMULL fixed-point multiplies instead of out-of-line FX_MulFunc calls.
+    text = '#define FX_Mul(v1, v2) FX_MulInline(v1, v2)\n#define FX_Mul32x64c(v32, v64c) FX_Mul32x64cInline(v32, v64c)\n' + text
+    # Cache 1/textureSSize and 1/textureTSize in G3SIM_TexImageParam to avoid 2 float divides per vertex.
+    tex_param_needle = '    s_texImageParam.textureSSize = 8 << ((data & 0b11100000000000000000000) >> 20);\n    s_texImageParam.textureTSize = 8 << ((data & 0b11100000000000000000000000) >> 23);'
+    if text.count(tex_param_needle) == 1:
+        text = 'static float sVitanumInvTexS = 1.0f, sVitanumInvTexT = 1.0f;\n' + text
+        text = text.replace(tex_param_needle, tex_param_needle + '\n    sVitanumInvTexS = 1.0f / (float)s_texImageParam.textureSSize;\n    sVitanumInvTexT = 1.0f / (float)s_texImageParam.textureTSize;')
+        text = text.replace('s_g3NextTexCoordS / (float)s_texImageParam.textureSSize', 's_g3NextTexCoordS * sVitanumInvTexS')
+        text = text.replace('s_g3NextTexCoordT / (float)s_texImageParam.textureTSize', 's_g3NextTexCoordT * sVitanumInvTexT')
+    marker = '#ifndef SDK_BUILD_OSX\n    glDebugMessageInsert('
+    if text.count(marker) != 1: raise ValueError('Review the desktop debug marker')
+    text = text.replace(marker, '#if !defined(SDK_BUILD_OSX) && !defined(SDK_BUILD_VITA)\n    glDebugMessageInsert(')
+    # Fix 10-bit two's-complement decoding in G3SIM_LightVector (was u8, truncating sign bit!)
+    # and G3SIM_Normal (was sign-magnitude, inverting negative cliff normals at night!).
+    lv_old = '''    u8 lightVecX = (data & 0b1111111111);
+    u8 lightVecXSign = (lightVecX & 0b1000000000) >> 9;
+    lightVecX = lightVecX & 0b111111111;
+    u8 lightVecY = (data & 0b11111111110000000000) >> 10;
+    u8 lightVecYSign = (lightVecY & 0b1000000000) >> 9;
+    lightVecY = lightVecY & 0b111111111;
+    u8 lightVecZ = (data & 0b111111111100000000000000000000) >> 20;
+    u8 lightVecZSign = (lightVecZ & 0b1000000000) >> 9;
+    lightVecZ = lightVecZ & 0b111111111;
+    u8 lightNum = (data & 0b11000000000000000000000000000000) >> 30;
+
+    // Should get us a number from -1 to 1
+    s_G3LightVector[lightNum][0] = (float)lightVecX / 511.0f;
+    if(lightVecXSign) {
+        s_G3LightVector[lightNum][0] = s_G3LightVector[lightNum][0] * -1.0f;
+    }
+    s_G3LightVector[lightNum][1] = (float)lightVecY / 511.0f;
+    if(lightVecYSign) {
+        s_G3LightVector[lightNum][1] = s_G3LightVector[lightNum][1] * -1.0f;
+    }
+    s_G3LightVector[lightNum][2] = (float)lightVecZ / 511.0f;
+    if(lightVecZSign) {
+        s_G3LightVector[lightNum][2] = s_G3LightVector[lightNum][2] * -1.0f;
+    }'''
+    lv_new = '''    s32 lx10 = ((s32)(data << 22)) >> 22;
+    s32 ly10 = ((s32)((data >> 10) << 22)) >> 22;
+    s32 lz10 = ((s32)((data >> 20) << 22)) >> 22;
+    u8 lightNum = (u8)((data >> 30) & 3u);
+    s_G3LightVector[lightNum][0] = (float)lx10 / 512.0f;
+    s_G3LightVector[lightNum][1] = (float)ly10 / 512.0f;
+    s_G3LightVector[lightNum][2] = (float)lz10 / 512.0f;'''
+    if text.count(lv_old) == 1:
+        text = text.replace(lv_old, lv_new)
+    nrm_old = '''    u32 vecX = data & 0x1FFu;
+    u32 vecY = (data >> 10) & 0x1FFu;
+    u32 vecZ = (data >> 20) & 0x1FFu;
+
+    float nx = (float)vecX * ((data & 0x200u) ? -inv511 : inv511);
+    float ny = (float)vecY * ((data & 0x80000u) ? -inv511 : inv511);
+    float nz = (float)vecZ * ((data & 0x20000000u) ? -inv511 : inv511);'''
+    nrm_new = '''    s32 nx10 = ((s32)(data << 22)) >> 22;
+    s32 ny10 = ((s32)((data >> 10) << 22)) >> 22;
+    s32 nz10 = ((s32)((data >> 20) << 22)) >> 22;
+    float nx = (float)nx10 * (1.0f / 512.0f);
+    float ny = (float)ny10 * (1.0f / 512.0f);
+    float nz = (float)nz10 * (1.0f / 512.0f);'''
+    if text.count(nrm_old) == 1:
+        text = text.replace(nrm_old, nrm_new)
+    # DS specular uses half-vector shininess, not unconditional full specular addition.
+    spec_old = '''            color[0] += ((float)s_g3SpecularColor[0] + (float)s_g3DiffuseColor[0] * diffuseLevel + (float)s_g3AmbientColor[0]) * lr;
+            color[1] += ((float)s_g3SpecularColor[1] + (float)s_g3DiffuseColor[1] * diffuseLevel + (float)s_g3AmbientColor[1]) * lg;
+            color[2] += ((float)s_g3SpecularColor[2] + (float)s_g3DiffuseColor[2] * diffuseLevel + (float)s_g3AmbientColor[2]) * lb;'''
+    spec_new = '''            float halfX = lightVector[0];
+            float halfY = lightVector[1];
+            float halfZ = lightVector[2] - 1.0f;
+            float specDot = -(halfX * normalVector[0] + halfY * normalVector[1] + halfZ * normalVector[2]) * 0.5f;
+            float specLevel = (specDot > 0.0f) ? (specDot * specDot) : 0.0f;
+            if (specLevel > 1.0f) specLevel = 1.0f;
+            color[0] += ((float)s_g3SpecularColor[0] * specLevel + (float)s_g3DiffuseColor[0] * diffuseLevel + (float)s_g3AmbientColor[0]) * lr;
+            color[1] += ((float)s_g3SpecularColor[1] * specLevel + (float)s_g3DiffuseColor[1] * diffuseLevel + (float)s_g3AmbientColor[1]) * lg;
+            color[2] += ((float)s_g3SpecularColor[2] * specLevel + (float)s_g3DiffuseColor[2] * diffuseLevel + (float)s_g3AmbientColor[2]) * lb;'''
+    if text.count(spec_old) == 1:
+        text = text.replace(spec_old, spec_new)
+
+    # Restore ClipSegment interpolation inside G3SIM_BoxTest (fixes vanishing large props like Oreburgh conveyor belts).
+    for commented in (
+        '//ClipSegment((fx32*)&temp[c], &vtx[0], vprev, comp, 1, attribs);',
+        '//ClipSegment((fx32*)&temp[c], &vtx[0], vnext, comp, 1, attribs);',
+        '//ClipSegment((fx32*)&verts[c], &vtx[0], vprev, comp, -1, attribs);',
+        '//ClipSegment((fx32*)&verts[c], &vtx[0], vnext, comp, -1, attribs);',
+    ):
+        if text.count(commented) == 1:
+            text = text.replace(commented, commented[2:])
+    text = text.replace('    snprintf(debugMessage, 50, "GX_Begin %s", typeString);', '#ifndef SDK_BUILD_VITA\n    snprintf(debugMessage, 50, "GX_Begin %s", typeString);\n#endif')
+    marker='void G3SIM_PolygonAttr(u32 data)\n{'
+    if text.count(marker)!=1:raise ValueError('Review the raw polygon attribute boundary')
+    text='static unsigned sVitanumRawPolygonAttr;\n'+text.replace(marker,
+        marker+'\n    sVitanumRawPolygonAttr=data;')
+    begin = '        float floatX, floatY, floatW;'
+    end = '        glVerts[i].x = screenX;'
+    if text.count(begin) != 1 or text.count(end) != 1:
+        raise ValueError('Review the pinned screen projection boundary')
+    start = text.index(begin)
+    finish = text.index(end, start)
+    old = text[start:finish]
+    text = text[:start] + '''        float screenX, screenY;
+        if (Vitanum_UseDSPixelProjection()) {
+            if (!Vitanum_ProjectDSVertex(curVtx->x, curVtx->y, curVtx->w,
+                sVitanumDSViewport, &screenX, &screenY)) return;
+        } else {
+''' + old.replace('        float screenX, screenY;', '') + '''        }
+''' + text[finish:]
+    declarations = '''#include "g3_projection.h"
+#include <cstdio>
+#include "g3_trace_api.h"
+#include "g3_scanline_vertices.h"
+static unsigned sVitanumDSViewport = 0xbfff0000u;
+extern "C" void Vitanum_SetDSViewport(unsigned value) { sVitanumDSViewport = value; }
+extern "C" bool Vitanum_DSScanlinesEnabled(void) {
+    static const bool enabled=[]() {
+        FILE *flag=fopen("g3-ds-scanlines.enabled","rb");
+        if(flag)fclose(flag);
+        fprintf(stderr,"[g3 scanlines] %s\\n",flag ? "experimental integer spans" : "OFF");
+        return flag!=nullptr;
+    }();
+    return enabled;
+}
+static bool Vitanum_UseDSPixelProjection() {
+    static const bool enabled = []() {
+        FILE *pixelGrid = fopen("g3-ds-projection.enabled", "rb");
+        if (pixelGrid) fclose(pixelGrid);
+        bool enabled=pixelGrid != nullptr || Vitanum_DSScanlinesEnabled();
+        fprintf(stderr, "[g3 projection] %s\\n", enabled ? "experimental DS pixel grid" : "fractional baseline");
+        return enabled;
+    }();
+    return enabled;
+}
+'''
+    needle = 'static void SubmitClippedPolygon('
+    if text.count(needle) != 1: raise ValueError('Review the polygon submission boundary')
+    text = text.replace(needle, declarations+'\n'+needle)
+    # The desktop path fans clipped polygons into triangles before projection.
+    # Keep their full boundary for DS row interpolation/edge flags instead.
+    # The normal path retains its original split, order and arithmetic.
+    marker='    G3SIM_Vertex_t glVerts[6];'
+    if text.count(marker)!=1:raise ValueError('Review the projected polygon capacity')
+    text=text.replace(marker,'    G3SIM_Vertex_t glVerts[42];')
+    marker='    if(numVerts < 3 || numVerts > 4) {'
+    if text.count(marker)!=1:raise ValueError('Review the clipped polygon limit')
+    text=text.replace(marker,'    if(numVerts < 3 || numVerts > 16) {')
+    marker='    // If we have a quad, convert it into 2 triangles'
+    if text.count(marker)!=1:raise ValueError('Review polygon triangulation')
+    text=text.replace(marker,'''    G3SIM_Vertex_t dsPolygon[16];
+    if(numVerts>4 || Vitanum_DSScanlinesEnabled()) {
+        memcpy(dsPolygon,glVerts,numVerts*sizeof(*glVerts));
+    }
+    if(numVerts>4) {
+        numFinalVerts=0;
+        for(int i=1;i+1<numVerts;++i) {
+            glVerts[numFinalVerts++]=dsPolygon[0];
+            glVerts[numFinalVerts++]=dsPolygon[i];
+            glVerts[numFinalVerts++]=dsPolygon[i+1];
+        }
+    }
+'''+marker)
+    marker='''    for (int i = 1; i + 1 < count; i++) {
+        G3SIM_FxVtx_t triangle[] = { buffers[source][0], buffers[source][i], buffers[source][i + 1] };'''
+    if text.count(marker)!=1:raise ValueError('Review homogeneous clip output')
+    text=text.replace(marker,'''    if(Vitanum_DSScanlinesEnabled()) {
+        if(count>=3)SubmitClippedPolygon(buffers[source],count);
+        return;
+    }
+'''+marker)
+    needle = '''    if(addPolygon) {
+        for(int i=0; i < numFinalVerts; i++) {'''
+    if text.count(needle) != 1: raise ValueError('Review the final polygon submission boundary')
+    text = text.replace(needle, '''    if(addPolygon) {
+        // Diagnostic only: retain exact clip integers and polygon boundaries
+        // before batching/coverage expansion makes reverse reconstruction lossy.
+        static std::vector<G3SIM_Vertex_t> scanlines;
+        static std::vector<G3SIM_Vertex_t> metadata;
+        const bool collectMetadata=Vitanum_G3MetadataEnabled();
+        G3SIM_Vertex_t *submitted=glVerts;
+        unsigned submittedCount=numFinalVerts,rasterized=0;
+        if(Vitanum_DSScanlinesEnabled()) {
+            if(Vitanum_BuildScanlineVertices(dsPolygon,numVerts,(unsigned)s_reg_G3X_DISP3DCNT,
+                sVitanumRawPolygonAttr,(unsigned)s_texImageParam.textureFormat,scanlines,
+                collectMetadata?&metadata:nullptr)) {
+                submitted=scanlines.data();submittedCount=scanlines.size();rasterized=1;
+            }
+        }
+        Vitanum_G3TracePolygon(fxVerts, numVerts, glVerts, numFinalVerts, sVitanumDSViewport,
+            sVitanumRawPolygonAttr,submittedCount,rasterized);
+        for(unsigned i=0; i < submittedCount; i++) {''')
+    marker='            G3SIM_AddVtx(&glVerts[i]);'
+    if text.count(marker)!=1:raise ValueError('Review the final vertex submission')
+    text=text.replace(marker,'''            if(collectMetadata) {
+                auto value=rasterized?metadata[i]:Vitanum_MetadataVertex(submitted[i],
+                    sVitanumRawPolygonAttr,false,-1,512);
+                Vitanum_G3SetVertexMetadata(&value);
+            }
+            G3SIM_AddVtx(&submitted[i]);''')
+    text = adapt_matrices(text)
+    args.output.parent.mkdir(parents=True,exist_ok=True)
+    if not args.output.is_file() or args.output.read_text() != text: args.output.write_text(text)
+
+
+if __name__ == '__main__': main()

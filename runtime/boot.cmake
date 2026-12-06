@@ -22,7 +22,7 @@ if(NOT FRONTEND_GENERATION_RESULT EQUAL 0)
     message(FATAL_ERROR "The original renderer frontend could not be prepared")
 endif()
 add_library(platinum_frontend STATIC
-    "${FRONTEND_SOURCE}" platform/vita_platform.c
+    "${FRONTEND_SOURCE}" platform/vita_platform.c platform/card_backup.c
     "${LIBNTR_ROOT}/libraries/sim/src/config/ini.c"
     "${LIBNTR_ROOT}/libraries/sim/src/config/sim_config.c"
     "${LIBNTR_ROOT}/libraries/sim/src/sim_debug.cpp"
@@ -42,7 +42,15 @@ set_property(TARGET platinum_game PROPERTY SOURCES "${RESIDENT_GAME_SOURCES}")
 add_library(platinum_game_hooks STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/port/debug_field.c"
     platform/mod_compat.c platform/resident_overlays.c
-    platform/first_run.c first_run_settings.c)
+    platform/first_run.c platform/qol_runtime.c platform/dev_menu.c platform/qa_game.c platform/qa_battle.c platform/battle_view.c first_run_settings.c)
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/battle/battle_subscreen.c"
+    APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}")
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/applications/bag/main.c"
+    APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}")
+foreach(MENU_SOURCE applications/party_menu/main.c applications/pokemon_summary_screen/main.c applications/pokemon_summary_screen/subscreen.c)
+    set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/${MENU_SOURCE}"
+        APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}")
+endforeach()
 get_target_property(GAME_INCLUDE_DIRS platinum_game INCLUDE_DIRECTORIES)
 get_target_property(GAME_COMPILE_DEFINITIONS platinum_game COMPILE_DEFINITIONS)
 target_include_directories(platinum_game_hooks PRIVATE ${GAME_INCLUDE_DIRS} "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -51,6 +59,8 @@ target_link_libraries(platinum_game_hooks PUBLIC platinum_fx)
 target_compile_features(vitanum PRIVATE cxx_std_17)
 target_compile_options(vitanum PRIVATE -fno-strict-aliasing -fno-toplevel-reorder)
 target_link_options(vitanum PRIVATE "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/vitanum.map")
+target_link_options(vitanum PRIVATE "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce_gap.ld")
+set_property(TARGET vitanum APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sce_gap.ld")
 target_include_directories(vitanum PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/platform")
 target_link_libraries(vitanum PRIVATE platinum_game
     "-Wl,--start-group"

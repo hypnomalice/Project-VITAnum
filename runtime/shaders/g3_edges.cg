@@ -1,0 +1,71 @@
+sampler2D metadataSource;
+sampler2D depthSource;
+float rearId;
+float rearDepth;
+float edgeEnabled;
+float edgeAA;
+float outputDepth;
+float3 edgeColor0;
+float3 edgeColor1;
+float3 edgeColor2;
+float3 edgeColor3;
+float3 edgeColor4;
+float3 edgeColor5;
+float3 edgeColor6;
+float3 edgeColor7;
+
+// Explicit 24-bit grid for the current native depth surface. This is not a
+// replacement for the missing original DS depth/interpolation precision.
+float depth24(float value) {
+    return min(16777215.0,floor(saturate(value)*16777216.0));
+}
+float3 palette(float id) {
+    if(id<8.0)return edgeColor0;
+    if(id<16.0)return edgeColor1;
+    if(id<24.0)return edgeColor2;
+    if(id<32.0)return edgeColor3;
+    if(id<40.0)return edgeColor4;
+    if(id<48.0)return edgeColor5;
+    if(id<56.0)return edgeColor6;
+    return edgeColor7;
+}
+// Keep cardinal tests straight-line: validate this actual native program,
+// rather than assuming compound branching lowers like a desktop compiler.
+#define EVALUATE_NEIGHBOR(ox,oy) { \
+    float2 other=pixel+float2(ox,oy); \
+    float outside=0.0; \
+    if(other.x<0.0)outside=1.0; \
+    if(other.x>=256.0)outside=1.0; \
+    if(other.y<lowY)outside=1.0; \
+    if(other.y>=lowY+192.0)outside=1.0; \
+    float2 nuv=(other+0.5)/float2(256.0,384.0); \
+    float oid=floor(tex2D(metadataSource,nuv).r*255.0+0.5); \
+    float oz=depth24(tex2D(depthSource,nuv).r); \
+    if(outside>0.5){oid=rearId;oz=rearDepth;} \
+    if(oid!=id){if(oz>z)marked=1.0;} \
+}
+float4 main(float2 inputUV : TEXCOORD0) : COLOR0 {
+    float2 pixel=floor(inputUV*float2(256.0,384.0));
+    float2 uv=(pixel+0.5)/float2(256.0,384.0);
+    if(outputDepth>1.5)return tex2D(metadataSource,uv);
+    float z=depth24(tex2D(depthSource,uv).r);
+    if(outputDepth>0.5) {
+        float hi=floor(z/65536.0);
+        float mid=floor((z-hi*65536.0)/256.0);
+        float lo=z-hi*65536.0-mid*256.0;
+        return float4(hi,mid,lo,255.0)/255.0;
+    }
+    float4 info=tex2D(metadataSource,uv);
+    if(edgeEnabled<0.5 || info.g<0.5 || info.a<0.5)return float4(0.0,0.0,0.0,0.0);
+    float id=floor(info.r*255.0+0.5);
+    float lowY=floor(pixel.y/192.0)*192.0;
+    float marked=0.0;
+    EVALUATE_NEIGHBOR(-1.0,0.0)
+    EVALUATE_NEIGHBOR(1.0,0.0)
+    EVALUATE_NEIGHBOR(0.0,-1.0)
+    EVALUATE_NEIGHBOR(0.0,1.0)
+    if(marked<0.5)return float4(0.0,0.0,0.0,0.0);
+    // Alpha stores DS coverage as an integer byte, not final display opacity.
+    // RGB also carries exact RGB6 integers for the later DS resolve stage.
+    return float4(palette(id),edgeAA>0.5?16.0:31.0)/255.0;
+}

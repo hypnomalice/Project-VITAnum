@@ -26,7 +26,17 @@ target_include_directories(platinum_nitro BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../engine/subprojects/libntrwifi/include")
 target_precompile_headers(platinum_nitro PRIVATE <nitro.h>)
 
-add_library(platinum_registers STATIC platform/registers.c)
+set(VITANUM_REGISTER_BANKS "${CMAKE_CURRENT_BINARY_DIR}/include/vitanum_register_banks.inc")
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/generate_register_banks.py"
+    "${VITANUM_REGISTER_BANKS}" RESULT_VARIABLE REGISTER_BANK_RESULT)
+if(NOT REGISTER_BANK_RESULT EQUAL 0)
+    message(FATAL_ERROR "The native G3 lookup register banks could not be prepared")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/../tools/generate_register_banks.py"
+    "${LIBNTR_ROOT}/include/simulator/simvariables.h"
+    "${LIBNTR_ROOT}/include/nitro/hw/ARM9/ioreg_G3X.h")
+add_library(platinum_registers STATIC platform/registers.c "${VITANUM_REGISTER_BANKS}")
 target_link_libraries(platinum_registers PUBLIC platinum_fx)
 target_compile_options(platinum_registers PRIVATE -fno-strict-aliasing -fno-toplevel-reorder)
 

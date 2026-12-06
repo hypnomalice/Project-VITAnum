@@ -27,13 +27,66 @@ extern const ApplicationManagerTemplate Unk_020F8AB4;
 static const ApplicationManagerTemplate sFirstRunTemplate;
 static const char *const sTextSpeeds[] = {"Normal", "Slow", "Fast", "Instant"};
 
+typedef struct {
+    const char *label;
+    uint32_t flag; /* 0 = Text Speed dropdown */
+} SetupItem;
+
+static const SetupItem sSetupItems[] = {
+    {"Text Speed",          0},
+    {"Controls",            VITANUM_QOL_CLASSIC_CONTROLS},
+    {"16:9 Widescreen 3D",  VITANUM_QOL_WIDESCREEN},
+    {"Reusable TMs",        VITANUM_QOL_REUSABLE_TMS},
+
+    {"2x HP Bar Speed",     VITANUM_QOL_FAST_HP_BAR},
+    {"Decap Battle Names",  VITANUM_QOL_DECAP_BATTLE_NAMES},
+    {"Nature Stat Hints",   VITANUM_QOL_NATURE_HINTS},
+    {"BW2 Repel Prompt",    VITANUM_QOL_BW2_REPEL},
+
+    {"Bag+Badge HMs",       VITANUM_QOL_BAG_HMS},
+    {"Instant Honey Trees", VITANUM_QOL_INSTANT_HONEY},
+    {"No-Trade Evolutions", VITANUM_QOL_NO_TRADE_EVOS},
+    {"Instant Spiritomb",   VITANUM_QOL_INSTANT_SPIRITOMB},
+
+    {"100% Fishing Rate",   VITANUM_QOL_FISHING_100},
+    {"256-Step Egg Cycle",  VITANUM_QOL_FAST_EGGS_256},
+    {"Route 218 Ditto",     VITANUM_QOL_ROUTE218_DITTO},
+    {"D/P Exclusives",      VITANUM_QOL_DP_EXCLUSIVES},
+
+    {"Pal Park Free+Start", VITANUM_QOL_PAL_PARK_FREE},
+    {"Rowan Lab Starters",  VITANUM_QOL_ROWAN_STARTERS},
+    {"Eterna Fossil Trade", VITANUM_QOL_FOSSIL_TRADER},
+    {"Event Legendaries",   VITANUM_QOL_EVENT_LEGENDARIES},
+};
+#define SETUP_ITEM_COUNT ((int)(sizeof(sSetupItems) / sizeof(sSetupItems[0])))
+#define SETUP_PAGE_SIZE 4
+#define SETUP_PAGE_COUNT ((SETUP_ITEM_COUNT + SETUP_PAGE_SIZE - 1) / SETUP_PAGE_SIZE)
+
 typedef struct FirstRun {
     BgConfig *bg;
     Window window;
     VitanumFirstRunSettings settings;
-    int cursor, dropdown, option, previousScreen;
+    int page, cursor, dropdown, option, previousScreen;
     BOOL saveError;
 } FirstRun;
+
+static int PageItemCount(int page)
+{
+    int rem = SETUP_ITEM_COUNT - page * SETUP_PAGE_SIZE;
+    return rem > SETUP_PAGE_SIZE ? SETUP_PAGE_SIZE : (rem > 0 ? rem : 0);
+}
+
+void Vitanum_SetClassicControls(int enabled)
+{
+    VitanumFirstRunSettings settings = {{0}, 0};
+    Vitanum_ReadFirstRunSettings(SETUP_PATH, &settings);
+    uint32_t mask = Vitanum_GetActiveQoLMask();
+    if (enabled) mask |= VITANUM_QOL_CLASSIC_CONTROLS;
+    else mask &= ~VITANUM_QOL_CLASSIC_CONTROLS;
+    Vitanum_SetActiveQoLMask(mask);
+    settings.qolMask = mask;
+    Vitanum_WriteFirstRunSettings(SETUP_PATH, &settings);
+}
 
 void Vitanum_ApplyFirstRunOptions(SaveData *save)
 {
@@ -41,15 +94,20 @@ void Vitanum_ApplyFirstRunOptions(SaveData *save)
     if (Vitanum_ReadFirstRunSettings(SETUP_PATH, &settings)) {
         unsigned speed = Vitanum_FirstRunTextOption(&settings);
         Options_SetTextSpeed(SaveData_GetOptions(save), (enum OptionsTextSpeed)speed);
-        fprintf(stderr, "[vitanum] first-run text option=%u delay=%u\n", speed,
-            Options_TextFrameDelay(SaveData_GetOptions(save)));
+        Vitanum_SetActiveQoLMask(settings.qolMask);
+        fprintf(stderr, "[vitanum] first-run text option=%u delay=%u qol=0x%08x\n", speed,
+            Options_TextFrameDelay(SaveData_GetOptions(save)), (unsigned)settings.qolMask);
     }
 }
 
 const ApplicationManagerTemplate *Vitanum_StartMenuTemplate(SaveData *save)
 {
     VitanumFirstRunSettings settings;
-    if (!SaveData_DataExists(save) && !Vitanum_ReadFirstRunSettings(SETUP_PATH, &settings))
+    if (Vitanum_ReadFirstRunSettings(SETUP_PATH, &settings)) {
+        Vitanum_SetActiveQoLMask(settings.qolMask);
+        return &Unk_020F8AB4;
+    }
+    if (!SaveData_DataExists(save))
         return &sFirstRunTemplate;
     return &Unk_020F8AB4;
 }
@@ -66,17 +124,26 @@ static void Draw(FirstRun *menu)
 {
     Window_FillTilemap(&menu->window, PIXEL_FILL(15));
     if (menu->dropdown) {
-        Print(menu, menu->cursor ? "Placeholder" : "Text Speed", 4, 0, FALSE);
+        Print(menu, "Text Speed", 4, 0, FALSE);
         for (int i = 0; i < 4; ++i)
-            Print(menu, menu->cursor ? "Placeholder" : sTextSpeeds[i], 12, 28 + i * 24, menu->option == i);
+            Print(menu, sTextSpeeds[i], 12, 28 + i * 24, menu->option == i);
         Print(menu, "Back", 12, 132, FALSE);
     } else {
-        Print(menu, "First-run Setup", 4, 0, FALSE);
-        for (int i = 0; i < 4; ++i) {
-            Print(menu, i ? "Placeholder" : "Text Speed", 4, 28 + i * 24, menu->cursor == i);
-            Print(menu, i ? "Placeholder" : sTextSpeeds[menu->settings.choices[0]], 124, 28 + i * 24, menu->cursor == i);
+        char header[48];
+        snprintf(header, sizeof(header), "Setup (%d/%d)  L/R:Page", menu->page + 1, SETUP_PAGE_COUNT);
+        Print(menu, header, 4, 0, FALSE);
+        int count = PageItemCount(menu->page);
+        for (int i = 0; i < count; ++i) {
+            const SetupItem *item = &sSetupItems[menu->page * SETUP_PAGE_SIZE + i];
+            Print(menu, item->label, 4, 28 + i * 24, menu->cursor == i);
+            const char *val = item->flag == 0
+                ? sTextSpeeds[menu->settings.choices[0]]
+                : (item->flag == VITANUM_QOL_CLASSIC_CONTROLS
+                    ? ((menu->settings.qolMask & item->flag) ? "Classic(O=A)" : "Vita (X=A)")
+                    : ((menu->settings.qolMask & item->flag) ? "ON" : "OFF"));
+            Print(menu, val, 146, 28 + i * 24, menu->cursor == i);
         }
-        Print(menu, menu->saveError ? "Save failed - retry" : "Continue", 4, 132, menu->cursor == 4);
+        Print(menu, menu->saveError ? "Save failed - retry" : "Continue (START)", 4, 132, menu->cursor == count);
     }
     Window_CopyToVRAM(&menu->window);
 }
@@ -143,38 +210,68 @@ static BOOL Main(ApplicationManager *app, int *state)
     FirstRun *menu = ApplicationManager_Data(app);
     if (!IsScreenFadeDone()) return FALSE;
     if (*state == 1) return TRUE;
+    int count = PageItemCount(menu->page);
     int move = JOY_NEW(PAD_KEY_DOWN) ? 1 : JOY_NEW(PAD_KEY_UP) ? -1 : 0;
+    int pageMove = 0;
+    if (!menu->dropdown) {
+        if (JOY_NEW(PAD_KEY_RIGHT) || JOY_NEW(PAD_BUTTON_R)) pageMove = 1;
+        else if (JOY_NEW(PAD_KEY_LEFT) || JOY_NEW(PAD_BUTTON_L)) pageMove = -1;
+    }
     BOOL accept = JOY_NEW(PAD_BUTTON_A);
     BOOL finish = !menu->dropdown && JOY_NEW(PAD_BUTTON_START);
     if (gSystem.touchPressed && gSystem.touchX >= 16 && gSystem.touchX < 240) {
         int y = gSystem.touchY - 16;
-        if (y >= 28 && y < 124) {
+        if (!menu->dropdown && y >= 0 && y < 24) {
+            pageMove = (gSystem.touchX < 128) ? -1 : 1;
+        } else if (y >= 28 && y < 28 + (menu->dropdown ? 4 : count) * 24) {
             int row = (y - 28) / 24;
             if (menu->dropdown) menu->option = row;
             else menu->cursor = row;
             accept = TRUE;
         } else if (y >= 128 && y < 160) {
             if (menu->dropdown) { menu->dropdown = FALSE; Draw(menu); return FALSE; }
-            menu->cursor = 4;
+            menu->cursor = count;
             accept = TRUE;
         }
     }
+    if (pageMove) {
+        menu->page = (menu->page + pageMove + SETUP_PAGE_COUNT) % SETUP_PAGE_COUNT;
+        count = PageItemCount(menu->page);
+        if (menu->cursor > count) menu->cursor = count;
+        Draw(menu);
+        return FALSE;
+    }
+    if (!menu->dropdown && JOY_NEW(PAD_BUTTON_SELECT)) {
+        uint32_t pageMask = 0;
+        for (int i = 0; i < count; ++i) pageMask |= sSetupItems[menu->page * SETUP_PAGE_SIZE + i].flag;
+        if (pageMask) {
+            if ((menu->settings.qolMask & pageMask) == pageMask) menu->settings.qolMask &= ~pageMask;
+            else menu->settings.qolMask |= pageMask;
+            Draw(menu);
+        }
+        return FALSE;
+    }
     if (move) {
         if (menu->dropdown) menu->option = (menu->option + move + 4) % 4;
-        else menu->cursor = (menu->cursor + move + 5) % 5;
+        else menu->cursor = (menu->cursor + move + count + 1) % (count + 1);
         Draw(menu);
     }
     if (menu->dropdown) {
         if (accept) {
-            menu->settings.choices[menu->cursor] = menu->option;
+            menu->settings.choices[0] = menu->option;
             menu->dropdown = FALSE;
             Draw(menu);
         } else if (JOY_NEW(PAD_BUTTON_B)) { menu->dropdown = FALSE; Draw(menu); }
-    } else if (accept && menu->cursor < 4) {
-        menu->dropdown = TRUE;
-        menu->option = menu->settings.choices[menu->cursor];
+    } else if (accept && menu->cursor < count) {
+        const SetupItem *item = &sSetupItems[menu->page * SETUP_PAGE_SIZE + menu->cursor];
+        if (item->flag == 0) {
+            menu->dropdown = TRUE;
+            menu->option = menu->settings.choices[0];
+        } else {
+            menu->settings.qolMask ^= item->flag;
+        }
         Draw(menu);
-    } else if (finish || (accept && menu->cursor == 4)) {
+    } else if (finish || (accept && menu->cursor == count)) {
         if (!Vitanum_WriteFirstRunSettings(SETUP_PATH, &menu->settings)) {
             menu->saveError = TRUE;
             Draw(menu);

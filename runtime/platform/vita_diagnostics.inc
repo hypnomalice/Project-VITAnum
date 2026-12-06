@@ -33,6 +33,7 @@ static const TraceFrames &RasterTraceFrames() {
 }
 
 static bool RasterTraceNow() {
+    if (Vitanum_G3TraceNeedsDisplay()) return true;
     if (!CaptureBootEnabled()) return false;
     const TraceFrames &list = RasterTraceFrames();
     for (unsigned int i = 0; i < list.count; ++i)
@@ -67,6 +68,32 @@ static void FlushTraceFiles() {
         fclose(file);
     }
     sPendingTraceFiles.clear();
+}
+
+/* FULL G3 requests also capture the actual display before and after IRQ work. */
+static void CaptureDisplayPhase(const char *phase) {
+    if (!Vitanum_G3TraceNeedsDisplay()) return;
+    GLint framebuffer, program, viewport[4];
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    if (framebuffer) glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    const size_t bytes = 960 * 544 * 4;
+    std::vector<unsigned char> pixels(bytes);
+    glFinish();
+    glReadPixels(0, 0, 960, 544, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    SDL_Delay(2);
+    glReadPixels(0, 0, 960, 544, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    char suffix[64];
+    snprintf(suffix, sizeof(suffix), "%s.rgba", phase);
+    WriteTraceFile(suffix, pixels.data(), bytes);
+    if (!strcmp(phase, "after-irq")) WriteTraceFile("display.rgba", pixels.data(), bytes);
+    char state[512];
+    int length = snprintf(state, sizeof(state), "{\"framebuffer\":%d,\"program\":%d,\"g2program\":%u,\"g3program\":%u,\"viewport\":[%d,%d,%d,%d]}\n",
+        framebuffer, program, g2shaderProgramID, g3shaderProgramID, viewport[0], viewport[1], viewport[2], viewport[3]);
+    snprintf(suffix, sizeof(suffix), "%s-state.json", phase);
+    WriteTraceFile(suffix, state, length);
+    if (framebuffer) glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
 }
 
 /* raster-trace.light omits the 3D readback, which waits for the GPU before
@@ -402,8 +429,12 @@ static void CaptureRasterInputs(BOOL isSub, const GLint *order, const GLint *pri
 static void CaptureBootFrame() {
     const u32 frame = sRenderFrame;
     const bool traced = RasterTraceNow();
-    if (!CaptureBootEnabled() || (!traced && frame != 1 && frame != 30 && frame != 60 && frame != 300 && frame != 900
-        && frame != 1800 && frame != 3600 && frame != 6000)) return;
+    if (!CaptureBootEnabled()) return;
+    FILE *qaRequest=fopen("qa-capture.request","rb");
+    const bool qaCapture=qaRequest!=nullptr;
+    if (qaRequest) fclose(qaRequest);
+    if (!qaCapture && !traced && frame != 1 && frame != 30 && frame != 60 && frame != 300 && frame != 900
+        && frame != 1800 && frame != 3600 && frame != 6000) return;
     const size_t bytes = 960 * 544 * 4;
     void *pixels = malloc(bytes);
     if (!pixels) return;
@@ -422,7 +453,8 @@ static void CaptureBootFrame() {
         (unsigned int)s_reg_GX_POWCNT);
     if (traced) WriteTraceFile("display.rgba", pixels, bytes);
     char pending[64], finalName[64];
-    snprintf(finalName, sizeof(finalName), "frame-%06u.rgba", (unsigned int)frame);
+    if (qaCapture) snprintf(finalName,sizeof(finalName),"qa-current.rgba");
+    else snprintf(finalName, sizeof(finalName), "frame-%06u.rgba", (unsigned int)frame);
     snprintf(pending, sizeof(pending), "%s.pending", finalName);
     FILE *file = fopen(pending, "wb");
     if (file) {
@@ -432,7 +464,10 @@ static void CaptureBootFrame() {
         // captures are diagnostic outputs owned by this test.
         if (ok) {
             remove(finalName);
-            if (rename(pending, finalName) == 0) Vitanum_Log(finalName);
+            if (rename(pending, finalName) == 0) {
+                Vitanum_Log(finalName);
+                if (qaCapture) remove("qa-capture.request");
+            }
             else Vitanum_Log("unable to publish diagnostic framebuffer capture");
         }
     }

@@ -1,0 +1,16 @@
+diff --git a/src/port/autosave.c b/src/port/autosave.c
+index 411e6a330bb385c11efbc7f2a36b7108496f7899..3e6780b5b9155a053cc8983bf4ad8c7be746b25f 100644
+--- a/src/port/autosave.c
++++ b/src/port/autosave.c
+@@ -72,6 +72,11 @@
+         return;
+     }
+ 
++#ifdef SDK_BUILD_VITA
++    extern void Vitanum_QAFieldTick(FieldSystem *);
++    Vitanum_QAFieldTick(fieldSystem);
++#endif
++
+     int mapHeaderID = fieldSystem->location->mapHeaderID;
+     if (sMapKnown && mapHeaderID != sMapHeaderID) {
+         sPendingReasons |= FIELD_AUTOSAVE_ZONE;

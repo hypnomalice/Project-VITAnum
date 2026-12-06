@@ -1,0 +1,48 @@
+sampler2D topSource;
+sampler2D lowerSource;
+sampler2D edgeSource;
+sampler2D edgeFogSource;
+sampler2D coverageSource;
+float antialias;
+float hasCoverage;
+float hasEdgeFog;
+
+// Inputs top/lower are RGBA8 after fog. Edge RGB is logical RGB6 and alpha
+// stores coverage (0 means unmarked). Edge-fog RGB6/density7 is supplied by
+// the caller, including zero RGB factor for alpha-only fog. No depth/ID or
+// coverage is inferred from finished color.
+float4 main(float2 inputUV : TEXCOORD0) : COLOR0 {
+    float2 pixel=floor(inputUV*float2(256.0,384.0));
+    float2 uv=(pixel+0.5)/float2(256.0,384.0);
+    float4 top=tex2D(topSource,uv);
+    float4 edge=floor(tex2D(edgeSource,uv)*255.0+0.5);
+    float coverage=31.0;
+    if(hasCoverage>0.5)coverage=min(31.0,floor(tex2D(coverageSource,uv).r*255.0+0.5));
+    float changed=0.0;
+    if(edge.a>0.5)changed=1.0;
+    if(antialias>0.5){if(coverage<30.5)changed=1.0;}
+    float4 result=top;
+    if(changed>0.5){
+        float4 color=floor(top*float4(63.0,63.0,63.0,31.0)+0.5);
+        if(edge.a>0.5){
+            color.rgb=min(edge.rgb,float3(63.0));
+            if(hasEdgeFog>0.5){
+                float4 fog=floor(tex2D(edgeFogSource,uv)*255.0+0.5);
+                float f=min(128.0,fog.a);
+                color.rgb=floor((color.rgb*(128.0-f)+min(fog.rgb,float3(63.0))*f)/128.0);
+            }
+            if(antialias>0.5)coverage=min(31.0,edge.a);
+        }
+        if(antialias>0.5){if(coverage<30.5){
+            float4 lower=floor(tex2D(lowerSource,uv)*float4(63.0,63.0,63.0,31.0)+0.5);
+            if(coverage<0.5)color=lower;
+            else{
+                float weight=coverage+1.0;
+                if(lower.a>0.5)color.rgb=floor((color.rgb*weight+lower.rgb*(32.0-weight))/32.0);
+                color.a=floor((color.a*weight+lower.a*(32.0-weight))/32.0);
+            }
+        }}
+        result=color/float4(63.0,63.0,63.0,31.0);
+    }
+    return result;
+}

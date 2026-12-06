@@ -10,6 +10,7 @@ extern "C" {
 
 typedef struct { int x, y, width, height; } VitanumViewport;
 typedef struct { uint16_t x, y; } VitanumTouchPoint;
+typedef struct { bool held, centerOwned, lowerAtStart, rowanAtStart; } VitanumTouchContact;
 
 /* Shared by the renderer and menu/touch routing; there is no resize setter. */
 extern const VitanumViewport VITANUM_CENTER_VIEW;
@@ -22,6 +23,10 @@ bool Vitanum_MapCenterTouch(int x, int y, VitanumTouchPoint *point);
  * Other scenes receive DS coordinates only while the lower screen is visible. */
 bool Vitanum_RouteCenterTouch(int x, int y, bool lowerScreenVisible,
     bool rowanBallActive, VitanumTouchPoint *point);
+/* Keep a physical contact with its starting surface until pen-up. A held
+ * side-button tap must not become a fresh tap in the child menu it opens. */
+bool Vitanum_RouteDisplayContact(VitanumTouchContact *contact,int x,int y,
+    bool lowerScreenVisible,bool rowanBallActive,VitanumTouchPoint *point);
 
 #ifdef __cplusplus
 }

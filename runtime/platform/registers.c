@@ -1,8 +1,9 @@
 #include <nitro.h>
 
-/* One definition of the original portable register and memory banks.
- * Keep declaration order: register helpers access adjacent halfwords. */
-#include <simulator/simvariables.h>
+/* Preserve the portable memory banks and give G3 lookup-table aliases their
+ * real shared storage. Independent globals cannot implement halfword aliases
+ * or the original bulk table copies, even with declaration order retained. */
+#include "vitanum_register_banks.inc"
 #include <string.h>
 
 void Vitanum_InitializeRegisters(void)

@@ -45,6 +45,9 @@ uniform float rasterWindows;
 uniform float bg0as3d;
 uniform float inMasterBrightFactor;
 uniform float inMasterBrightMode;
+uniform float directAreaScaling;
+uniform float widescreenMode;
+uniform float uiOverlayOnly;
 
 varying vec2 fragTexCoord;
 
@@ -72,8 +75,14 @@ void main()
     if((topScreen > 0.5 && fragTexCoord.t < 0.5)
         || (topScreen < 0.5 && fragTexCoord.t >= 0.5)) discard;
 
-    vec4 raster = texture2D(objWindowTexture, fragTexCoord);
-    bool objWindowEnabled = Vitanum_bit(dispcnt, 32768.0) > 0.5;
+    vec2 uv2d = widescreenMode > 0.5
+        ? vec2((fragTexCoord.x - 0.125) / 0.75, fragTexCoord.y)
+        : fragTexCoord;
+    bool in2D = widescreenMode < 0.5 || (uv2d.x >= 0.0 && uv2d.x <= 1.0);
+    vec2 uv2dSafe = vec2(clamp(uv2d.x, 0.0, 1.0), uv2d.y);
+
+    vec4 raster = texture2D(objWindowTexture, uv2dSafe);
+    bool objWindowEnabled = in2D && Vitanum_bit(dispcnt, 32768.0) > 0.5;
     bool inside = raster.a > 0.0;
     float windowMask = objWindowEnabled ? Vitanum_field(winout, inside ? 256.0 : 1.0, 64.0) : 63.0;
     windowMask = rasterWindows != 0.0 ? Vitanum_round(raster.r * 255.0) : windowMask;
@@ -81,10 +90,14 @@ void main()
 
     // Only the winning OBJ is visible: the lowest priority index with
     // coverage, exactly as the original reverse loop's last assignment.
-    vec4 o0 = texture2D(objTexture0, fragTexCoord);
-    vec4 o1 = texture2D(objTexture1, fragTexCoord);
-    vec4 o2 = texture2D(objTexture2, fragTexCoord);
-    vec4 o3 = texture2D(objTexture3, fragTexCoord);
+    vec4 o0 = texture2D(objTexture0, uv2dSafe);
+    vec4 o1 = texture2D(objTexture1, uv2dSafe);
+    vec4 o2 = texture2D(objTexture2, uv2dSafe);
+    vec4 o3 = texture2D(objTexture3, uv2dSafe);
+    o0 = in2D ? o0 : vec4(0.0);
+    o1 = in2D ? o1 : vec4(0.0);
+    o2 = in2D ? o2 : vec4(0.0);
+    o3 = in2D ? o3 : vec4(0.0);
     vec4 obj = o3.a > 0.0 ? o3 : vec4(0.0);
     float objPriority = o3.a > 0.0 ? 3.0 : -1.0;
     obj = o2.a > 0.0 ? o2 : obj;
@@ -99,17 +112,24 @@ void main()
 
     // BG0 as 3D keeps the original per-line horizontal scroll and leaves
     // the wrapped half transparent.
-    vec2 uv0 = fragTexCoord;
+    vec2 uv0 = bg0as3d != 0.0 ? fragTexCoord : uv2dSafe;
+    // Prevent GL_LINEAR vertical bleed across the top/bottom screen boundary in g3RenderTextureId.
+    float g3MinY = topScreen > 0.5 ? 0.5015 : 0.0015;
+    float g3MaxY = topScreen > 0.5 ? 0.9985 : 0.4985;
+    uv0.y = bg0as3d != 0.0 ? clamp(uv0.y, g3MinY, g3MaxY) : uv0.y;
     float offset = Vitanum_round(raster.g * 255.0) + Vitanum_round(raster.b * 255.0) * 256.0;
     float scrolledX = uv0.x * 256.0 + offset;
     float wrappedX = (scrolledX - 512.0 * floor(scrolledX / 512.0)) / 256.0;
-    bool scroll3D = bg0as3d != 0.0 && rasterWindows != 0.0;
+    bool scroll3D = bg0as3d != 0.0 && rasterWindows != 0.0 && widescreenMode < 0.5;
     uv0.x = scroll3D ? wrappedX : uv0.x;
-    bool bg0Visible = !scroll3D || wrappedX < 1.0;
+    bool bg0Visible = bg0as3d != 0.0 ? (!scroll3D || wrappedX < 1.0) : in2D;
     vec4 s0 = texture2D(bgTexture0, uv0);
-    vec4 s1 = texture2D(bgTexture1, fragTexCoord);
-    vec4 s2 = texture2D(bgTexture2, fragTexCoord);
-    vec4 s3 = texture2D(bgTexture3, fragTexCoord);
+    vec4 s1 = texture2D(bgTexture1, uv2dSafe);
+    vec4 s2 = texture2D(bgTexture2, uv2dSafe);
+    vec4 s3 = texture2D(bgTexture3, uv2dSafe);
+    s1 = in2D ? s1 : vec4(0.0);
+    s2 = in2D ? s2 : vec4(0.0);
+    s3 = in2D ? s3 : vec4(0.0);
     s0 = bg0Visible ? s0 : vec4(0.0);
 
     vec4 front = backdropColor;
@@ -154,5 +174,6 @@ void main()
     float master = clamp(inMasterBrightFactor / 16.0, 0.0, 1.0);
     rgb = inMasterBrightMode == 1.0 ? rgb + (vec3(1.0) - rgb) * master : rgb;
     rgb = inMasterBrightMode == 2.0 ? rgb * (1.0 - master) : rgb;
-    gl_FragColor = vec4(rgb, 1);
+    float outAlpha = (uiOverlayOnly > 0.5 && frontLayer > 4.5) ? 0.0 : 1.0;
+    gl_FragColor = vec4(rgb, outAlpha);
 }
