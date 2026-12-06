@@ -110,10 +110,22 @@ index 1f2b83b..e11bb44 100644
  
  static void BattleMessage_SetPoffinName(BattleSystem *battleSys, u32 idx, int poffin)
 diff --git a/src/battle/healthbox.c b/src/battle/healthbox.c
-index a7ffb9d..fa70d0c 100644
+index a7ffb9d..48b4096 100644
 --- a/src/battle/healthbox.c
 +++ b/src/battle/healthbox.c
-@@ -1172,6 +1172,10 @@ static void HealthBox_DrawBattlerName(HealthBox *healthbox)
+@@ -37,7 +37,11 @@
+ #define HEALTHBOX_SCROLL_OUT_OFFSET 160
+ 
+ #define HEALTHBOX_X_OFFSET_SOLO_PLAYER   192
++#ifdef SDK_BUILD_VITA
++#define HEALTHBOX_Y_OFFSET_SOLO_PLAYER   94
++#else
+ #define HEALTHBOX_Y_OFFSET_SOLO_PLAYER   116
++#endif
+ #define HEALTHBOX_X_OFFSET_SOLO_ENEMY    58
+ #define HEALTHBOX_Y_OFFSET_SOLO_ENEMY    36
+ #define HEALTHBOX_X_OFFSET_PLAYER_SLOT_1 HEALTHBOX_X_OFFSET_SOLO_PLAYER
+@@ -1172,6 +1176,10 @@ static void HealthBox_DrawBattlerName(HealthBox *healthbox)
      BoxPokemon *boxMon = Pokemon_GetBoxPokemon(mon);
  
      StringTemplate_SetNickname(strFormatter, 0, boxMon);
@@ -124,7 +136,7 @@ index a7ffb9d..fa70d0c 100644
      StringTemplate_Format(strFormatter, nickname, template);
  
      Window_AddToTopLeftCorner(bgl, &window, HEALTHBOX_NAME_BLOCK_COUNT_X, HEALTHBOX_NAME_BLOCK_COUNT_Y, HEALTHBOX_NAME_WINDOW_OFFSET, HEALTHBOX_NAME_BACKGROUND_COLOR);
-@@ -1458,7 +1462,14 @@ static s32 HealthBox_DrawGauge(HealthBox *healthbox, enum HealthBoxGaugeType gau
+@@ -1458,7 +1466,14 @@ static s32 HealthBox_DrawGauge(HealthBox *healthbox, enum HealthBoxGaugeType gau
      s32 fillOffset;
  
      if (gaugeType == HEALTHBOX_GAUGE_HP) {
@@ -140,7 +152,7 @@ index a7ffb9d..fa70d0c 100644
      } else {
          fillOffset = CalcGaugeFill(healthbox->curExp, healthbox->expReward, healthbox->maxExp, HEALTHBOX_EXP_CELL_COUNT);
  
-@@ -1611,6 +1622,11 @@ static s32 UpdateGauge(s32 max, s32 cur, s32 diff, s32 *temp, u8 size, u16 fillO
+@@ -1611,6 +1626,11 @@ static s32 UpdateGauge(s32 max, s32 cur, s32 diff, s32 *temp, u8 size, u16 fillO
  
      if (max < corrected) {
          ratio = max * 0x100 / corrected;

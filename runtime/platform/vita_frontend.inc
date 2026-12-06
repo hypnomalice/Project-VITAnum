@@ -147,7 +147,8 @@ void SIM_RequestMonitor(u32) { s_SIM_config.monitor = 1; }
 void SIM_RequestFrameRateMode(u32) { s_SIM_config.frameRateMode = SIM_CONFIG_FRAME_RATE_30; }
 void SIM_RequestVsyncEnabled(u32 enabled) {
     s_SIM_config.vsyncEnabled = !!enabled;
-    vglWaitVblankStart(enabled && !sQANoDisplayWait ? GL_TRUE : GL_FALSE);
+    extern uint32_t vsync_interval;
+    vsync_interval = (enabled && !sQANoDisplayWait) ? 2u : 0u;
 }
 
 const char *SIM_GetMissingResourcePath() {
@@ -186,8 +187,13 @@ static void DrawScreenQuad() {
 void *SIM_RenderInit(void *) {
     // The return value reports a resolution fallback, not initialization
     // success. Shader and framebuffer status below validate the actual setup.
+    vglSetDisplayBufferCount(3);
     vglInitExtended(0, 960, 544, 32 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
     vglWaitVblankStart(GL_TRUE);
+    {
+        extern uint32_t vsync_interval;
+        vsync_interval = 2; /* Native hardware 30 Hz VSync (2 VBlanks per OLED flip) */
+    }
     vglSetupRuntimeShaderCompiler(SHARK_OPT_FAST, 0, 0, 0);
     vglSetSemanticBindingMode(VGL_MODE_GLOBAL);
     s_SIM_config.internalResolutionScale = 1;

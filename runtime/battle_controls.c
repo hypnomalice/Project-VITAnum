@@ -56,9 +56,9 @@ int Vitanum_BattleControlsOpen(unsigned mode,unsigned allowed,uintptr_t owner,in
     return changed;
 }
 static void DockTouch(int x,int y) {
-    /* Bottom Command Dock occupies y = 400..543 (960x144). */
-    if (y<400 || y>=544 || x<0 || x>=960) return;
-    int dy=y-400;
+    /* Option A Bottom Command Dock occupies y = 422..543 (960x122, mapped to 960x144 canvas). */
+    if (y<422 || y>=544 || x<0 || x>=960) return;
+    int dy=(y-422)*144/122;
     int footer=Vitanum_BattleFooterIndex(sControls.mode);
     if (sControls.mode==VITANUM_BATTLE_ACTIONS) {
         /* Right cluster: FIGHT (504..947, dy 12..69), BAG/POKEMON/RUN (dy 78..131). */

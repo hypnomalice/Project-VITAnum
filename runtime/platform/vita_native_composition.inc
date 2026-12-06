@@ -195,12 +195,18 @@ static void PresentNativeScene(bool nearestProbe=false, bool wide=false)
             0, 0, 960, 544, sNativeAreaScaling && !nearestProbe,
             0.0f, 1.0f, false, 0, 0.0f, false, false);
     } else {
-        /* Seamless 16:9 edge-extended wings (0% stretching, 0 black pillarboxes). */
-        PresentEdgeStrip(sNativeSceneTexture, 1.5f / 256.0f,
-            0, 0, VITANUM_CENTER_VIEW.x, 544, 0.0f, 1.0f, 2, 2.5f);
-        PresentEdgeStrip(sNativeSceneTexture, 254.5f / 256.0f,
-            VITANUM_CENTER_VIEW.x + VITANUM_CENTER_VIEW.width, 0,
-            960 - (VITANUM_CENTER_VIEW.x + VITANUM_CENTER_VIEW.width), 544, 0.0f, 1.0f, 2, 2.5f);
+        /* Clean Platinum charcoal-slate backdrop with subtle bevel framing the
+         * unstretched 720x540 center screen (zero smearing, zero stretching). */
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+        glViewport(0, 0, 960, 544);
+        glClearColor(0x1E / 255.0f, 0x25 / 255.0f, 0x21 / 255.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(VITANUM_CENTER_VIEW.x - 2, 0, VITANUM_CENTER_VIEW.width + 4, 544);
+        glClearColor(0x4C / 255.0f, 0x58 / 255.0f, 0x50 / 255.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
         PresentQuadWithProgram(sNativeSceneTexture, 256.0f, 192.0f,
             VITANUM_CENTER_VIEW.x, VITANUM_CENTER_VIEW.y,
             VITANUM_CENTER_VIEW.width, VITANUM_CENTER_VIEW.height, sNativeAreaScaling && !nearestProbe,

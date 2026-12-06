@@ -54,11 +54,31 @@ def main():
     s32 ly10 = ((s32)((data >> 10) << 22)) >> 22;
     s32 lz10 = ((s32)((data >> 20) << 22)) >> 22;
     u8 lightNum = (u8)((data >> 30) & 3u);
-    s_G3LightVector[lightNum][0] = (float)lx10 / 512.0f;
-    s_G3LightVector[lightNum][1] = (float)ly10 / 512.0f;
-    s_G3LightVector[lightNum][2] = (float)lz10 / 512.0f;'''
+    const float lx = (float)lx10 / 512.0f;
+    const float ly = (float)ly10 / 512.0f;
+    const float lz = (float)lz10 / 512.0f;
+    /* DS hardware transforms LIGHT_VECTOR by currentVectorMatrix when set. */
+    const float m00 = FX_FX32_TO_F32(currentVectorMatrix.nums[0][0]);
+    const float m01 = FX_FX32_TO_F32(currentVectorMatrix.nums[0][1]);
+    const float m02 = FX_FX32_TO_F32(currentVectorMatrix.nums[0][2]);
+    const float m10 = FX_FX32_TO_F32(currentVectorMatrix.nums[1][0]);
+    const float m11 = FX_FX32_TO_F32(currentVectorMatrix.nums[1][1]);
+    const float m12 = FX_FX32_TO_F32(currentVectorMatrix.nums[1][2]);
+    const float m20 = FX_FX32_TO_F32(currentVectorMatrix.nums[2][0]);
+    const float m21 = FX_FX32_TO_F32(currentVectorMatrix.nums[2][1]);
+    const float m22 = FX_FX32_TO_F32(currentVectorMatrix.nums[2][2]);
+    s_G3LightVector[lightNum][0] = lx * m00 + ly * m10 + lz * m20;
+    s_G3LightVector[lightNum][1] = lx * m01 + ly * m11 + lz * m21;
+    s_G3LightVector[lightNum][2] = lx * m02 + ly * m12 + lz * m22;'''
     if text.count(lv_old) == 1:
         text = text.replace(lv_old, lv_new)
+    lvn_old = '''                float lightVector[3];
+                lightVector[0] = lx * m00 + ly * m10 + lz * m20;
+                lightVector[1] = lx * m01 + ly * m11 + lz * m21;
+                lightVector[2] = lx * m02 + ly * m12 + lz * m22;'''
+    lvn_new = '''                float lightVector[3] = { lx, ly, lz };'''
+    if text.count(lvn_old) == 1:
+        text = text.replace(lvn_old, lvn_new)
     nrm_old = '''    u32 vecX = data & 0x1FFu;
     u32 vecY = (data >> 10) & 0x1FFu;
     u32 vecZ = (data >> 20) & 0x1FFu;

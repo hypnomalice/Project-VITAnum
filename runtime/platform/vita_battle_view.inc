@@ -54,7 +54,7 @@ static void DrawBattleDockOverlay(const VitanumBattleControls *view, bool blendA
          1,-1,0, 1,1,  -1,1,0, 0,0,  1, 1,0, 1,0
     };
     glBindFramebuffer(GL_FRAMEBUFFER,0);
-    glViewport(0,0,VITANUM_DOCK_WIDTH,VITANUM_DOCK_HEIGHT);
+    glViewport(0,0,VITANUM_DOCK_WIDTH,122);
     glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);
     glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);glDisableVertexAttribArray(2);
     glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,5*sizeof(float),quad);
@@ -72,23 +72,38 @@ static void PresentBattleSplitScreen() {
     glViewport(0,0,960,544);
     glClearColor(0x25/255.0f,0x2C/255.0f,0x28/255.0f,1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    /* Zone 1: Unstretched 1:1 Battle Stage (712x400 centered at x=124, y=144..544)
-     * with seamless left/right sky+grass edge extension across full 960x400 (0% stretch!). */
-    PresentEdgeStrip(sNativeSceneTexture, 1.5f / 256.0f,
-        0, 144, 124, 400, 0.25f, 0.75f, 0, 0.0f);
-    PresentEdgeStrip(sNativeSceneTexture, 254.5f / 256.0f,
-        836, 144, 124, 400, 0.25f, 0.75f, 0, 0.0f);
+    /* Option A: Full-bleed 960x540 unstretched Battle Stage (256x144 * 3.75x = exact 16:9, 0% stretch!). */
     PresentQuadWithProgram(sNativeSceneTexture,256.0f,144.0f,
-        124,144,712,400,sNativeAreaScaling,0.25f,0.75f,false,0,0.0f,false,false);
-    /* Zone 2: Bottom Command Dock (960x144, bottom y=0..144) */
+        0,4,960,540,sNativeAreaScaling,0.25f,0.75f,false,0,0.0f,false,false);
+    /* Overlay Bottom Command Dock (960x122, OpenGL y=0..121 = bottom 422..543). */
     if (!view->mode || !view->lifetime) {
-        /* State A: Turn Execution / Dialogue (full-width 936x120 Platinum dialogue box) */
+        /* State A: Unstretched 2.25x Platinum dialogue box (576x108) centered on sleek dark dock */
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0,0,960,122);
+        glClearColor(0x25/255.0f,0x2C/255.0f,0x28/255.0f,1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glScissor(0,119,960,3);
+        glClearColor(0x11/255.0f,0x15/255.0f,0x13/255.0f,1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glScissor(12,7,936,108);
+        glClearColor(0x5A/255.0f,0x48/255.0f,0x34/255.0f,1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glScissor(15,10,930,102);
+        glClearColor(0xF8/255.0f,0xF6/255.0f,0xEE/255.0f,1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+        /* 256x48 at exact 2.0x = 512x96 (0% stretch!) centered cleanly inside cream box */
         PresentQuadWithProgram(sNativeSceneTexture,256.0f,48.0f,
-            12,12,936,120,sNativeAreaScaling,0.0f,0.25f,false,0,0.0f,false,false);
+            224,13,512,96,sNativeAreaScaling,0.0f,0.25f,false,0,0.0f,false,false);
     } else if (view->mode==VITANUM_BATTLE_ACTIONS) {
-        /* State B: Left 484x120 live dialogue + Right 444x120 FIGHT/BAG/POKEMON/RUN dock */
+        /* State B: Left unstretched 1.875x dialogue (480x90) inside cream box + Right 444x102 buttons */
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(12,10,480,102);
+        glClearColor(0xF8/255.0f,0xF6/255.0f,0xEE/255.0f,1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
         PresentQuadWithProgram(sNativeSceneTexture,256.0f,48.0f,
-            12,12,484,120,sNativeAreaScaling,0.0f,0.25f,false,0,0.0f,false,false);
+            12,16,480,90,sNativeAreaScaling,0.0f,0.25f,false,0,0.0f,false,false);
         DrawBattleDockOverlay(view,true);
     } else {
         /* State C / D: 1x4 Move Strip + Live Move Info Bar, or Targets / Choices */

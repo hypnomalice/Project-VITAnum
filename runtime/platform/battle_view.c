@@ -252,6 +252,25 @@ static void drawTypeIcon2x(uint32_t *buf,int type,int dstX,int dstY) {
     Heap_Free(pa);
 }
 
+static void drawPokeballIcon(uint32_t *buf,int cx,int cy,int r) {
+    const uint32_t red=abgr(0xE8,0x3B,0x3B), white=abgr(0xF8,0xF8,0xF8), dark=abgr(0x14,0x18,0x16);
+    for (int dy=-r;dy<=r;++dy) {
+        int py=cy+dy;
+        if (py<0 || py>=VITANUM_DOCK_HEIGHT) continue;
+        uint32_t *row=buf+py*VITANUM_DOCK_WIDTH;
+        for (int dx=-r;dx<=r;++dx) {
+            int px=cx+dx;
+            if (px<0 || px>=VITANUM_DOCK_WIDTH) continue;
+            int d2=dx*dx+dy*dy;
+            if (d2>r*r) continue;
+            if (d2>=(r-2)*(r-2)) row[px]=dark;
+            else if (d2<=16) row[px]=(d2<=6)?white:dark;
+            else if (dy>=-1 && dy<=1) row[px]=dark;
+            else row[px]=(dy<0)?red:white;
+        }
+    }
+}
+
 static void drawBackPill(uint32_t *buf,BattleSubscreen *b) {
     blitRomFrame(buf,b,0,8,152,240,40,832,12,116,48,0);
     const char *lbl=Vitanum_QoLEnabled(VITANUM_QOL_CLASSIC_CONTROLS) ? "X BACK" : "O BACK";
@@ -290,8 +309,24 @@ static void paintDock(BattleSubscreen *b,VitanumBattleControls *v) {
         for (int cell=0;cell<4;++cell) {
             int index=Vitanum_BattleCellIndex(v->mode,cell);
             int enabled=(v->allowed>>index)&1;
-            const int *r=romRects[cell];
-            blitRomFrame(buf,b,1,r[0],r[1],r[2],r[3],bx[cell],by[cell],bw[cell],bh[cell],!enabled);
+            if (cell==0) {
+                /* Crisp unstretched Platinum red metallic FIGHT button + 1:1 Pokeball icon
+                 * (avoids stretching the 216x94 ROM Pokeball watermark across 444x58). */
+                uint32_t fFill=abgr(0xD4,0x35,0x35), fHi=abgr(0xF0,0x68,0x68), fLo=abgr(0x96,0x1E,0x1E);
+                if (!enabled) {
+                    fFill=0xFF000000u|((fFill&0xFEFEFEu)>>1);
+                    fHi=0xFF000000u|((fHi&0xFEFEFEu)>>1);
+                    fLo=0xFF000000u|((fLo&0xFEFEFEu)>>1);
+                }
+                fillRect(buf,bx[0],by[0],bw[0],bh[0],fFill);
+                fillRect(buf,bx[0]+3,by[0]+3,bw[0]-6,4,fHi);
+                fillRect(buf,bx[0]+3,by[0]+bh[0]-7,bw[0]-6,4,fLo);
+                strokeRect(buf,bx[0],by[0],bw[0],bh[0],3,abgr(0x14,0x18,0x16));
+                drawPokeballIcon(buf,bx[0]+bw[0]/2-64,by[0]+bh[0]/2,12);
+            } else {
+                const int *r=romRects[cell];
+                blitRomFrame(buf,b,1,r[0],r[1],r[2],r[3],bx[cell],by[cell],bw[cell],bh[cell],!enabled);
+            }
             int id=(cell==3 && b->hasCancelButton) ? BattleStrings_Text_Cancel : actionIDs[cell];
             if (BattleSystem_GetBattleType(b->battleSys)&BATTLE_TYPE_SAFARI) {
                 if (cell==0) id=BattleStrings_Text_Ball;
