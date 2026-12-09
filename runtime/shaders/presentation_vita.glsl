@@ -11,6 +11,7 @@ uniform float healSeams;
 uniform float masterBrightMode;
 uniform float masterBrightFactor;
 uniform float keepAlpha;
+uniform float edgeCapMode;
 varying vec2 fragTexCoord;
 
 vec4 HealIfCrack(vec4 c, vec2 uv, vec2 texelStep, float yMin, float yMax)
@@ -22,6 +23,7 @@ vec4 HealIfCrack(vec4 c, vec2 uv, vec2 texelStep, float yMin, float yMax)
         vec4 u = texture2D(nativeScene, vec2(uv.x, clamp(uv.y - texelStep.y, yMin, yMax)));
         vec4 d = texture2D(nativeScene, vec2(uv.x, clamp(uv.y + texelStep.y, yMin, yMax)));
         if (u.a > 0.5 && d.a > 0.5) return vec4(0.5 * (u.rgb + d.rgb), 1.0);
+        if (keepAlpha > 0.5) return vec4(0.0, 0.0, 0.0, 0.0);
         return vec4(0.0, 0.0, 0.0, 1.0);
     }
     return c;
@@ -29,12 +31,34 @@ vec4 HealIfCrack(vec4 c, vec2 uv, vec2 texelStep, float yMin, float yMax)
 
 void main()
 {
-    float span = vSpan > 0.01 ? vSpan : 1.0;
+    float span = vSpan > 0.0 ? vSpan : 1.0;
     vec2 stepUV = vec2(1.0 / sourceSize.x, span / sourceSize.y);
     float yMin = vMin + 0.5 * stepUV.y;
     float yMax = vMin + span - 0.5 * stepUV.y;
     vec4 result;
-    if (areaEnabled > 0.5) {
+    if (edgeCapMode > 0.5) {
+        float sampleU = (edgeCapMode < 1.5) ? 0.002 : 0.998;
+        float sampleY = clamp(vMin + fragTexCoord.y * span, yMin, yMax);
+        vec4 edge = texture2D(nativeScene, vec2(sampleU, sampleY));
+        if (edge.a < 0.5) discard;
+        /* Sample above/below to miter the exact official Platinum healthbar frame:
+         * outer 3px white (222,222,222) -> middle 5px dark charcoal (41,49,41) -> inner 2px light olive (173,173,148). */
+        vec4 a1 = texture2D(nativeScene, vec2(sampleU, clamp(sampleY + stepUV.y * 1.1, yMin, yMax)));
+        vec4 b1 = texture2D(nativeScene, vec2(sampleU, clamp(sampleY - stepUV.y * 1.1, yMin, yMax)));
+        vec4 a2 = texture2D(nativeScene, vec2(sampleU, clamp(sampleY + stepUV.y * 2.8, yMin, yMax)));
+        vec4 b2 = texture2D(nativeScene, vec2(sampleU, clamp(sampleY - stepUV.y * 2.8, yMin, yMax)));
+        float t = (edgeCapMode < 1.5) ? fragTexCoord.x : (1.0 - fragTexCoord.x);
+        bool isBrownTrough = (edge.r > edge.g + 0.04 && edge.r > edge.b + 0.06 && edge.r < 0.55);
+        if (a1.a < 0.5 || b1.a < 0.5 || t < 0.28) {
+            result = vec4(0.87, 0.87, 0.87, 1.0);
+        } else if (a2.a < 0.5 || b2.a < 0.5 || t < 0.78) {
+            result = vec4(0.16, 0.19, 0.16, 1.0);
+        } else if (isBrownTrough) {
+            result = vec4(0.39, 0.29, 0.22, 1.0);
+        } else {
+            result = vec4(0.68, 0.68, 0.58, 1.0);
+        }
+    } else if (areaEnabled > 0.5) {
         // Upscaling only: one output pixel overlaps at most two source cells
         // on each axis. Integrate their constant colors over that footprint.
         // Keep a single seam-heal path outside the 4 taps so SGX543 register

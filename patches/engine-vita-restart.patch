@@ -12,7 +12,7 @@ index 68d511404ee7342601ffdeabf29818e479b7ac25..12656b29b06129774004ff468969ec93
  #ifdef _WIN32
  #include <process.h>
  #endif
-@@ -29,6 +32,8 @@
+@@ -29,6 +32,8 @@ static size_t sArgumentCount;
  static char sExecutable[4096];
  #elif defined(_WIN32)
  static char *sExecutable;
@@ -21,7 +21,7 @@ index 68d511404ee7342601ffdeabf29818e479b7ac25..12656b29b06129774004ff468969ec93
  #else
  static const char sExecutable[] = "/proc/self/exe";
  #endif
-@@ -62,7 +67,9 @@
+@@ -62,7 +67,9 @@ static int AddArgument(const char *argument)
  
  static int ReadArguments(void)
  {
@@ -32,7 +32,7 @@ index 68d511404ee7342601ffdeabf29818e479b7ac25..12656b29b06129774004ff468969ec93
      uint32_t size = sizeof(sExecutable);
      if (_NSGetExecutablePath(sExecutable, &size) != 0) {
          return 0;
-@@ -157,6 +164,8 @@
+@@ -157,6 +164,8 @@ void GameRestart_Update(void)
      }
  #ifdef _WIN32
      _execv(sExecutable, (const char *const *)sArguments);

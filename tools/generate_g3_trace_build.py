@@ -67,7 +67,7 @@ static void DrawG3WithPolygonIDs(const G3SIM_Vertex_t *,u32,const G3SIM_PolygonA
     text = text[:begin] + '''static bool VitanumG3ProfEnabled()
 {
     static const bool enabled = []() {
-        FILE *f = fopen("profile.enabled", "rb");
+        FILE *f = fopen("verbose-profile.enabled", "rb");
         if (f) fclose(f);
         return f != nullptr;
     }();

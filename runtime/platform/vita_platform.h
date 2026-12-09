@@ -14,6 +14,7 @@ void Vitanum_SetFirstRunScreen(int active);
 void Vitanum_SetDevMenuScreen(int active);
 void Vitanum_SetBattleSubmenuScreen(int active);
 void Vitanum_SetBattleActive(int active);
+void Vitanum_ReleaseBagFrameCache(void);
 void Vitanum_SetBagScreen(int active);
 void Vitanum_SetMenuScreen(unsigned kind,int active);
 void Vitanum_SummaryMenuFrame(void *owner,unsigned state,unsigned allowedPads,int tabsReady,int keepTabs);

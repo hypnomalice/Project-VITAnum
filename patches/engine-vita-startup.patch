@@ -1,5 +1,5 @@
 diff --git a/src/main.c b/src/main.c
-index 664c4b3..f55671c 100644
+index 664c4b3debb6274a4f3e13c235517dd8dee49b50..97b8936664dfecf3a1f6b665eeaa7c6d6d5cd0a6 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -194,7 +194,13 @@ void NitroMain(void)
@@ -16,7 +16,7 @@ index 664c4b3..f55671c 100644
                  break;
              }
  #else
-@@ -230,15 +236,26 @@ void NitroMain(void)
+@@ -230,16 +236,39 @@ void NitroMain(void)
      u64 perfVBlankTime = 0;
      u64 perfExtraVBlankTime = 0;
      u32 perfLoopCount = 0;
@@ -42,30 +42,30 @@ index 664c4b3..f55671c 100644
 +        }
 +#endif
          ReadKeypadAndTouchpad();
++#ifdef SDK_BUILD_VITA
++        {
++            extern int Vitanum_DevToolsActive(void);
++            if (Vitanum_DevToolsActive()) {
++                extern void Vitanum_WaitExtraVBlank(void);
++                OS_WaitIrq(TRUE, OS_IE_V_BLANK);
++                Vitanum_WaitExtraVBlank();
++                vitaLastVBlankEndNs=PerfNowNs();
++                continue; /* Pause game tasks while drawing the developer overlay. */
++            }
++        }
++#endif
  
  #ifdef SDK_PORT
-@@ -264,14 +281,34 @@ void NitroMain(void)
+         GameShortcuts_Update();
+@@ -264,14 +293,21 @@ void NitroMain(void)
                  !gSystem.frameCounter
  #endif
              ) {
 +#ifdef SDK_BUILD_VITA
-+                // Deferred to after the main VBlank below so we check actual
-+                // elapsed frame time (logic + render + swap) and never add a
-+                // On Vita, phase-lock 30 Hz frames to an exact 2-VBlank (33.33 ms) OLED cadence:
-+                // 1) If logic finished before VBlank #1 (< 15.5 ms), sleep to VBlank #1 so
-+                //    OS_WaitIrq / vglSwapBuffers always submits in the [16.67, 33.33) ms
-+                //    window and presents on VBlank #2 (never oscillating between 1 and 3 VBlanks).
-+                // 2) After OS_WaitIrq, if we haven't reached VBlank #2 yet (< 31 ms), sleep
-+                //    to VBlank #2 so the next loop starts cleanly on VBlank #2.
++                /* Use Platinum's fixed 30 Hz logic in battle submenus too.
++                 * A 60 Hz submenu exception changes timing and causes variable
++                 * update rates when CPU-built menus cannot meet 16.7ms. */
 +                vitaWantExtraVBlank = TRUE;
-+                if (vitaLastVBlankEndNs && (PerfNowNs() - vitaLastVBlankEndNs) < 15500000ULL) {
-+                    extern void Vitanum_WaitExtraVBlank(void);
-+                    u64 perfWaitStart = perfLogEnabled ? PerfNowNs() : 0;
-+                    Vitanum_WaitExtraVBlank();
-+                    if (perfLogEnabled) {
-+                        perfPreWait += PerfNowNs() - perfWaitStart;
-+                    }
-+                }
 +#else
  #ifdef SDK_PORT
                  u64 perfWaitStart = perfLogEnabled ? PerfNowNs() : 0;
@@ -80,7 +80,7 @@ index 664c4b3..f55671c 100644
  #endif
                  gSystem.vblankCounter++;
              }
-@@ -286,8 +323,27 @@ void NitroMain(void)
+@@ -286,8 +322,27 @@ void NitroMain(void)
          u64 perfVBlankStart = perfLogEnabled ? PerfNowNs() : 0;
  #endif
          OS_WaitIrq(TRUE, OS_IE_V_BLANK);
@@ -90,7 +90,7 @@ index 664c4b3..f55671c 100644
 +        u64 perfVBlankEnd = PerfNowNs();
 +        if (vitaWantExtraVBlank) {
 +            u64 loopElapsedNs = vitaLastVBlankEndNs ? (perfVBlankEnd - vitaLastVBlankEndNs) : 0;
-+            if (loopElapsedNs < 30500000ULL) {
++            if (loopElapsedNs < 25000000ULL) {
 +                extern void Vitanum_WaitExtraVBlank(void);
 +                u64 perfWaitStart = perfLogEnabled ? perfVBlankEnd : 0;
 +                Vitanum_WaitExtraVBlank();
@@ -110,7 +110,7 @@ index 664c4b3..f55671c 100644
  #endif
  
          gSystem.vblankCounter++;
-@@ -306,10 +362,63 @@ void NitroMain(void)
+@@ -306,10 +361,63 @@ void NitroMain(void)
  #ifdef SDK_PORT
          if (perfLogEnabled) {
              u64 perfLoopEnd = PerfNowNs();

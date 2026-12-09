@@ -1,6 +1,7 @@
 /* Included after the original Bag coordinate tables. The original application
  * still owns item lists, validation, tasks, callbacks and pocket animation. */
 #include "bag_controls.h"
+#include "field_ui.h"
 #include "battle_controls.h"
 #include "vita_platform.h"
 #include "mods/runtime.h"
@@ -89,6 +90,14 @@ static void VitanumBagPaint(BagController *c,int state) {
     }
     ++v->revision;
 }
+static void VitanumBagFindTargets(BagController *c){
+    VitanumBagControls *v=Vitanum_BagControls();const TouchScreenRect *rects=sPocketButtonCoordLists[c->numPockets].buttonTouchRect;
+    for(unsigned i=0;i<c->numPockets;++i){const TouchScreenRect *r=&rects[i];VitanumTouchPoint p=v->targets[i];u16 mask=0xfffe;
+        if((v->validTargets&(1u<<i))&&p.x>=r->rect.left&&p.x<r->rect.right&&p.y>=r->rect.top&&p.y<r->rect.bottom&&VitanumBagPixelIndex(c,p.x,p.y,NULL)&&Bg_DoesPixelAtXYMatchVal(c->bgConfig,BG_LAYER_SUB_0,p.x,p.y,&mask))continue;
+        v->validTargets&=~(1u<<i);int cx=(r->rect.left+r->rect.right)/2,cy=(r->rect.top+r->rect.bottom)/2,best=0x7fffffff;
+        for(int y=r->rect.top;y<r->rect.bottom;++y)for(int x=r->rect.left;x<r->rect.right;++x){int distance=(x-cx)*(x-cx)+(y-cy)*(y-cy);if(distance>=best||!VitanumBagPixelIndex(c,x,y,NULL))continue;if(!Bg_DoesPixelAtXYMatchVal(c->bgConfig,BG_LAYER_SUB_0,x,y,&mask))continue;best=distance;v->targets[i]=(VitanumTouchPoint){x,y};v->validTargets|=1u<<i;}
+    }
+}
 static void VitanumBagFrame(BagController *c,int state) {
     int pocketsReady=state==BAG_APP_STATE_WAIT_SELECT_ITEM_GENERAL || state==BAG_APP_STATE_SELECT_ITEM_TO_GIVE ||
         state==BAG_APP_STATE_SELECT_ITEM_TO_SELL || state==BAG_APP_STATE_SELECT_ITEM_GARDENING;
@@ -98,7 +107,11 @@ static void VitanumBagFrame(BagController *c,int state) {
     if(buttonsReady && c->bagCtx->mode!=BAG_MODE_POFFIN_MULTIPLAYER)allowed|=1u<<11;
     int changed=Vitanum_BagControlsOpen((uintptr_t)c,state,c->numPockets,c->bagCtx->currPocketIdx,allowed,
         pocketsReady || state==BAG_APP_STATE_SWITCH_POCKET);
-    if(changed || state==BAG_APP_STATE_SWITCH_POCKET)VitanumBagPaint(c,state);
+    Vitanum_FieldBagFrame(c,state);
+    static int hadWide;int wide=Vitanum_FieldUIActive();
+    if(wide){if(pocketsReady||state==BAG_APP_STATE_SWITCH_POCKET)VitanumBagFindTargets(c);}
+    else if(changed||hadWide||state==BAG_APP_STATE_SWITCH_POCKET)VitanumBagPaint(c,state);
+    hadWide=wide;
     if(Vitanum_QAEnabled()) {
         FILE *request=fopen("qa-bag.request","rb");
         if(request) {

@@ -1,31 +1,28 @@
 <p align="center">
-  <img src="docs/images/vitanum-logo.png" alt="Pokémon VITAnum Version" width="760">
+  <img src="docs/images/vitanum-logo.png" alt="PokÃ©mon VITAnum Version" width="760">
 </p>
 
 # Project VITAnum
 
 > **VERY EARLY WORK IN PROGRESS (WIP)**
-> This project is in active early development and is **not** a finished or general-use release. Expect rough edges, unverified late-game progression, missing secondary interfaces (such as the full Pokétch), and ongoing visual/UI iteration. No prebuilt release binaries are published yet.
+> This project is an experimental work in progress, not a finished release. The v86 development build is installed on a physical Vita, but Pokédex browsing remains slow, entry screens still fall back to the older layout, and Summary navigation can resize or crash. Other slowdown/stutter and dual-screen flows remain under investigation. No prebuilt release binaries are published.
 
-A native PlayStation Vita (ARMv7 / VitaGL) port of Pokémon Platinum, based on [xgcModding/platinum](https://github.com/xgcModding/platinum).
+A native PlayStation Vita (ARMv7 / VitaGL) port of PokÃ©mon Platinum, based on [xgcModding/platinum](https://github.com/xgcModding/platinum).
 
-## Current WIP Highlights
+## Current development checkpoint — v86
 
-- **Native ARMv7 Vita Runtime:** All 1,020 original Pokémon Platinum C sources cross-compile natively for PS Vita with VitaSDK + VitaGL, reading assets from a user-supplied Europe English rev 10 ROM (`CPUE`).
-- **Locked 30.0 fps Retail DS Pacing:** Hardware 2-VBlank OLED phase-locking (`33.33 ms`), persistent ref-counted ROM file + 4 MiB block cache, zero-`malloc` borrowed G3 command lists, lazy clip matrix, deferred G3 clears, and direct 1-sampler SGX543 presentation.
-- **Unstretched 16:9 Presentation (`960×544`):**
-  - True unstretched 16:9 widescreen 3D overworld rendered at 2× vertical resolution (`512×384`) with crisp pixel-area scaling and seam healing.
-  - Seamless 16:9 edge-extended framing for 2D menus/screens (no harsh 4:3 black pillarboxes, zero sprite stretching).
-  - Custom **960×544 Single-Screen Battle UI** using original Platinum ROM button/move-plate artwork: unstretched battle stage on top + a `960×144` Bottom Command Dock (live dialogue + `FIGHT`/`BAG`/`POKéMON`/`RUN` cluster + in-place 1×4 Move Strip with live Type/Category/Power/Accuracy/Description bar and 2-tap touch safeguard).
-- **Controls & Prompts:**
-  - Choice of **Vita controls (`✕ = A, ○ = B`)** or **Classic controls (`✕ = B, ○ = A`)** in First-Run Setup and in-game Options.
-  - D-Pad + 4-way dominant-axis left analog stick support, plus direct front touchscreen support.
-  - Contextual runtime adaptation of DS `"Touch Screen"` / `"bottom screen"` / `"A/B/X/Y Button"` prompts for PS Vita.
-- **Optional QoL Features:** Configurable in First-Run Setup (reusable TMs, 2× HP bar speed, BW2 repel prompt, Bag+Badge HMs, instant honey trees, no-trade evolutions, nature stat hints, decapitalized battle names, and more).
+- Native ARMv7 / VitaGL runtime: the inspected build compiles 1,019 game C sources and 18 ARM archives, using a player-supplied supported Platinum ROM.
+- Widescreen single-screen battle and field-menu work uses original Platinum assets and glyphs. Party, Bag, Summary and Pokédex implementations are still being tested and are not all complete or stable.
+- Pokétch has a rounded native-pixel casing, raised original animated buttons, black/grey straps, a 160 ms toggle slide, walking/run input passthrough and LCD-only transparency. Its separate CPU raster path preserves native app updates and avoids the overworld's GPU background texture rings; hardware performance still needs retesting.
+- A native developer room provides a PC, Poffin and Scratch Card activities, Ball Capsule/Seals editing, repeatable mining and Dialga, plus 50:50 Rattata/Starly grass. The expanded lobby has 290 walkable tiles. `L+Start` opens developer tools, including teleport to the room; `L` toggles Pokétch. Temporary acquisition-on-L remains for testing.
+- Timing targets the original 30 game updates with 60 VBlanks per second. This is a pacing target, not a claim that every scene holds 30 FPS. Measured phase logs and physical Vita playtests take precedence over Vita3K results.
+- Vita/Classic face-button options, direct touch, native menu actions and optional QoL remain available. Developer actions change in-game RAM; normal game saving persists those changes.
+
+See [the checkpoint](docs/PROGRESS-V86-2026-12-09.md) for source recovery and validation, and [the next-session handoff](docs/NEXT-SESSION-2026-12-10.md) for unresolved faults and the DS-accuracy roadmap.
 
 ## Game data
 
-The player supplies their own Pokémon Platinum dump. The initial compatibility profile targets Europe English revision 10, game code `CPUE`, with a size of 134,217,728 bytes.
+The player supplies their own PokÃ©mon Platinum dump. The initial compatibility profile targets Europe English revision 10, game code `CPUE`, with a size of 134,217,728 bytes.
 
 ```text
 SHA-256

@@ -123,12 +123,13 @@ void main()
     bool scroll3D = bg0as3d != 0.0 && rasterWindows != 0.0 && widescreenMode < 0.5;
     uv0.x = scroll3D ? wrappedX : uv0.x;
     bool bg0Visible = bg0as3d != 0.0 ? (!scroll3D || wrappedX < 1.0) : in2D;
+    bool wideFullBg = widescreenMode > 0.5 && bg0as3d != 0.0;
     vec4 s0 = texture2D(bgTexture0, uv0);
     vec4 s1 = texture2D(bgTexture1, uv2dSafe);
-    vec4 s2 = texture2D(bgTexture2, uv2dSafe);
+    vec4 s2 = texture2D(bgTexture2, wideFullBg ? fragTexCoord : uv2dSafe);
     vec4 s3 = texture2D(bgTexture3, uv2dSafe);
     s1 = in2D ? s1 : vec4(0.0);
-    s2 = in2D ? s2 : vec4(0.0);
+    s2 = (wideFullBg || in2D) ? s2 : vec4(0.0);
     s3 = in2D ? s3 : vec4(0.0);
     s0 = bg0Visible ? s0 : vec4(0.0);
 

@@ -62,7 +62,7 @@ def main():
     p=commands.add_parser('battle-state');p.add_argument('--out',type=Path)
     p=commands.add_parser('bag-state');p.add_argument('--out',type=Path)
     p=commands.add_parser('menu-state');p.add_argument('--out',type=Path)
-    p=commands.add_parser('fixture-battle');p.add_argument('--scenario',choices=('wild','double','learn'),default='wild')
+    p=commands.add_parser('fixture-battle');p.add_argument('--scenario',choices=('wild','double','learn','catch'),default='wild')
     args=ap.parse_args();profile=args.profile.resolve()
     if not profile.is_relative_to((ROOT/'local-data').resolve()):raise ValueError('QA profile must be project-local')
     manifest=json.loads((profile/'profile.json').read_text())

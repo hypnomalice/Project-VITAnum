@@ -1,0 +1,54 @@
+diff --git a/src/font_manager.c b/src/font_manager.c
+index 91769a110ecd64787c903aed4b09b236e656932f..255f9a871bf1bcc5950321e04cf88ec7e7e0f8ee 100644
+--- a/src/font_manager.c
++++ b/src/font_manager.c
+@@ -2,6 +2,9 @@
+ 
+ #include <nitro.h>
+ #include <string.h>
++#ifdef SDK_BUILD_VITA
++#include <stdlib.h>
++#endif
+ 
+ #include "constants/charcode.h"
+ 
+@@ -133,6 +136,22 @@ static void FontManager_LoadGlyphImmediate(FontManager *fontManager, u32 heapID)
+ 
+ static void FontManager_LoadGlyphLazy(FontManager *fontManager, u32 heapID)
+ {
++#ifdef SDK_BUILD_VITA
++    /* Keep compressed glyphs in the native heap, leaving small DS menu heaps
++     * and FontManager layout unchanged. Decompress from RAM with the current
++     * text-color lookup on every glyph; never cache colored glyph output. */
++    fontManager->narcBuf = NULL;
++    if (fontManager->glyphSize && fontManager->header.numGlyphs
++        && fontManager->header.numGlyphs <= (512u * 1024u) / fontManager->glyphSize) {
++        u32 size = fontManager->glyphSize * fontManager->header.numGlyphs;
++        fontManager->narcBuf = malloc(size);
++        if (fontManager->narcBuf) {
++            NARC_ReadFromMember(fontManager->narc, fontManager->arcFileIdx, fontManager->header.size, size, fontManager->narcBuf);
++            fontManager->glyphBitmapFunc = DecompressGlyph_FromRAM;
++            return;
++        }
++    }
++#endif
+     fontManager->glyphBitmapFunc = DecompressGlyph_FromNARC;
+ }
+ 
+@@ -149,11 +168,15 @@ static void FontManager_FreeGlyphImmediate(FontManager *fontManager)
+ 
+ static void FontManager_FreeGlyphLazy(FontManager *fontManager)
+ {
++#ifdef SDK_BUILD_VITA
++    free(fontManager->narcBuf);
++    fontManager->narcBuf = NULL;
++#endif
+ }
+ 
+ void FontManager_TryLoadGlyph(const FontManager *fontManager, charcode_t c, TextGlyph *outGlyph)
+ {
+-    if (c <= fontManager->header.numGlyphs) {
++    if (c != 0 && c <= fontManager->header.numGlyphs) {
+         c--;
+     } else {
+         c = CHAR_QUESTION - 1;

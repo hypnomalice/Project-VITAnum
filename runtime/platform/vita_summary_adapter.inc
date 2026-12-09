@@ -1,5 +1,6 @@
 /* Included after native Summary subscreen tables/functions. */
 #include "vita_menu_art.inc"
+#include "wide_menu.h"
 void Vitanum_SummaryMenuFrame(void *owner,unsigned state,unsigned pads,int tabsReady,int keepTabs){
     PokemonSummaryScreen *screen=owner;VitanumMenuAction actions[14]={0};unsigned count=0,valid=0,permitted=0;
     const SummarySubscreenButton *buttons=NULL;const TouchScreenRect *rects=NULL;
@@ -17,8 +18,11 @@ void Vitanum_SummaryMenuFrame(void *owner,unsigned state,unsigned pads,int tabsR
     unsigned key=screen->page|(screen->subscreenType<<4)|(screen->monData.isEgg<<8)|
         (screen->buttonState<<9)|(screen->buttonAnimFrame<<13)|(screen->data->monIndex<<17)|((unsigned)screen->data->pageFlags<<24);
     int changed=Vitanum_MenuControlsOpen((uintptr_t)screen,state,key,count+6,actions,enabled,keepTabs?valid&permitted:0);
+    VitanumWideTab wideTabs[8]={0};int start=(408-(int)count*40)/2;
+    for(unsigned i=0;i<count;++i)wideTabs[i]=(VitanumWideTab){buttons[i].x*8,buttons[i].y*8,start+(int)i*40,192,40,40,(enabled>>i)&1};
+    Vitanum_WideSummaryFrame(screen,state,count,wideTabs);
     VitanumMenuControls *view=Vitanum_MenuControls();
-    if(changed){
+    if(changed && !Vitanum_WideMenu()->kind){
         memset(view->pixels,0,sizeof(view->pixels));
         for(unsigned i=0;i<count;++i)VitanumMenuPaintCell(screen->bgConfig,i,buttons[i].x*8,buttons[i].y*8,
             buttons[i].paletteNum,screen->page==buttons[i].page,(enabled>>i)&1,NULL);

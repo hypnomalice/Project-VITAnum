@@ -66,7 +66,7 @@ endif()
 add_library(platinum_renderer STATIC
     "${DRAW_SOURCE}"
     "${VITA_HANDLER}"
-    "${SIM_SOURCE}/sim_g2.cpp"
+    "${SDK_OVERRIDE_ROOT}/libraries/sim/src/sim_g2.cpp"
     "${SHADER_SOURCE}")
 target_compile_features(platinum_renderer PRIVATE cxx_std_17)
 # Match the upstream GCC safeguards for the portable register implementation.

@@ -1,3 +1,4 @@
+extern "C" void Vitanum_PrewarmReadOnlyNARCs(void);
 #include "vita_platform.h"
 #include "assets.h"
 #include "first_run_settings.h"
@@ -70,6 +71,7 @@ int main(int, char **)
     if (!Vitanum_ImportGameData("platinum.nds", ".", error, sizeof(error))) Vitanum_Fatal(error);
     fprintf(stderr, "[boot] importGameData=%.1fms\n", (SDL_GetPerformanceCounter() - tBoot0) * tInv);
     Vitanum_Log("supported ROM verified and game resources prepared");
+    Vitanum_PrewarmReadOnlyNARCs();
     {
         VitanumFirstRunSettings frs;
         if (Vitanum_ReadFirstRunSettings("first-run.cfg", &frs)) {
@@ -124,7 +126,7 @@ int main(int, char **)
     SIM_RenderInit(nullptr);
     fprintf(stderr, "[boot] renderInit=%.1fms\n", (SDL_GetPerformanceCounter() - tBoot0) * tInv);
     GameSpeed_SetFixed30Hz(TRUE);
-    FILE *profileFlag = fopen("profile.enabled", "rb");
+    FILE *profileFlag = fopen("verbose-profile.enabled", "rb");
     if (profileFlag) {
         fclose(profileFlag);
         setenv("LIBNTR_PERF_LOG", "1", 1);

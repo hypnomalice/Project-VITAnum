@@ -1,5 +1,5 @@
 diff --git a/src/applications/party_menu/callbacks.c b/src/applications/party_menu/callbacks.c
-index 3fe7bf2..50e54bf 100644
+index 3fe7bf252d99634bdbb8cffa7e8a75e616acbea7..50e54bf0d0f5a7cf862e4cdb9c2a25eba3bcc217 100644
 --- a/src/applications/party_menu/callbacks.c
 +++ b/src/applications/party_menu/callbacks.c
 @@ -1115,6 +1115,10 @@ static void TeachMove(PartyMenuApplication *application, Pokemon *mon, u32 moveS
@@ -14,7 +14,7 @@ index 3fe7bf2..50e54bf 100644
          }
  
 diff --git a/src/applications/pokemon_summary_screen/window.c b/src/applications/pokemon_summary_screen/window.c
-index bc90f42..d1f451a 100644
+index bc90f42a2ba05abbce681e1483deeb648efd4178..d1f451ad7d99d996d7d79505d607575e2b213ba5 100644
 --- a/src/applications/pokemon_summary_screen/window.c
 +++ b/src/applications/pokemon_summary_screen/window.c
 @@ -1164,17 +1164,45 @@ static void DrawSkillsPageWindows(PokemonSummaryScreen *summaryScreen)
@@ -69,10 +69,107 @@ index bc90f42..d1f451a 100644
      StringTemplate_SetAbilityName(summaryScreen->strFormatter, 0, summaryScreen->monData.ability);
      String *buf = MessageLoader_GetNewString(summaryScreen->msgLoader, PokemonSummary_Text_TemplateAbility);
 diff --git a/src/battle/battle_script.c b/src/battle/battle_script.c
-index d9829d9..9db0021 100644
+index d9829d9d886820d93dcbf11423102f4321376d85..8f53045ec7afa2f879cfe15c8b7eac1f228ae6a2 100644
 --- a/src/battle/battle_script.c
 +++ b/src/battle/battle_script.c
-@@ -12114,6 +12114,10 @@ static void BattleScript_LoadPartyLevelUpIcon(BattleSystem *battleSys, BattleScr
+@@ -1713,6 +1713,11 @@ static BOOL BtlCmd_UpdateHealthBarValue(BattleSystem *battleSys, BattleContext *
+ 
+     // Cap the hit damage to the battler's current HP
+     int battler = BattleScript_Battler(battleSys, battleCtx, inBattler);
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevToolsInfiniteHP(void);
++    if (Vitanum_DevToolsInfiniteHP() && !(BattleSystem_GetBattlerType(battleSys,battler)&BATTLER_THEM)
++        && battleCtx->hpCalcTemp<0) battleCtx->hpCalcTemp=0;
++#endif
+     if (battleCtx->battleMons[battler].curHP + battleCtx->hpCalcTemp <= 0) {
+         battleCtx->hitDamage = battleCtx->battleMons[battler].curHP * -1;
+     } else {
+@@ -1753,6 +1758,11 @@ static BOOL BtlCmd_UpdateHealthBar(BattleSystem *battleSys, BattleContext *battl
+     int inBattler = BattleScript_Read(battleCtx);
+     int battler = BattleScript_Battler(battleSys, battleCtx, inBattler);
+ 
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevToolsInfiniteHP(void);
++    if (Vitanum_DevToolsInfiniteHP() && !(BattleSystem_GetBattlerType(battleSys,battler)&BATTLER_THEM)
++        && battleCtx->hpCalcTemp<0) battleCtx->hpCalcTemp=0;
++#endif
+     BattleController_EmitUpdateHPGauge(battleSys, battleCtx, battler);
+ 
+     return FALSE;
+@@ -1781,6 +1791,21 @@ static BOOL BtlCmd_TryFaintMon(BattleSystem *battleSys, BattleContext *battleCtx
+     int inBattler = BattleScript_Read(battleCtx);
+ 
+     int battler = BattleScript_Battler(battleSys, battleCtx, inBattler);
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevToolsInfiniteHP(void);
++    if (Vitanum_DevToolsInfiniteHP() && !(BattleSystem_GetBattlerType(battleSys,battler)&BATTLER_THEM)
++        && battleCtx->battleMons[battler].curHP==0 && battleCtx->battleMons[battler].maxHP) {
++        /* Direct KO effects can bypass ordinary damage. Restore before the
++         * faint flag is set, and update the gauge through its normal message. */
++        int previousCalc=battleCtx->hpCalcTemp;
++        battleCtx->hpCalcTemp=battleCtx->battleMons[battler].maxHP;
++        BattleController_EmitUpdateHPGauge(battleSys,battleCtx,battler);
++        battleCtx->battleMons[battler].curHP=battleCtx->battleMons[battler].maxHP;
++        BattleMon_CopyToParty(battleSys,battleCtx,battler);
++        battleCtx->hpCalcTemp=previousCalc;
++        return FALSE;
++    }
++#endif
+     if (battleCtx->battleMons[battler].curHP == 0) {
+         battleCtx->faintedMon = battler;
+         battleCtx->battleStatusMask |= (FlagIndex(battler) << SYSCTL_MON_FAINTED_SHIFT);
+@@ -10673,6 +10698,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
+             dexEntryScreenParams.mon = BattleSystem_GetPartyPokemon(data->battleSys, battler, data->battleCtx->selectedPartySlot[battler]);
+             dexEntryScreenParams.hasNationalDex = IsNationalDexObtained(BattleSystem_GetPokedex(data->battleSys));
+             data->tmpPtr[1] = CharTransfer_PopTaskManager();
++#ifdef SDK_BUILD_VITA
++            {
++                extern void Vitanum_SetMenuScreen(unsigned kind, int active);
++                Vitanum_SetMenuScreen(2, TRUE);
++            }
++#endif
+             data->tmpPtr[0] = ov21_021E8D48(&dexEntryScreenParams);
+             data->seqNum = SEQ_CATCH_MON_START_FADE_TO_BLACK_FOR_ASK_NICKNAME;
+         }
+@@ -10705,6 +10736,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
+         ov21_021E8DD0(data->tmpPtr[0]);
+         CharTransfer_PushTaskManager(data->tmpPtr[1]);
+         BattleSystem_SetupBattleScreen(data->battleSys);
++#ifdef SDK_BUILD_VITA
++        {
++            extern void Vitanum_SetMenuScreen(unsigned kind, int active);
++            Vitanum_SetMenuScreen(2, FALSE);
++        }
++#endif
+         PaletteData_StartFade(paletteData, PLTTBUF_MAIN_BG_F | PLTTBUF_MAIN_OBJ_F, 0xFFFF, 1, 16, 0, 0);
+         data->seqNum = SEQ_CATCH_MON_WAIT_FADE_FOR_ASK_NICKNAME;
+         break;
+@@ -10717,6 +10754,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
+             ov12_0223783C(data->ballRotation);
+             PokemonSpriteManager_DeleteAll(monSpriteMan);
+             BattlerData_SetTrainerVisibility(BattleSystem_GetBattlerData(data->battleSys, 0), FALSE);
++#ifdef SDK_BUILD_VITA
++            {
++                extern void Vitanum_BattleSetPlayerFloorVisible(int visible);
++                Vitanum_BattleSetPlayerFloorVisible(0);
++            }
++#endif
+             BattleSystem_HideBattleScreen(data->battleSys);
+             BattleSystem_SetupBattleScreen(data->battleSys);
+             Pokemon_BuildSpriteTemplate(&monSpriteTemplate, mon, 2);
+@@ -11011,6 +11054,11 @@ static const struct Fraction sSafariCatchRate[] = {
+  */
+ static int BattleScript_CalcCatchShakes(BattleSystem *battleSys, BattleContext *battleCtx)
+ {
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevToolsCatchRate(void);
++    if (Vitanum_DevToolsCatchRate() && !(BattleSystem_GetBattleType(battleSys)&(BATTLE_TYPE_TRAINER|BATTLE_TYPE_LINK)))
++        return BALL_3_SHAKES_SUCCESS;
++#endif
+     if (BattleSystem_GetBattleType(battleSys) & BATTLE_TYPE_ALWAYS_CATCH) {
+         return BALL_3_SHAKES_SUCCESS;
+     }
+@@ -12114,6 +12162,10 @@ static void BattleScript_LoadPartyLevelUpIcon(BattleSystem *battleSys, BattleScr
      }
  
      StringTemplate_SetNickname(strTemplate, 0, Pokemon_GetBoxPokemon(mon));
@@ -84,10 +181,26 @@ index d9829d9..9db0021 100644
      StringTemplate_Format(strTemplate, msgBuffer, templateString);
      String_Free(templateString);
 diff --git a/src/battle/battle_system.c b/src/battle/battle_system.c
-index 1f2b83b..e11bb44 100644
+index 1f2b83b42744c91c6c3a0379ccc7a977c2f2928d..1ff865ab792d0ac980f9502adfac3293810c0bf0 100644
 --- a/src/battle/battle_system.c
 +++ b/src/battle/battle_system.c
-@@ -2194,6 +2194,10 @@ static void BattleMessage_SetNickname(BattleSystem *battleSys, u32 idx, int nick
+@@ -1030,6 +1030,7 @@ void BattleSystem_BakeSpritesToBackground(BattleSystem *battleSys)
+         }
+     }
+ 
++#ifndef SDK_BUILD_VITA
+     objCharPtr = G2_GetOBJCharPtr();
+     imageProxy = Sprite_GetImageProxy(battleSys->terrains[0].managedSprite->sprite);
+     objCharPtr += imageProxy->vramLocation.baseAddrOfVram[NNS_G2D_VRAM_TYPE_2DMAIN];
+@@ -1064,6 +1065,7 @@ void BattleSystem_BakeSpritesToBackground(BattleSystem *battleSys)
+             }
+         }
+     }
++#endif
+ 
+     Bg_LoadTiles(battleSys->bgConfig, 3, battleSys->bgTileSnapshot, 0x10000, 0);
+ 
+@@ -2194,6 +2196,10 @@ static void BattleMessage_SetNickname(BattleSystem *battleSys, u32 idx, int nick
  {
      Pokemon *mon = BattleSystem_GetPartyPokemon(battleSys, nicknameTag & 0xFF, (nicknameTag & 0xFF00) >> 8);
      StringTemplate_SetNickname(battleSys->strFormatter, idx, &mon->box);
@@ -98,7 +211,7 @@ index 1f2b83b..e11bb44 100644
  }
  
  static void BattleMessage_SetMoveName(BattleSystem *battleSys, u32 idx, int moveID)
-@@ -2244,6 +2248,10 @@ static void BattleMessage_SetPokemonName(BattleSystem *battleSys, u32 idx, int m
+@@ -2244,6 +2250,10 @@ static void BattleMessage_SetPokemonName(BattleSystem *battleSys, u32 idx, int m
  {
      Pokemon *mon = BattleSystem_GetPartyPokemon(battleSys, monTag & 0xFF, (monTag & 0xFF00) >> 8);
      StringTemplate_SetSpeciesName(battleSys->strFormatter, idx, &mon->box);
@@ -110,10 +223,113 @@ index 1f2b83b..e11bb44 100644
  
  static void BattleMessage_SetPoffinName(BattleSystem *battleSys, u32 idx, int poffin)
 diff --git a/src/battle/healthbox.c b/src/battle/healthbox.c
-index a7ffb9d..fa70d0c 100644
+index a7ffb9d1dfb3df8c83f906901b0879c6db63c9c4..f50afab8bd579a01804d67ecacbc9880e8ff2b6e 100644
 --- a/src/battle/healthbox.c
 +++ b/src/battle/healthbox.c
-@@ -1172,6 +1172,10 @@ static void HealthBox_DrawBattlerName(HealthBox *healthbox)
+@@ -36,10 +36,18 @@
+ #define HEALTHBOX_SCROLL_SPEED      24
+ #define HEALTHBOX_SCROLL_OUT_OFFSET 160
+ 
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_BattleSyncHealthbox(int slot, int active, int isPlayer, int x, int y, int halfH);
++#define HEALTHBOX_X_OFFSET_SOLO_PLAYER   208
++#define HEALTHBOX_Y_OFFSET_SOLO_PLAYER   116
++#define HEALTHBOX_X_OFFSET_SOLO_ENEMY    40
++#define HEALTHBOX_Y_OFFSET_SOLO_ENEMY    36
++#else
+ #define HEALTHBOX_X_OFFSET_SOLO_PLAYER   192
+ #define HEALTHBOX_Y_OFFSET_SOLO_PLAYER   116
+ #define HEALTHBOX_X_OFFSET_SOLO_ENEMY    58
+ #define HEALTHBOX_Y_OFFSET_SOLO_ENEMY    36
++#endif
+ #define HEALTHBOX_X_OFFSET_PLAYER_SLOT_1 HEALTHBOX_X_OFFSET_SOLO_PLAYER
+ #define HEALTHBOX_Y_OFFSET_PLAYER_SLOT_1 HEALTHBOX_Y_OFFSET_SOLO_PLAYER - 13
+ #define HEALTHBOX_X_OFFSET_PLAYER_SLOT_2 HEALTHBOX_X_OFFSET_SOLO_PLAYER + 6
+@@ -744,8 +752,43 @@ void HealthBox_DrawInfo(HealthBox *healthbox, u32 hp, u32 flags)
+     }
+ }
+ 
++#ifdef SDK_BUILD_VITA
++static void HealthBox_SyncVitaCap(HealthBox *healthbox, int visible)
++{
++    int slot = -1, isPlayer = 0, halfH = 20;
++    switch (healthbox->type) {
++    case HEALTHBOX_TYPE_PLAYER_SOLO:
++    case HEALTHBOX_TYPE_SAFARI_ZONE:
++    case HEALTHBOX_TYPE_PAL_PARK:
++        slot = 0; isPlayer = 1; halfH = 26; break;
++    case HEALTHBOX_TYPE_ENEMY_SOLO:
++        slot = 1; isPlayer = 0; halfH = 20; break;
++    case HEALTHBOX_TYPE_PLAYER_SLOT_1:
++        slot = 0; isPlayer = 1; halfH = 20; break;
++    case HEALTHBOX_TYPE_ENEMY_SLOT_1:
++        slot = 1; isPlayer = 0; halfH = 20; break;
++    case HEALTHBOX_TYPE_PLAYER_SLOT_2:
++        slot = 2; isPlayer = 1; halfH = 20; break;
++    case HEALTHBOX_TYPE_ENEMY_SLOT_2:
++        slot = 3; isPlayer = 0; halfH = 20; break;
++    default:
++        return;
++    }
++    if (!visible || healthbox->mainSprite == NULL) {
++        Vitanum_BattleSyncHealthbox(slot, 0, isPlayer, 0, 0, halfH);
++        return;
++    }
++    s16 sx = 0, sy = 0;
++    ManagedSprite_GetPositionXY(healthbox->mainSprite, &sx, &sy);
++    Vitanum_BattleSyncHealthbox(slot, 1, isPlayer, sx, sy, halfH);
++}
++#endif
++
+ void Healthbox_DeleteMainSprite(HealthBox *healthbox)
+ {
++#ifdef SDK_BUILD_VITA
++    HealthBox_SyncVitaCap(healthbox, 0);
++#endif
+     if (healthbox->bobbingAnimTask != NULL) {
+         SysTask_Done(healthbox->bobbingAnimTask);
+         healthbox->bobbingAnimTask = NULL;
+@@ -817,6 +860,9 @@ void Healthbox_CreateMainSprite(HealthBox *healthbox)
+         Sprite_SetPositionXY(healthbox->arrowSprite->sprite, spriteTemplate->x - sArrowOffsetX[healthbox->type], spriteTemplate->y + 0);
+     }
+ 
++#ifdef SDK_BUILD_VITA
++    HealthBox_SyncVitaCap(healthbox, 1);
++#endif
+     NARC_dtor(narc);
+ }
+ 
+@@ -1032,6 +1078,9 @@ void HealthBox_Enable(HealthBox *battleSys, BOOL enable)
+ 
+     ManagedSprite_SetDrawFlag(battleSys->mainSprite, enable);
+     HealthBox_EnableArrow(battleSys, enable);
++#ifdef SDK_BUILD_VITA
++    HealthBox_SyncVitaCap(battleSys, enable ? 1 : 0);
++#endif
+ }
+ 
+ void HealthBox_OffsetPositionXY(HealthBox *healthbox, int x, int y)
+@@ -1045,6 +1094,9 @@ void HealthBox_OffsetPositionXY(HealthBox *healthbox, int x, int y)
+             template->x + x - sArrowOffsetX[healthbox->type],
+             template->y + y + 0);
+     }
++#ifdef SDK_BUILD_VITA
++    HealthBox_SyncVitaCap(healthbox, Sprite_GetDrawFlag(healthbox->mainSprite->sprite) ? 1 : 0);
++#endif
+ }
+ 
+ void HealthBox_Scroll(HealthBox *healthbox, enum HealthBoxScrollDirection direction)
+@@ -1140,6 +1192,9 @@ static void Healthbox_Task_Scroll(SysTask *task, void *data)
+ 
+     // Update positions of the sprites on the screen
+     ManagedSprite_SetPositionXY(healthbox->mainSprite, x, y);
++#ifdef SDK_BUILD_VITA
++    HealthBox_SyncVitaCap(healthbox, Sprite_GetDrawFlag(healthbox->mainSprite->sprite) ? 1 : 0);
++#endif
+     if (healthbox->arrowSprite != NULL) {
+         ManagedSprite_SetPositionXY(healthbox->arrowSprite, x - sArrowOffsetX[healthbox->type], y + 0);
+     }
+@@ -1172,6 +1227,10 @@ static void HealthBox_DrawBattlerName(HealthBox *healthbox)
      BoxPokemon *boxMon = Pokemon_GetBoxPokemon(mon);
  
      StringTemplate_SetNickname(strFormatter, 0, boxMon);
@@ -124,7 +340,7 @@ index a7ffb9d..fa70d0c 100644
      StringTemplate_Format(strFormatter, nickname, template);
  
      Window_AddToTopLeftCorner(bgl, &window, HEALTHBOX_NAME_BLOCK_COUNT_X, HEALTHBOX_NAME_BLOCK_COUNT_Y, HEALTHBOX_NAME_WINDOW_OFFSET, HEALTHBOX_NAME_BACKGROUND_COLOR);
-@@ -1458,7 +1462,14 @@ static s32 HealthBox_DrawGauge(HealthBox *healthbox, enum HealthBoxGaugeType gau
+@@ -1458,7 +1517,14 @@ static s32 HealthBox_DrawGauge(HealthBox *healthbox, enum HealthBoxGaugeType gau
      s32 fillOffset;
  
      if (gaugeType == HEALTHBOX_GAUGE_HP) {
@@ -140,7 +356,7 @@ index a7ffb9d..fa70d0c 100644
      } else {
          fillOffset = CalcGaugeFill(healthbox->curExp, healthbox->expReward, healthbox->maxExp, HEALTHBOX_EXP_CELL_COUNT);
  
-@@ -1611,6 +1622,11 @@ static s32 UpdateGauge(s32 max, s32 cur, s32 diff, s32 *temp, u8 size, u16 fillO
+@@ -1611,6 +1677,11 @@ static s32 UpdateGauge(s32 max, s32 cur, s32 diff, s32 *temp, u8 size, u16 fillO
  
      if (max < corrected) {
          ratio = max * 0x100 / corrected;
@@ -152,8 +368,109 @@ index a7ffb9d..fa70d0c 100644
  
          if (diff < 0) {
              *temp += ratio;
+diff --git a/src/battle/terrain.c b/src/battle/terrain.c
+index 8829a7d09d895c5334b6334380e8b4e95ed6ca86..d0f2415f86096d3995f5076381f9c8dafc2904d6 100644
+--- a/src/battle/terrain.c
++++ b/src/battle/terrain.c
+@@ -11,6 +11,13 @@
+ #include "sprite_system.h"
+ 
+ #include "res/graphics/battle/sprites.naix"
++#ifdef SDK_BUILD_VITA
++#include "graphics.h"
++#include "heap.h"
++extern void Vitanum_BattleSetPlayerFloor(const u32 *rgba128x64);
++extern void Vitanum_BattleSetPlayerFloorOffset(int offsetX);
++extern void Vitanum_BattleSetPlayerFloorVisible(int visible);
++#endif
+ 
+ static const SpriteTemplate sTerrainSpriteTemplates[] = {
+     {
+@@ -183,6 +190,53 @@ void Terrain_CreateSprite(Terrain *terrain)
+ 
+     terrain->managedSprite = SpriteSystem_NewSprite(spriteSys, spriteMan, spriteTemplate);
+     Sprite_TickFrame(terrain->managedSprite->sprite);
++#ifdef SDK_BUILD_VITA
++    if (terrain->side == 0) {
++        /* Complete rounded widescreen player floor oval: decode the battle's live complete-oval
++         * terrain graphic + live day/evening/night palette into VitanumBattleControls->playerFloorPixels
++         * and hide the DS's chopped-off half-circle player sprite! */
++        ManagedSprite_SetDrawFlag(terrain->managedSprite, FALSE);
++        int bgTimeOffset = BattleSystem_GetBackgroundTimeOffset(terrain->battleSys);
++        NNSG2dCharacterData *chars = NULL;
++        NNSG2dPaletteData *pal = NULL;
++        void *ca = Graphics_GetCharData(NARC_INDEX_BATTLE__GRAPHIC__PL_BATT_OBJ,
++            sTerrainSpriteSource_EnemySide[terrain->terrainType], TRUE, &chars, HEAP_ID_BATTLE);
++        void *pa = Graphics_GetPlttData(NARC_INDEX_BATTLE__GRAPHIC__PL_BATT_OBJ,
++            sTerrainPaletteSource[terrain->terrainType][bgTimeOffset], &pal, HEAP_ID_BATTLE);
++        if (chars && pal) {
++            u32 *tmpFloor = Heap_Alloc(HEAP_ID_BATTLE, 128 * 64 * sizeof(u32));
++            if (tmpFloor) {
++                const u8 *raw = (const u8 *)chars->pRawData;
++                const u16 *colors = (const u16 *)pal->pRawData;
++                memset(tmpFloor, 0, 128 * 64 * sizeof(u32));
++                for (int ty = 0; ty < 8; ++ty) {
++                    for (int tx = 0; tx < 16; ++tx) {
++                        const u8 *tile = (tx < 8)
++                            ? (raw + ty * 0x100 + tx * 0x20)
++                            : (raw + 0x700 + ty * 0x100 + tx * 0x20);
++                        for (int py = 0; py < 8; ++py) {
++                            for (int px = 0; px < 8; ++px) {
++                                int pIdx = py * 8 + px;
++                                u8 cIdx = (pIdx & 1) ? ((tile[pIdx / 2] & 0xF0) >> 4) : (tile[pIdx / 2] & 0x0F);
++                                if (!cIdx) continue;
++                                u16 c = colors[cIdx];
++                                u32 r = (u32)(c & 31) * 255u / 31u;
++                                u32 g = (u32)((c >> 5) & 31) * 255u / 31u;
++                                u32 b = (u32)((c >> 10) & 31) * 255u / 31u;
++                                /* OpenGL textures are bottom-up: flip Y so grass blades point UP right-side-up! */
++                                tmpFloor[(63 - (ty * 8 + py)) * 128 + (tx * 8 + px)] = 0xFF000000u | (b << 16) | (g << 8) | r;
++                            }
++                        }
++                    }
++                }
++                Vitanum_BattleSetPlayerFloor(tmpFloor);
++                Heap_Free(tmpFloor);
++            }
++        }
++        if (ca) Heap_Free(ca);
++        if (pa) Heap_Free(pa);
++    }
++#endif
+ }
+ 
+ void Terrain_DeleteSprite(Terrain *terrain)
+@@ -190,6 +244,12 @@ void Terrain_DeleteSprite(Terrain *terrain)
+     if (terrain->managedSprite == NULL) {
+         return;
+     }
++#ifdef SDK_BUILD_VITA
++    if (terrain->side == 0) {
++        /* Intro slide finished and Platinum baked BG3; lock widescreen floor at resting offset=0! */
++        Vitanum_BattleSetPlayerFloorOffset(0);
++    }
++#endif
+ 
+     Sprite_DeleteAndFreeResources(terrain->managedSprite);
+     terrain->managedSprite = NULL;
+@@ -220,6 +280,15 @@ void Terrain_UnloadResources(Terrain *terrain)
+ 
+ void Terrain_SetVisibility(Terrain *terrain, BOOL draw)
+ {
++#ifdef SDK_BUILD_VITA
++    if (terrain->side == 0) {
++        Vitanum_BattleSetPlayerFloorVisible(draw ? 1 : 0);
++        if (terrain->managedSprite != NULL) {
++            ManagedSprite_SetDrawFlag(terrain->managedSprite, FALSE);
++        }
++        return;
++    }
++#endif
+     if (terrain->managedSprite == NULL) {
+         return;
+     }
 diff --git a/src/camera.c b/src/camera.c
-index 1f832db..f62d17f 100644
+index 1f832dbc7ac95cc79b20a343ab85512d4ab50137..f62d17f7393e14e362b62b4e9758b8aa10f1ac09 100644
 --- a/src/camera.c
 +++ b/src/camera.c
 @@ -177,11 +177,19 @@ BOOL Camera_IsActive(const Camera *camera)
@@ -207,7 +524,7 @@ index 1f832db..f62d17f 100644
          NNS_G3dGlbOrtho(top, -top, -right, right, camera->perspective.nearClip, camera->perspective.farClip);
  
 diff --git a/src/catching_show.c b/src/catching_show.c
-index 2492b77..f1694d8 100644
+index 2492b77ae52f3e467d688c8cda66bfbc31945508..f1694d8327a8b9d0b46176fb70724e314d2d799f 100644
 --- a/src/catching_show.c
 +++ b/src/catching_show.c
 @@ -103,6 +103,12 @@ void FieldSystem_UpdateCatchingShowResult(FieldSystem *fieldSystem, FieldBattleD
@@ -300,7 +617,7 @@ index 2492b77..f1694d8 100644
      MigratedPokemon *transferData = SaveData_GetPalParkTransfer(fieldSystem->saveData);
      FieldBattleDTO *dto = FieldBattleDTO_NewPalPark(HEAP_ID_FIELD2, FieldSystem_GetParkBallCount(fieldSystem));
 diff --git a/src/message.c b/src/message.c
-index 1c1609c..c8d5d8e 100644
+index 1c1609c1a788f8cc9555b0a8850512dd2ca085f7..c8d5d8ed26feaeeeed11395d8eb03d9b4d681e07 100644
 --- a/src/message.c
 +++ b/src/message.c
 @@ -319,17 +319,33 @@ void MessageLoader_GetString(const MessageLoader *loader, u32 entryID, String *s
@@ -340,7 +657,7 @@ index 1c1609c..c8d5d8e 100644
      return NULL;
  }
 diff --git a/src/overlay005/daycare.c b/src/overlay005/daycare.c
-index a7bcbf4..25647f8 100644
+index a7bcbf486e34e8b564ea9dc5952178c886287aa2..25647f84fa9261dd87b4970f8981cc7987f5c58a 100644
 --- a/src/overlay005/daycare.c
 +++ b/src/overlay005/daycare.c
 @@ -974,6 +974,14 @@ BOOL Daycare_Update(Daycare *daycare, Party *party, FieldSystem *fieldSystem)
@@ -359,7 +676,7 @@ index a7bcbf4..25647f8 100644
                      if (eggCycles >= toSubtract) {
                          eggCycles -= toSubtract;
 diff --git a/src/overlay005/field_camera.c b/src/overlay005/field_camera.c
-index 20eb35d..bf792d5 100644
+index 20eb35d5e06d771756725d3026a35c0973db69a9..bf792d517960d1dd72cdf7169cb6ca975fc86f01 100644
 --- a/src/overlay005/field_camera.c
 +++ b/src/overlay005/field_camera.c
 @@ -172,6 +172,10 @@ void FieldCamera_Create(const VecFx32 *_target, FieldSystem *fieldSystem, const
@@ -385,7 +702,7 @@ index 20eb35d..bf792d5 100644
      Camera_ClearActive();
      Camera_DeleteHistory(fieldSystem->camera);
 diff --git a/src/overlay005/honey_tree.c b/src/overlay005/honey_tree.c
-index f0d9815..05092f9 100644
+index f0d9815f737f7084c47d4a630789bf232652fbd3..05092f94620fc2659c02e090445090543ac17bbc 100644
 --- a/src/overlay005/honey_tree.c
 +++ b/src/overlay005/honey_tree.c
 @@ -126,6 +126,12 @@ u16 HoneyTree_GetTreeSlatherStatus(FieldSystem *fieldSystem)
@@ -430,7 +747,7 @@ index f0d9815..05092f9 100644
          return TRUE;
      } else {
 diff --git a/src/overlay006/repel_step_update.c b/src/overlay006/repel_step_update.c
-index aa08859..9888fbf 100644
+index aa08859a2bde66a947fcff6e8fcfed96e904cea3..9888fbf364886b8e0136c64e1186782d2a1d96b8 100644
 --- a/src/overlay006/repel_step_update.c
 +++ b/src/overlay006/repel_step_update.c
 @@ -13,13 +13,34 @@ BOOL Repel_UpdateSteps(SaveData *saveData, FieldSystem *fieldSystem)
@@ -469,10 +786,20 @@ index aa08859..9888fbf 100644
  
      return FALSE;
 diff --git a/src/overlay006/wild_encounters.c b/src/overlay006/wild_encounters.c
-index 979bd87..27f430d 100644
+index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca4558b95c 100644
 --- a/src/overlay006/wild_encounters.c
 +++ b/src/overlay006/wild_encounters.c
-@@ -336,6 +336,16 @@ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
+@@ -314,6 +314,9 @@ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
+         }
+     }
+ 
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevRoomActive(const void *field);if(Vitanum_DevRoomActive(fieldSystem))withPartner=FALSE;
++#endif
+     if (!withPartner) {
+         safariGameActive = SystemFlag_CheckSafariGameActive(SaveData_GetVarsFlags(fieldSystem->saveData));
+         CreateWildSingleBattle(fieldSystem, safariGameActive, &battleParams);
+@@ -336,8 +339,21 @@ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
          WildEncounters_ReplaceSwarmEncounters(fieldSystem, encounterData, &encounterTable[0].species, &encounterTable[1].species);
          WildEncounters_ReplaceTrophyGardenEncounters(fieldSystem, nationalDexObtained, &encounterTable[6].species, &encounterTable[7].species);
          WildEncounters_ReplaceDualSlotEncounters(encounterData, nationalDexObtained, &encounterTable[8].species, &encounterTable[9].species);
@@ -487,9 +814,15 @@ index 979bd87..27f430d 100644
 +        }
 +#endif
  
-         if (!withPartner) {
+-        if (!withPartner) {
++    #ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevRoomActive(const void *field);if(Vitanum_DevRoomActive(fieldSystem))withPartner=FALSE;
++#endif
++    if (!withPartner) {
              WildEncounters_ReplaceGreatMarshDailyEncounters(fieldSystem, safariGameActive, nationalDexObtained, encounterTable);
-@@ -352,6 +362,13 @@ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
+ 
+             encounterSuccess = TryGenerateGrassEncounter_WithRadar(fieldSystem, firstPartyMon, battleParams, encounterData, encounterTable, &encounterFieldParams, &radarData);
+@@ -352,6 +368,13 @@ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
              encounterTable[i].maxLevel = encounterData->surfEncounters.encounters[i].maxLevel;
              encounterTable[i].minLevel = encounterData->surfEncounters.encounters[i].minLevel;
          }
@@ -503,7 +836,7 @@ index 979bd87..27f430d 100644
  
          encounterSuccess = TryGenerateSurfEncounter(fieldSystem, firstPartyMon, battleParams, encounterTable, &encounterFieldParams);
      } else {
-@@ -394,9 +411,16 @@ BOOL WildEncounters_TryFishingEncounter(FieldSystem *fieldSystem, enum Encounter
+@@ -394,9 +417,16 @@ BOOL WildEncounters_TryFishingEncounter(FieldSystem *fieldSystem, enum Encounter
      InitEncounterFieldParams(fieldSystem, firstPartyMon, NULL, &encounterFieldParams);
      encounterRate = ModifyEncounterRateWithFieldParams(TRUE, encounterRate, &encounterFieldParams, FieldOverworldState_GetWeather(SaveData_GetFieldOverworldState(fieldSystem->saveData)), firstPartyMon);
  
@@ -520,7 +853,27 @@ index 979bd87..27f430d 100644
  
      BOOL safariGameActive = SystemFlag_CheckSafariGameActive(SaveData_GetVarsFlags(fieldSystem->saveData));
  
-@@ -523,6 +547,16 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
+@@ -487,6 +517,9 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
+         withPartner = FALSE;
+     }
+ 
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevRoomActive(const void *field);if(Vitanum_DevRoomActive(fieldSystem))withPartner=FALSE;
++#endif
+     if (!withPartner) {
+         Roamer *roamer;
+ 
+@@ -501,6 +534,9 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
+         }
+     }
+ 
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevRoomActive(const void *field);if(Vitanum_DevRoomActive(fieldSystem))withPartner=FALSE;
++#endif
+     if (!withPartner) {
+         safariGameActive = SystemFlag_CheckSafariGameActive(SaveData_GetVarsFlags(fieldSystem->saveData));
+         CreateWildSingleBattle(fieldSystem, safariGameActive, &battleParams);
+@@ -523,8 +559,21 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
          WildEncounters_ReplaceSwarmEncounters(fieldSystem, encounterData, &encounterTable[0].species, &encounterTable[1].species);
          WildEncounters_ReplaceTrophyGardenEncounters(fieldSystem, nationalDexObtained, &encounterTable[6].species, &encounterTable[7].species);
          WildEncounters_ReplaceDualSlotEncounters(encounterData, nationalDexObtained, &encounterTable[8].species, &encounterTable[9].species);
@@ -535,9 +888,15 @@ index 979bd87..27f430d 100644
 +        }
 +#endif
  
-         if (!withPartner) {
+-        if (!withPartner) {
++    #ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevRoomActive(const void *field);if(Vitanum_DevRoomActive(fieldSystem))withPartner=FALSE;
++#endif
++    if (!withPartner) {
              WildEncounters_ReplaceGreatMarshDailyEncounters(fieldSystem, safariGameActive, nationalDexObtained, encounterTable);
-@@ -539,6 +573,13 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
+ 
+             encounterSuccess = TryGenerateGrassEncounter_WithRadar(fieldSystem, firstPartyMon, battleParams, encounterData, encounterTable, &encounterFieldParams, &radarData);
+@@ -539,6 +588,13 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
              encounterTable[i].maxLevel = encounterData->surfEncounters.encounters[i].maxLevel;
              encounterTable[i].minLevel = encounterData->surfEncounters.encounters[i].minLevel;
          }
@@ -551,7 +910,27 @@ index 979bd87..27f430d 100644
  
          encounterSuccess = TryGenerateSurfEncounter(fieldSystem, firstPartyMon, battleParams, encounterTable, &encounterFieldParams);
      } else {
-@@ -653,6 +694,16 @@ BOOL WildEncounters_TryMudEncounter(FieldSystem *fieldSystem, FieldBattleDTO **b
+@@ -614,6 +670,9 @@ BOOL WildEncounters_TryMudEncounter(FieldSystem *fieldSystem, FieldBattleDTO **b
+         withPartner = FALSE;
+     }
+ 
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevRoomActive(const void *field);if(Vitanum_DevRoomActive(fieldSystem))withPartner=FALSE;
++#endif
+     if (!withPartner) {
+         Roamer *roamer;
+ 
+@@ -631,6 +690,9 @@ BOOL WildEncounters_TryMudEncounter(FieldSystem *fieldSystem, FieldBattleDTO **b
+         }
+     }
+ 
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevRoomActive(const void *field);if(Vitanum_DevRoomActive(fieldSystem))withPartner=FALSE;
++#endif
+     if (!withPartner) {
+         safariGameActive = SystemFlag_CheckSafariGameActive(SaveData_GetVarsFlags(fieldSystem->saveData));
+         CreateWildSingleBattle(fieldSystem, safariGameActive, battleParams);
+@@ -653,8 +715,21 @@ BOOL WildEncounters_TryMudEncounter(FieldSystem *fieldSystem, FieldBattleDTO **b
          WildEncounters_ReplaceSwarmEncounters(fieldSystem, encounterData, &encounterTable[0].species, &encounterTable[1].species);
          WildEncounters_ReplaceTrophyGardenEncounters(fieldSystem, nationalDexObtained, &encounterTable[6].species, &encounterTable[7].species);
          WildEncounters_ReplaceDualSlotEncounters(encounterData, nationalDexObtained, &encounterTable[8].species, &encounterTable[9].species);
@@ -566,9 +945,15 @@ index 979bd87..27f430d 100644
 +        }
 +#endif
  
-         if (!withPartner) {
+-        if (!withPartner) {
++    #ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevRoomActive(const void *field);if(Vitanum_DevRoomActive(fieldSystem))withPartner=FALSE;
++#endif
++    if (!withPartner) {
              WildEncounters_ReplaceGreatMarshDailyEncounters(fieldSystem, safariGameActive, nationalDexObtained, encounterTable);
-@@ -698,6 +749,14 @@ static BOOL TryGenerateGrassEncounter_WithRadar(FieldSystem *fieldSystem, Pokemo
+ 
+             encounterSuccess = TryGenerateGrassEncounter_WithRadar(fieldSystem, firstPartyMon, *battleParams, encounterData, encounterTable, &encounterFieldParams, &radarData);
+@@ -698,6 +773,14 @@ static BOOL TryGenerateGrassEncounter_WithRadar(FieldSystem *fieldSystem, Pokemo
              encounterTable[5].species = encounterData->radarEncounters[1];
              encounterTable[10].species = encounterData->radarEncounters[2];
              encounterTable[11].species = encounterData->radarEncounters[3];
@@ -583,11 +968,63 @@ index 979bd87..27f430d 100644
          }
  
          GetRadarMon(fieldSystem->chain, &species, &level);
+@@ -1423,6 +1506,10 @@ static void AddRoamerToEnemyParty(const u32 trainerID, Roamer *roamer, FieldBatt
+ // If there are multiple on the same map, picks one randomly.
+ static BOOL TryEncounterRoamer(FieldSystem *fieldSystem, Roamer **encounteredRoamer)
+ {
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevRoomActive(const void *field);if(Vitanum_DevRoomActive(fieldSystem))return FALSE;
++#endif
++
+     Roamer *roamers[ROAMING_SLOT_MAX];
+ 
+     u8 numRoamersOnMap = 0;
 diff --git a/src/pokemon.c b/src/pokemon.c
-index 66d291b..91c2d8a 100644
+index 66d291b7a47453fc24c9a0dd2401406e09dcbd6d..e1816273ba943d10593dbde3159db4d835262a9f 100644
 --- a/src/pokemon.c
 +++ b/src/pokemon.c
-@@ -3716,6 +3716,24 @@ u16 Pokemon_GetEvolutionTargetSpecies(Party *party, Pokemon *mon, u8 evoClass, u
+@@ -1065,8 +1065,18 @@ static u32 BoxPokemon_GetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam
+         } else {
+             charcode_t *buf = dest;
+ 
++            /* Vita party records are packed 236 bytes apart. Alternate
++             * slots are only 4-byte aligned, while this block's u64 member
++             * makes ARMv7 GCC assume 8-byte alignment. Keep the serialized
++             * layout intact and force the retail halfword accesses: a
++             * vectorized vld1.64 [... :64] aborts on physical hardware. */
++#ifdef SDK_BUILD_VITA
++            const volatile charcode_t *nickname = monDataBlockC->nickname;
++#else
++            const charcode_t *nickname = monDataBlockC->nickname;
++#endif
+             for (result = 0; result < MON_NAME_LEN; result++) {
+-                buf[result] = monDataBlockC->nickname[result];
++                buf[result] = nickname[result];
+             }
+ 
+             buf[result] = CHAR_EOS;
+@@ -1624,11 +1634,18 @@ static void BoxPokemon_SetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam
+         monDataBlockB->hasNickname = CharCode_Compare(baseName, u16Value);
+     }
+         // fall-through
+-    case MON_DATA_NICKNAME:
++    case MON_DATA_NICKNAME: {
++        /* Match the halfword-only getter for packed odd party slots. */
++#ifdef SDK_BUILD_VITA
++        volatile charcode_t *nickname = monDataBlockC->nickname;
++#else
++        charcode_t *nickname = monDataBlockC->nickname;
++#endif
+         for (int i = 0; i < NELEMS(monDataBlockC->nickname); i++) {
+-            monDataBlockC->nickname[i] = u16Value[i];
++            nickname[i] = u16Value[i];
+         }
+         break;
++    }
+ 
+     case MON_DATA_NICKNAME_STRING_AND_FLAG: {
+         charcode_t baseName[MON_NAME_LEN + 1];
+@@ -3716,6 +3733,24 @@ u16 Pokemon_GetEvolutionTargetSpecies(Party *party, Pokemon *mon, u8 evoClass, u
                      *evoTypeResult = EVO_LEVEL_ICE_ROCK;
                  }
                  break;
@@ -613,7 +1050,7 @@ index 66d291b..91c2d8a 100644
  
              if (targetSpecies) {
 diff --git a/src/scrcmd.c b/src/scrcmd.c
-index 4a1afd7..1952b01 100644
+index 4a1afd72847201ffcd527c062e0aba9362143489..1952b014708a8250b8ab48c8fb294272923ee483 100644
 --- a/src/scrcmd.c
 +++ b/src/scrcmd.c
 @@ -6400,6 +6400,14 @@ static BOOL ScrCmd_GetUndergroundTalkCounter(ScriptContext *ctx)
@@ -632,7 +1069,7 @@ index 4a1afd7..1952b01 100644
  }
  
 diff --git a/src/scrcmd_catching_show.c b/src/scrcmd_catching_show.c
-index 0e18e34..aee999f 100644
+index 0e18e34dad2f5586c0557d38ed502766355ee315..aee999fa5f1bfec453b517ec56cb7b3d8f4cfaba 100644
 --- a/src/scrcmd_catching_show.c
 +++ b/src/scrcmd_catching_show.c
 @@ -50,6 +50,14 @@ BOOL ScrCmd_CheckHasEnoughMonForCatchingShow(ScriptContext *ctx)
@@ -666,7 +1103,7 @@ index 0e18e34..aee999f 100644
      Pokemon *mon = Pokemon_New(HEAP_ID_FIELD3);
      TrainerInfo *trainerInfo = SaveData_GetTrainerInfo(ctx->fieldSystem->saveData);
 diff --git a/src/scrcmd_party.c b/src/scrcmd_party.c
-index 49d000e..7d3a2f1 100644
+index 49d000e7c649a698b4bf3535b3436cbafeb012e1..7d3a2f1a6e12c07ebf889782f8644730ae6e6901 100644
 --- a/src/scrcmd_party.c
 +++ b/src/scrcmd_party.c
 @@ -162,6 +162,13 @@ BOOL ScrCmd_FindPartySlotWithMove(ScriptContext *ctx)
@@ -684,7 +1121,7 @@ index 49d000e..7d3a2f1 100644
  }
  
 diff --git a/src/unk_02092494.c b/src/unk_02092494.c
-index 1cf606e..4d5148a 100644
+index 1cf606eadf1c1650db20948af86d94ae8efe76ab..4d5148a19a97ef48bc64d2b614d22d0839043779 100644
 --- a/src/unk_02092494.c
 +++ b/src/unk_02092494.c
 @@ -323,6 +323,12 @@ static void InitializeNatureRelatedString(PokemonInfoDisplayStruct *param0)

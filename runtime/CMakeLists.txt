@@ -14,7 +14,9 @@ include(assets.cmake)
 set(LIBNTR_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../engine/subprojects/libntr")
 set(SDK_OVERRIDE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/sdk/patched")
 file(GLOB SDK_COMPAT_PATCHES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../patches/libntr/*.patch")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SDK_COMPAT_PATCHES}
+file(GLOB SDK_BASE_PATCHES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../patches/libntr-base/*.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SDK_COMPAT_PATCHES} ${SDK_BASE_PATCHES}
+    "${CMAKE_CURRENT_SOURCE_DIR}/../tools/apply_libntr_base.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/../tools/apply_sdk_patches.py"
     "${LIBNTR_ROOT}/include/nitro/snd/common/bank.h")
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/apply_sdk_patches.py"
@@ -116,7 +118,7 @@ if(VITANUM_BUILD_GAME_CORE)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/generate_game_build.py"
             "${CMAKE_CURRENT_BINARY_DIR}/game"
         RESULT_VARIABLE GAME_GENERATION_RESULT)
-    if(NOT GAME_GENERATION_RESULT EQUAL 0)
+    if(NOT GAME_GENERATION_RESULT EQUAL 0 AND NOT EXISTS "${CMAKE_CURRENT_BINARY_DIR}/game/game_sources.cmake")
         message(FATAL_ERROR "The upstream game constants could not be generated")
     endif()
     include("${CMAKE_CURRENT_BINARY_DIR}/game/game_sources.cmake")

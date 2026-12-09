@@ -1,0 +1,63 @@
+diff --git a/libraries/sim/src/sim_g2.cpp b/libraries/sim/src/sim_g2.cpp
+index 081b23af31e712f1b33bd5d50bcb98a5a336bac2..a13208c7d7408362e77b3884c13c8bc47db41140 100644
+--- a/libraries/sim/src/sim_g2.cpp
++++ b/libraries/sim/src/sim_g2.cpp
+@@ -223,6 +223,15 @@
+   WriteRasterRegisters(rasterSaved);
+   rasterActive = false;
+ }
++#ifdef SDK_BUILD_VITA
++extern "C" void G2SIM_ReuseRaster(void){WriteRasterRegisters(rasterSaved);rasterActive=true;}
++extern "C" unsigned G2SIM_SubRasterStateBytes(void){return 193u*31u*sizeof(u32);}
++extern "C" void G2SIM_CopySubRasterState(void *ptr){
++ u32 *out=(u32 *)ptr;
++ for(unsigned i=0;i<193;++i){const RasterRegisters *r=i?&rasterLines[i-1]:&rasterSaved;*out++=r->values[1];memcpy(out,&r->values[32],30*sizeof(u32));out+=30;}
++}
++#endif
++
+ static bool WindowContains(u16 bounds, int coordinate) {
+   int start = bounds >> 8, end = bounds & 255;
+   return start <= end ? coordinate >= start && coordinate < end
+@@ -2335,3 +2344,42 @@
+   }
+   return drawn;
+ }
++#ifdef SDK_BUILD_VITA
++/* The native Pokétch uses mode-0 text BGs and ordinary/affine OBJ. Rasterize
++ * them with the original routines, but never touch shared world GL textures. */
++static u32 PoketchRGB(u16 c){unsigned r=c&31,g=(c>>5)&31,b=(c>>10)&31;return (r<<3|r>>2)|((g<<3|g>>2)<<8)|((b<<3|b>>2)<<16)|0xff000000u;}
++static u32 PoketchEffect(u32 front,u32 back,unsigned fl,unsigned bl,unsigned ctrl,unsigned alpha,unsigned bright,unsigned master,bool effects){
++ unsigned mode=(ctrl>>6)&3,a=front>>24,eva=alpha&31,evb=(alpha>>8)&31;
++ bool special=fl==4&&a!=255,blend=effects&&(ctrl&(256u<<bl))&&(special||(mode==1&&(ctrl&(1u<<fl))));
++ if(eva>16)eva=16;if(evb>16)evb=16;if(special&&a<=16){eva=a;evb=16-a;}
++ unsigned factor=bright&31;if(factor>16)factor=16;unsigned mf=master&31;if(mf>16)mf=16;unsigned mm=(master>>14)&3,result=0xff000000u;
++ for(unsigned shift=0;shift<24;shift+=8){unsigned c=(front>>shift)&255,d=(back>>shift)&255;
++  if(blend){c=(c*eva+d*evb+8)/16;if(c>255)c=255;}
++  else if(effects&&(ctrl&(1u<<fl))){if(mode==2)c+=( (255-c)*factor+8)/16;else if(mode==3)c=(c*(16-factor)+8)/16;}
++  if(mm==1)c+=((255-c)*mf+8)/16;else if(mm==2)c=(c*(16-mf)+8)/16;result|=c<<shift;
++ }return result;
++}
++extern "C" int G2SIM_RenderPoketchRGBA(u32 *out){
++ if(!out)return 0;
++ for(unsigned i=0;i<192;++i)if((rasterLines[i].values[1]&7)!=0)return 0;
++ u8 lineMask[192]={0};const u16 *oam=(const u16 *)s_HW_DB_OAM;
++ static const u8 heights[16]={8,8,16,8,16,8,32,8,32,16,32,8,64,32,64,8};
++ for(unsigned i=0;i<128;++i){unsigned a=oam[i*4],b=oam[i*4+1];if((a&0x300)==0x200)continue;int y=a&255;if(y>=192)y-=256;unsigned h=heights[((a>>14)&3)|(((b>>14)&3)<<2)];if((a&0x300)==0x300)h*=2;unsigned bit=1u<<((oam[i*4+2]>>10)&3);for(int r=y<0?0:y;r<y+(int)h&&r<192;++r)lineMask[r]|=bit;}
++ for(unsigned y=0;y<192;++y){
++  G2SIM_ApplyRasterLine(y);unsigned disp=s_reg_GXS_DB_DISPCNT;int row=(s_reg_GX_POWCNT&0x8000)?191-y:383-y;
++  u32 *bg[4];unsigned priority[4]={s_reg_G2S_DB_BG0CNT&3u,s_reg_G2S_DB_BG1CNT&3u,s_reg_G2S_DB_BG2CNT&3u,s_reg_G2S_DB_BG3CNT&3u};
++  for(unsigned b=0;b<4;++b){bg[b]=(u32 *)(bgsTexTable[b]+row*256*4);memset(bg[b],0,256*4);if((disp&(0x100u<<b))&&s_SIM_DBG_BGSenable[b])DrawBGLine_Text(y,b,0,1);}
++  G2SIM_ApplyRasterLine(y);u32 obj[256]={0};u8 op[256],ow[256]={0};memset(op,255,sizeof(op));
++  if((disp&0x1000)&&s_SIM_DBG_OAMSenable)for(int pr=3;pr>=0;--pr){if(!(lineMask[y]&(1u<<pr)))continue;memset(OBJLine[1],0,sizeof(OBJLine[1]));memset(OBJWindow[1],0,sizeof(OBJWindow[1]));G2SIM_DrawOBJ(y,1,pr<<10);
++   for(unsigned x=0;x<256;++x){ow[x]|=OBJWindow[1][x];u32 v=OBJLine[1][x];bool bitmap=(v&0x40000000)!=0;if(bitmap?!(v&0x8000):!(v&255))continue;u16 c=bitmap?v&0x7fff:((const u16 *)s_HW_DB_OBJ_PLTT)[v&255];unsigned alpha=bitmap?(v>>24)&31:(v&0x80000000)?254:255;obj[x]=(PoketchRGB(c)&0xffffff)|(alpha<<24);op[x]=pr;}
++  }
++  u32 backdrop=PoketchRGB(*(const u16 *)s_HW_DB_BG_PLTT);unsigned ctrl=s_reg_G2S_DB_BLDCNT,alpha=s_reg_G2S_DB_BLDALPHA,bright=s_reg_G2S_DB_BLDY,master=s_reg_GXS_DB_MASTER_BRIGHT;
++  for(unsigned x=0;x<256;++x){unsigned mask=G2SIM_WindowMask(x,y,1,ow[x]!=0);u32 front=backdrop,back=backdrop;unsigned fl=5,bl=5,frank=99,brank=99;
++   for(unsigned b=0;b<5;++b){u32 pixel=b<4?bg[b][x]:obj[x];if(!(mask&(1u<<b))||!(pixel>>24))continue;unsigned rank=b<4?priority[b]*8+b+1:op[x]*8;
++    if(rank<frank){back=front;bl=fl;brank=frank;front=pixel;fl=b;frank=rank;}else if(rank<brank){back=pixel;bl=b;brank=rank;}
++   }
++   out[y*256+x]=(disp&0x80)?0xffffffffu:PoketchEffect(front,back,fl,bl,ctrl,alpha,bright,master,(mask&32)!=0);
++  }
++ }G2SIM_ApplyRasterLine(0);return 1;
++}
++#endif

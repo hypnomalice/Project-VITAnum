@@ -13,16 +13,20 @@ def main() -> int:
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
     patch = (root / helper.PATCH).read_bytes().replace(b"\r\n", b"\n")
+    sys.path.insert(0, str(root.parent / "tools"))
+    from apply_libntr_base import local_versions
+    known_local = local_versions()
     mismatches = []
     sections = helper.sections(patch)
     for path, (_, updated, _) in sections.items():
         current = (root / "subprojects/libntr" / path).read_bytes().replace(b"\r\n", b"\n")
-        if not helper.blob_hash(current).startswith(updated):
+        expected = known_local[path][1] if path in known_local else updated
+        if not helper.blob_hash(current).startswith(expected):
             mismatches.append(path)
     if mismatches:
         print("Dependency patch verification failed for " + ", ".join(mismatches), file=sys.stderr)
         return 1
-    print(f"Verified all {len(sections)} patched libntr files against the bundled result hashes.")
+    print(f"Verified all {len(sections)} patched libntr files against the bundled and verified local-layer hashes.")
     return 0
 
 

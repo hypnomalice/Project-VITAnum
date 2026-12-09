@@ -13,7 +13,7 @@ static void EnsureNativeWideTarget()
     glActiveTexture(GL_TEXTURE0);
     glGenTextures(1, &sNativeSceneWideTexture);
     glBindTexture(GL_TEXTURE_2D, sNativeSceneWideTexture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 512, 384, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 340, 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -24,6 +24,26 @@ static void EnsureNativeWideTarget()
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         Vitanum_Fatal("Native widescreen composition framebuffer incomplete");
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+static GLint sPresLocTex = -2, sPresLocSrc = -2, sPresLocOut = -2, sPresLocArea = -2;
+static GLint sPresLocVMin = -2, sPresLocVSpan = -2, sPresLocHeal = -2;
+static GLint sPresLocMBMode = -2, sPresLocMBFac = -2, sPresLocKeepA = -2, sPresLocEdgeCap = -2;
+
+static void EnsurePresentationUniforms()
+{
+    if (sPresLocTex != -2) return;
+    sPresLocTex = glGetUniformLocation(sNativeSceneProgram, "nativeScene");
+    sPresLocSrc = glGetUniformLocation(sNativeSceneProgram, "sourceSize");
+    sPresLocOut = glGetUniformLocation(sNativeSceneProgram, "outputSize");
+    sPresLocArea = glGetUniformLocation(sNativeSceneProgram, "areaEnabled");
+    sPresLocVMin = glGetUniformLocation(sNativeSceneProgram, "vMin");
+    sPresLocVSpan = glGetUniformLocation(sNativeSceneProgram, "vSpan");
+    sPresLocHeal = glGetUniformLocation(sNativeSceneProgram, "healSeams");
+    sPresLocMBMode = glGetUniformLocation(sNativeSceneProgram, "masterBrightMode");
+    sPresLocMBFac = glGetUniformLocation(sNativeSceneProgram, "masterBrightFactor");
+    sPresLocKeepA = glGetUniformLocation(sNativeSceneProgram, "keepAlpha");
+    sPresLocEdgeCap = glGetUniformLocation(sNativeSceneProgram, "edgeCapMode");
 }
 
 static void PresentQuadWithProgram(GLuint tex, float srcW, float srcH,
@@ -54,31 +74,18 @@ static void PresentQuadWithProgram(GLuint tex, float srcW, float srcH,
     }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
-    static GLint sLocTex = -2, sLocSrc = -2, sLocOut = -2, sLocArea = -2;
-    static GLint sLocVMin = -2, sLocVSpan = -2, sLocHeal = -2;
-    static GLint sLocMBMode = -2, sLocMBFac = -2, sLocKeepA = -2;
-    if (sLocTex == -2) {
-        sLocTex = glGetUniformLocation(sNativeSceneProgram, "nativeScene");
-        sLocSrc = glGetUniformLocation(sNativeSceneProgram, "sourceSize");
-        sLocOut = glGetUniformLocation(sNativeSceneProgram, "outputSize");
-        sLocArea = glGetUniformLocation(sNativeSceneProgram, "areaEnabled");
-        sLocVMin = glGetUniformLocation(sNativeSceneProgram, "vMin");
-        sLocVSpan = glGetUniformLocation(sNativeSceneProgram, "vSpan");
-        sLocHeal = glGetUniformLocation(sNativeSceneProgram, "healSeams");
-        sLocMBMode = glGetUniformLocation(sNativeSceneProgram, "masterBrightMode");
-        sLocMBFac = glGetUniformLocation(sNativeSceneProgram, "masterBrightFactor");
-        sLocKeepA = glGetUniformLocation(sNativeSceneProgram, "keepAlpha");
-    }
-    if (sLocTex >= 0) glUniform1i(sLocTex, 0);
-    if (sLocSrc >= 0) glUniform2f(sLocSrc, srcW, srcH);
-    if (sLocOut >= 0) glUniform2f(sLocOut, (float)vw, (float)vh);
-    if (sLocArea >= 0) glUniform1f(sLocArea, area ? 1.0f : 0.0f);
-    if (sLocVMin >= 0) glUniform1f(sLocVMin, vMin);
-    if (sLocVSpan >= 0) glUniform1f(sLocVSpan, vSpan);
-    if (sLocHeal >= 0) glUniform1f(sLocHeal, healSeams ? 1.0f : 0.0f);
-    if (sLocMBMode >= 0) glUniform1f(sLocMBMode, (float)mbMode);
-    if (sLocMBFac >= 0) glUniform1f(sLocMBFac, mbFactor);
-    if (sLocKeepA >= 0) glUniform1f(sLocKeepA, blendAlpha ? 1.0f : 0.0f);
+    EnsurePresentationUniforms();
+    if (sPresLocTex >= 0) glUniform1i(sPresLocTex, 0);
+    if (sPresLocSrc >= 0) glUniform2f(sPresLocSrc, srcW, srcH);
+    if (sPresLocOut >= 0) glUniform2f(sPresLocOut, (float)vw, (float)vh);
+    if (sPresLocArea >= 0) glUniform1f(sPresLocArea, area ? 1.0f : 0.0f);
+    if (sPresLocVMin >= 0) glUniform1f(sPresLocVMin, vMin);
+    if (sPresLocVSpan >= 0) glUniform1f(sPresLocVSpan, vSpan);
+    if (sPresLocHeal >= 0) glUniform1f(sPresLocHeal, healSeams ? 1.0f : 0.0f);
+    if (sPresLocMBMode >= 0) glUniform1f(sPresLocMBMode, (float)mbMode);
+    if (sPresLocMBFac >= 0) glUniform1f(sPresLocMBFac, mbFactor);
+    if (sPresLocKeepA >= 0) glUniform1f(sPresLocKeepA, blendAlpha ? 1.0f : 0.0f);
+    if (sPresLocEdgeCap >= 0) glUniform1f(sPresLocEdgeCap, 0.0f);
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glEnableVertexAttribArray(0);
@@ -169,6 +176,8 @@ static void PresentEdgeStrip(GLuint tex, float uSample,
     if (locMBMode >= 0) glUniform1f(locMBMode, (float)mbMode);
     if (locMBFac >= 0) glUniform1f(locMBFac, mbFactor);
     if (locKeepA >= 0) glUniform1f(locKeepA, 0.0f);
+    GLint locCap = glGetUniformLocation(sNativeSceneProgram, "edgeCapMode");
+    if (locCap >= 0) glUniform1f(locCap, 0.0f);
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glEnableVertexAttribArray(0);
@@ -177,6 +186,98 @@ static void PresentEdgeStrip(GLuint tex, float uSample,
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5*sizeof(float), quad);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5*sizeof(float), quad + 3);
     glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+static void PresentSubRectWithProgram(GLuint tex,
+    float u0, float u1, float vMin, float vSpan,
+    int vx, int vy, int vw, int vh, int mbMode, float mbFactor)
+{
+    const float quad[] = {
+        -1,-1,0, u0,0,  -1,1,0, u0,1,  1,-1,0, u1,0,
+         1,-1,0, u1,0,   1,1,0, u1,1, -1,1,0, u0,1,
+    };
+    glViewport(vx, vy, vw, vh);
+    if (sPresLocVMin >= 0) glUniform1f(sPresLocVMin, vMin);
+    if (sPresLocVSpan >= 0) glUniform1f(sPresLocVSpan, vSpan);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5*sizeof(float), quad);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5*sizeof(float), quad + 3);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+static void PresentBattleBgWings(GLuint bg3Tex, float stageVMin, float stageVSpan, int mbMode, float mbFactor)
+{
+    /* Single state-bind for all 6 wing bands — zero redundant glGetUniformLocation / glBindTexture! */
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    glUseProgram(sNativeSceneProgram);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, bg3Tex);
+    EnsurePresentationUniforms();
+    if (sPresLocTex >= 0) glUniform1i(sPresLocTex, 0);
+    if (sPresLocSrc >= 0) glUniform2f(sPresLocSrc, 256.0f, 144.0f);
+    if (sPresLocOut >= 0) glUniform2f(sPresLocOut, 96.0f, 240.0f);
+    if (sPresLocArea >= 0) glUniform1f(sPresLocArea, 0.0f);
+    if (sPresLocHeal >= 0) glUniform1f(sPresLocHeal, 0.0f);
+    if (sPresLocMBMode >= 0) glUniform1f(sPresLocMBMode, (float)mbMode);
+    if (sPresLocMBFac >= 0) glUniform1f(sPresLocMBFac, mbFactor);
+    if (sPresLocKeepA >= 0) glUniform1f(sPresLocKeepA, 0.0f);
+    if (sPresLocEdgeCap >= 0) glUniform1f(sPresLocEdgeCap, 0.0f);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glDisableVertexAttribArray(2);
+
+    /* Seamless 1-texel horizontal edge extension:
+     * Left wing extends exact left-edge scanlines (u=0.004); right wing extends exact right-edge scanlines (u=0.999). */
+    PresentSubRectWithProgram(bg3Tex, 0.004f, 0.004f, stageVMin, stageVSpan,   0, 124, 108, 420, mbMode, mbFactor);
+    PresentSubRectWithProgram(bg3Tex, 0.999f, 0.999f, stageVMin, stageVSpan, 852, 124, 108, 420, mbMode, mbFactor);
+}
+
+static void PresentObjHealthbarCaps(GLuint objTex, float stageVMin, float stageVSpan, int mbMode, float mbFactor)
+{
+    static const float quad[] = {
+        -1,-1,0, 0,0, -1,1,0, 0,1, 1,-1,0, 1,0,
+         1,-1,0, 1,0,  1,1,0, 1,1, -1,1,0, 0,1,
+    };
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    glUseProgram(sNativeSceneProgram);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, objTex);
+    EnsurePresentationUniforms();
+    if (sPresLocTex >= 0) glUniform1i(sPresLocTex, 0);
+    if (sPresLocSrc >= 0) glUniform2f(sPresLocSrc, 256.0f, 144.0f);
+    if (sPresLocArea >= 0) glUniform1f(sPresLocArea, 0.0f);
+    if (sPresLocVMin >= 0) glUniform1f(sPresLocVMin, stageVMin);
+    if (sPresLocVSpan >= 0) glUniform1f(sPresLocVSpan, stageVSpan);
+    if (sPresLocHeal >= 0) glUniform1f(sPresLocHeal, 0.0f);
+    if (sPresLocMBMode >= 0) glUniform1f(sPresLocMBMode, (float)mbMode);
+    if (sPresLocMBFac >= 0) glUniform1f(sPresLocMBFac, mbFactor);
+    if (sPresLocKeepA >= 0) glUniform1f(sPresLocKeepA, 1.0f);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glDisableVertexAttribArray(2);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5*sizeof(float), quad);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5*sizeof(float), quad + 3);
+    /* Exact 10px official Platinum end-caps flush with center stage (1px overlap eliminates VitaGL odd-width seam) */
+    if (sPresLocEdgeCap >= 0) glUniform1f(sPresLocEdgeCap, 1.0f);
+    glViewport(97, 124, 11, 420);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    if (sPresLocEdgeCap >= 0) glUniform1f(sPresLocEdgeCap, 2.0f);
+    glViewport(853, 124, 10, 420);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    if (sPresLocEdgeCap >= 0) glUniform1f(sPresLocEdgeCap, 0.0f);
+    glDisable(GL_BLEND);
 }
 
 static void PresentDirect2DLayer(GLuint tex, bool topHalf, int mbMode, float mbFactor)
@@ -191,22 +292,17 @@ static void PresentNativeScene(bool nearestProbe=false, bool wide=false)
 {
     const bool useWide = wide && !nearestProbe && sNativeSceneWideTexture != 0;
     if (useWide) {
-        PresentQuadWithProgram(sNativeSceneWideTexture, 512.0f, 384.0f,
+        PresentQuadWithProgram(sNativeSceneWideTexture, 340.0f, 192.0f,
             0, 0, 960, 544, sNativeAreaScaling && !nearestProbe,
             0.0f, 1.0f, false, 0, 0.0f, false, false);
     } else {
-        /* Clean Platinum charcoal-slate backdrop with subtle bevel framing the
-         * unstretched 720x540 center screen (zero smearing, zero stretching). */
+        /* Pure black side margins for 4:3 screens so fade-to-black transitions
+         * never show bright grey bars or bevel lines. */
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
         glViewport(0, 0, 960, 544);
-        glClearColor(0x1E / 255.0f, 0x25 / 255.0f, 0x21 / 255.0f, 1.0f);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
-        glEnable(GL_SCISSOR_TEST);
-        glScissor(VITANUM_CENTER_VIEW.x - 2, 0, VITANUM_CENTER_VIEW.width + 4, 544);
-        glClearColor(0x4C / 255.0f, 0x58 / 255.0f, 0x50 / 255.0f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glDisable(GL_SCISSOR_TEST);
         PresentQuadWithProgram(sNativeSceneTexture, 256.0f, 192.0f,
             VITANUM_CENTER_VIEW.x, VITANUM_CENTER_VIEW.y,
             VITANUM_CENTER_VIEW.width, VITANUM_CENTER_VIEW.height, sNativeAreaScaling && !nearestProbe,
@@ -281,7 +377,7 @@ static void ProbeNativeComposition()
 static void InitializeNativeComposition()
 {
     FILE *flag=fopen("native-composition.enabled","rb");
-    bool native=flag!=nullptr;if(flag)fclose(flag);
+    bool native=true;if(flag)fclose(flag);
     flag=fopen("native-area-scaling.enabled","rb");
     sNativeAreaScaling=flag!=nullptr;if(flag)fclose(flag);
     if (!native && !sNativeAreaScaling) return;

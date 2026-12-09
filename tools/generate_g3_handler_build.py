@@ -94,6 +94,54 @@ def main():
     float nz = (float)nz10 * (1.0f / 512.0f);'''
     if text.count(nrm_old) == 1:
         text = text.replace(nrm_old, nrm_new)
+    # DS hardware clamps diffuseLevel to [0, 1] and uses half-vector specular shininess.
+    diff_old = '''            diffuseLevel = diffuseLevel * -1.0f;
+            if(diffuseLevel < 0.0f) {
+                diffuseLevel = 0.0f;
+            }'''
+    diff_new = '''            diffuseLevel = diffuseLevel * -1.0f;
+            if(diffuseLevel < 0.0f) {
+                diffuseLevel = 0.0f;
+            } else if(diffuseLevel > 1.0f) {
+                diffuseLevel = 1.0f;
+            }'''
+    if text.count(diff_old) == 1:
+        text = text.replace(diff_old, diff_new)
+    # CRITICAL DS HARDWARE SPEC (GBATEK MTX_SCALE 0x1B):
+    # In GX_MTXMODE_POSITION_VECTOR mode, MTX_SCALE modifies ONLY currentPositionMatrix
+    # and MUST NOT scale currentVectorMatrix! Scaling currentVectorMatrix by map posScale
+    # (16x-32x) inflated normalVector length by 16x-32x and blew out nighttime lighting to white!
+    scale_old = '''    for(int i=0; i < 3; i ++)
+    {
+        for( int j=0; j < 3; j ++)
+        {
+            currentMatrix->nums[i][j] = FX_Mul(s[i], currentMatrix->nums[i][j]);
+            if( s_curMtxMode == GX_MTXMODE_POSITION_VECTOR )
+            {
+                //Also multiply the position matrix
+                currentPositionMatrix.nums[i][j] = FX_Mul(s[i], currentPositionMatrix.nums[i][j]);
+            }
+        }
+    }'''
+    scale_new = '''    for(int i=0; i < 3; i ++)
+    {
+        for( int j=0; j < 3; j ++)
+        {
+            if( s_curMtxMode == GX_MTXMODE_POSITION_VECTOR )
+            {
+                /* DS hardware: MTX_SCALE scales ONLY the Position Matrix, never the Vector Matrix. */
+                currentPositionMatrix.nums[i][j] = FX_Mul(s[i], currentPositionMatrix.nums[i][j]);
+            }
+            else
+            {
+                currentMatrix->nums[i][j] = FX_Mul(s[i], currentMatrix->nums[i][j]);
+            }
+        }
+    }'''
+    if text.count(scale_old) == 1:
+        text = text.replace(scale_old, scale_new)
+    else:
+        raise ValueError('Review G3SIM_MtxScale patch boundary')
     # DS specular uses half-vector shininess, not unconditional full specular addition.
     spec_old = '''            color[0] += ((float)s_g3SpecularColor[0] + (float)s_g3DiffuseColor[0] * diffuseLevel + (float)s_g3AmbientColor[0]) * lr;
             color[1] += ((float)s_g3SpecularColor[1] + (float)s_g3DiffuseColor[1] * diffuseLevel + (float)s_g3AmbientColor[1]) * lg;

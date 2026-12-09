@@ -1,5 +1,5 @@
 diff --git a/src/battle/battle_main.c b/src/battle/battle_main.c
-index b99db9f..5e1d6f0 100644
+index b99db9ff896822b1986d20c4f03629bdc9965ea7..57efb850932957449a585af035c3158547746ec4 100644
 --- a/src/battle/battle_main.c
 +++ b/src/battle/battle_main.c
 @@ -1,5 +1,10 @@
@@ -13,7 +13,7 @@ index b99db9f..5e1d6f0 100644
  #include <dwc.h>
  #include <nitro.h>
  #include <nitro/sinit.h>
-@@ -319,10 +324,17 @@ void BattleSystem_EnterSubMenu(BattleSystem *battleSys)
+@@ -319,10 +324,19 @@ void BattleSystem_EnterSubMenu(BattleSystem *battleSys)
      }
  
      Overlay_LoadByID(FS_OVERLAY_ID(battle_sub_menus), OVERLAY_LOAD_ASYNC);
@@ -25,13 +25,15 @@ index b99db9f..5e1d6f0 100644
  void BattleSystem_FreeGraphics(BattleSystem *battleSys)
  {
 +#ifdef SDK_BUILD_VITA
++    extern void Vitanum_BattleSetPlayerFloor(const u32 *rgba128x64);
++    Vitanum_BattleSetPlayerFloor(NULL);
 +    Vitanum_SetBattleSubmenuScreen(FALSE);
 +    Vitanum_SetBattleActive(FALSE);
 +#endif
      SetVBlankCallback(NULL, NULL);
      BattleSubscreen_Free(battleSys->btlSubscreen);
      Window_Remove(&battleSys->windows[0]);
-@@ -368,6 +380,9 @@ void BattleSystem_ExitSubMenu(BattleSystem *battleSys)
+@@ -368,6 +382,9 @@ void BattleSystem_ExitSubMenu(BattleSystem *battleSys)
      TextPrinter_SetScrollArrowBaseTile(1);
      BattleSys_SetRenderControlFlags(battleSys);
      SetSubScreenViewRect(SpriteSystem_GetRenderer(battleSys->spriteSys), 0, (192 + 80) << FX32_SHIFT);
@@ -41,7 +43,7 @@ index b99db9f..5e1d6f0 100644
  }
  
  void BattleSystem_HideBattleScreen(BattleSystem *battleSys)
-@@ -623,6 +638,9 @@ static void BattleMain_InitGraphics(ApplicationManager *appMan)
+@@ -623,6 +640,9 @@ static void BattleMain_InitGraphics(ApplicationManager *appMan)
      battleSys->yOffset = -51;
  
      BattleSys_SetRenderControlFlags(battleSys);
@@ -51,8 +53,37 @@ index b99db9f..5e1d6f0 100644
      BagCursor_ResetBattle(BattleSystem_GetBagCursor(battleSys));
  
      battleSys->monAnimMan = PokemonAnimManager_New(HEAP_ID_BATTLE, 4, FALSE);
+@@ -639,6 +659,10 @@ static int BattleMain_ExecuteBattlerCommands(ApplicationManager *appMan)
+ {
+     BattleSystem *battleSys = ApplicationManager_Data(appMan);
+     int battler;
++#ifdef SDK_BUILD_VITA
++    extern void Vitanum_DevToolsBattleTick(void *battle);
++    Vitanum_DevToolsBattleTick(battleSys);
++#endif
+ 
+     if (battleSys->battleType & BATTLE_TYPE_LINK && (battleSys->battleStatusMask & BATTLE_STATUS_RECORDING) == FALSE) {
+         if (battleSys->battleInitialized) {
+@@ -1521,6 +1545,17 @@ static void SysTask_DrawSprites(SysTask *task, void *inBattleSys)
+ 
+         PokemonSpriteManager_DrawSprites(battleSys->monSpriteMan);
+         SpriteSystem_DrawSprites(battleSys->spriteMan);
++#ifdef SDK_BUILD_VITA
++        {
++            extern void Vitanum_BattleSetPlayerFloorOffset(int offsetX);
++            Terrain *pt = BattleSystem_GetTerrainForSide(battleSys, BATTLE_SIDE_PLAYER);
++            if (pt && pt->managedSprite) {
++                s16 tx = 64, ty = 0;
++                ManagedSprite_GetPositionXY(pt->managedSprite, &tx, &ty);
++                Vitanum_BattleSetPlayerFloorOffset(((int)tx - 64) * 984 / 272);
++            }
++        }
++#endif
+         SpriteSystem_UpdateTransfer();
+         G3_RequestSwapBuffers(GX_SORTMODE_MANUAL, GX_BUFFERMODE_Z);
+     }
 diff --git a/src/battle/battle_subscreen.c b/src/battle/battle_subscreen.c
-index e3c8a88..9139292 100644
+index e3c8a88c38955e33488036c1cbe031846d7a2d30..9139292abd4fc831cac9620ef9c1d6198a24182d 100644
 --- a/src/battle/battle_subscreen.c
 +++ b/src/battle/battle_subscreen.c
 @@ -52,6 +52,13 @@

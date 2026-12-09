@@ -2,19 +2,19 @@ diff --git a/src/applications/rowan_intro/rowan_intro_app.c b/src/applications/r
 index 46c031a21188b717679f37e7eebd7699b4b175b8..a74da69ac8f692215410f8869e052da85444a634 100644
 --- a/src/applications/rowan_intro/rowan_intro_app.c
 +++ b/src/applications/rowan_intro/rowan_intro_app.c
-@@ -44,6 +44,11 @@
- #include "yes_no_touch_menu.h"
+@@ -45,6 +45,11 @@
  
  #include "res/text/bank/rowan_intro.h"
-+
+ 
 +#ifdef SDK_BUILD_VITA
 +#include "constants/charcode.h"
 +extern void Vitanum_SetRowanBallTouch(int active);
 +#endif
- 
++
  FS_EXTERN_OVERLAY(game_start);
  
-@@ -428,6 +433,9 @@
+ enum RowanIntroState {
+@@ -428,6 +433,9 @@ BOOL RowanIntro_Main(ApplicationManager *appMan, int *state)
  
  BOOL RowanIntro_Exit(ApplicationManager *appMan, int *unusedState)
  {
@@ -24,7 +24,7 @@ index 46c031a21188b717679f37e7eebd7699b4b175b8..a74da69ac8f692215410f8869e052da8
      RowanIntro *manager = ApplicationManager_Data(appMan);
      enum HeapID heapID = manager->heapID;
  
-@@ -998,6 +1006,18 @@
+@@ -998,6 +1006,18 @@ static BOOL RowanIntro_DisplayMessage(RowanIntro *manager, u32 textID, BOOL endE
              manager->string = String_Init(0x400, manager->heapID);
  
              MessageLoader_GetString(manager->msgLoader, textID, tmpString);
@@ -43,7 +43,7 @@ index 46c031a21188b717679f37e7eebd7699b4b175b8..a74da69ac8f692215410f8869e052da8
              StringTemplate_SetString(
                  manager->strFormatter,
                  0,
-@@ -2032,6 +2052,11 @@
+@@ -2032,6 +2052,11 @@ static BOOL RowanIntro_Run(RowanIntro *manager)
  {
      BOOL isFinished = FALSE;
  

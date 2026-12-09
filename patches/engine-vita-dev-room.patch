@@ -1,0 +1,473 @@
+diff --git a/include/data/map_headers.h b/include/data/map_headers.h
+index fc35efd03c5691c22b380846d41b1b8e5d6a363f..2cabaffdf918750c6344e8293ba454ca0bf6400c 100644
+--- a/include/data/map_headers.h
++++ b/include/data/map_headers.h
+@@ -7169,6 +7169,31 @@ static const MapHeader sMapHeaders[] = {
+         .isEscapeRopeAllowed = FALSE,
+         .isFlyAllowed = FALSE,
+     },
++#ifdef SDK_BUILD_VITA
++    [MAP_HEADER_UNKNOWN_324] = {
++        .areaDataArchiveID = area_data_033,
++        .preloadedMapObjectsArchiveID = 0xF,
++        .mapMatrixID = map_matrix_193,
++        .scriptsArchiveID = scripts_battle_tower,
++        .initScriptsArchiveID = scripts_init_battle_tower,
++        .msgArchiveID = TEXT_BANK_BATTLE_TOWER,
++        .dayMusicID = SEQ_BF_TOWWER_sseq,
++        .nightMusicID = SEQ_BF_TOWWER_sseq,
++        .wildEncountersArchiveID = encounters_route_201,
++        .eventsArchiveID = events_battle_tower,
++        .mapLabelTextID = LocationNames_Text_BattleTower,
++        .mapLabelWindowID = MAP_LABEL_WINDOW_WATER,
++        .weather = OVERWORLD_WEATHER_CLEAR,
++        .cameraType = CAMERA_TYPE_DEFAULT,
++        .mapType = MAP_TYPE_INDOORS,
++        .battleBG = BACKGROUND_INDOORS_1,
++        .isBikeAllowed = FALSE,
++        .isRunningAllowed = TRUE,
++        .isEscapeRopeAllowed = FALSE,
++        .isFlyAllowed = FALSE,
++    },
++
++#else
+     [MAP_HEADER_UNKNOWN_324] = {
+         .areaDataArchiveID = area_data_033,
+         .preloadedMapObjectsArchiveID = 0xF,
+@@ -7191,6 +7216,7 @@ static const MapHeader sMapHeaders[] = {
+         .isEscapeRopeAllowed = FALSE,
+         .isFlyAllowed = FALSE,
+     },
++#endif
+     [MAP_HEADER_UNKNOWN_325] = {
+         .areaDataArchiveID = area_data_033,
+         .preloadedMapObjectsArchiveID = 0xF,
+diff --git a/src/field_map_change.c b/src/field_map_change.c
+index b39b7a5fff5814d826d816b115a0c70488dcebfb..d050bb2b0fff24b59469f64dc64aed6710bc0313 100644
+--- a/src/field_map_change.c
++++ b/src/field_map_change.c
+@@ -513,6 +513,12 @@ static BOOL FieldTask_LoadSavedGameMap(FieldTask *task)
+     case 1:
+         fieldSystem->journalEntry = Journal_GetSavedPage(SaveData_GetJournal(fieldSystem->saveData), CheckJournalAcquired(varsFlags));
+ 
++#ifdef SDK_BUILD_VITA
++        extern const Location *Vitanum_DevRoomContinue(void *field);
++        const Location *devLocation=Vitanum_DevRoomContinue(fieldSystem);
++        if(devLocation){FieldMapChange_SetNewLocation(fieldSystem,devLocation);FieldMapChange_InitTerrainCollisionManager(fieldSystem);FieldMapChange_UpdateGameData(fieldSystem,0);FieldMapChange_CreateObjects(fieldSystem);}
++        else
++#endif
+         if (SystemFlag_CheckCommunicationClubAccessible(varsFlags)) {
+             FieldOverworldState *fieldState = SaveData_GetFieldOverworldState(fieldSystem->saveData);
+ 
+diff --git a/src/map_header_data.c b/src/map_header_data.c
+index 11cbc7afe1a613ce6e2d97c71b0ef10e2b52ffb8..de5a73b83f3895f4882cf69ae8900be3f9d9768d 100644
+--- a/src/map_header_data.c
++++ b/src/map_header_data.c
+@@ -227,6 +227,9 @@ void MapHeaderData_Load(FieldSystem *fieldSystem, enum MapHeaderID mapHeaderID)
+     MapHeaderData_ParseEvents(fieldSystem->mapHeaderData);
+     MapHeaderData_LoadWildEncounters(&fieldSystem->mapHeaderData->wildEncounters, mapHeaderID);
+     MapHeaderData_LoadInitScripts(fieldSystem->mapHeaderData, mapHeaderID);
++#ifdef SDK_BUILD_VITA
++    extern void Vitanum_DevRoomMapData(void *field);Vitanum_DevRoomMapData(fieldSystem);
++#endif
+ }
+ 
+ static void MapHeaderData_LoadEvents(MapHeaderData *data, enum MapHeaderID mapHeaderID)
+@@ -426,7 +429,12 @@ void MapHeaderData_LoadWildEncounters(WildEncounters *data, enum MapHeaderID map
+ 
+ const WildEncounters *MapHeaderData_GetWildEncounters(const FieldSystem *fieldSystem)
+ {
++#ifdef SDK_BUILD_VITA
++    extern void *Vitanum_DevRoomEncounterData(void *field,void *data);
++    return Vitanum_DevRoomEncounterData((void *)fieldSystem,(void *)&fieldSystem->mapHeaderData->wildEncounters);
++#else
+     return &fieldSystem->mapHeaderData->wildEncounters;
++#endif
+ }
+ 
+ static void MapHeaderData_LoadInitScripts(MapHeaderData *data, int headerID)
+diff --git a/src/script_manager.c b/src/script_manager.c
+index 736effab7e32c1d1ca5ae6838dca3540d9fbb981..f6d4eff91d5b21650c3ed680b62e402e5768e012 100644
+--- a/src/script_manager.c
++++ b/src/script_manager.c
+@@ -83,6 +83,9 @@ static u16 FieldSystem_GetFrameTableInitScriptID(FieldSystem *fieldSystem, const
+ 
+ void ScriptManager_Set(FieldSystem *fieldSystem, u16 scriptID, MapObject *object)
+ {
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevRoomScript(void *field,unsigned script,void *object);if(Vitanum_DevRoomScript(fieldSystem,scriptID,object))return;
++#endif
+     ScriptManager *scriptManager = ScriptManager_New();
+ 
+     ScriptManager_Init(fieldSystem, scriptManager, scriptID, object, NULL);
+diff --git a/src/terrain_collision_manager.c b/src/terrain_collision_manager.c
+index 1ce0bf9cca9d3167170c619ce46c3592542f3155..f27d83b580b59d2a801152119787b4c34b88978d 100644
+--- a/src/terrain_collision_manager.c
++++ b/src/terrain_collision_manager.c
+@@ -253,7 +253,12 @@ u8 TerrainCollisionManager_GetTileBehavior(const FieldSystem *fieldSystem, const
+         u8 behavior = attributes;
+         behavior &= TERRAIN_ATTRIBUTES_TILE_BEHAVIOR_MASK;
+ 
++#ifdef SDK_BUILD_VITA
++        extern int Vitanum_DevRoomBehavior(const void *field,int x,int z,int original);
++        return Vitanum_DevRoomBehavior(fieldSystem,tileX,tileZ,behavior);
++#else
+         return behavior;
++#endif
+     }
+ 
+     return INVALID_TILE_BEHAVIOR;
+diff --git a/src/underground/mining.c b/src/underground/mining.c
+index 740daea68c1b1d6b5fe0093a81184b814ee18477..d07d69e88b76438c4c4432fdf1d2035363999c4d 100644
+--- a/src/underground/mining.c
++++ b/src/underground/mining.c
+@@ -317,6 +317,17 @@ static void Mining_SendNormalRadarResults(void);
+ static void Mining_LoadSavedMiningSpots(void);
+ 
+ static MiningEnv *sMiningEnv = NULL;
++#ifdef SDK_BUILD_VITA
++static BOOL sVitanumDevMining;
++static UndergroundTextPrinter *sVitanumDevMiningPrinter;
++static GXDispSelect sVitanumDevMiningDisplay;
++extern void Vitanum_SetBattleSubmenuScreen(int active);
++static UndergroundTextPrinter *Mining_GetTextPrinter(void){return sVitanumDevMining?sVitanumDevMiningPrinter:UndergroundMan_GetCommonTextPrinter();}
++#else
++#define sVitanumDevMining FALSE
++#define Mining_GetTextPrinter UndergroundMan_GetCommonTextPrinter
++#endif
++
+ 
+ static u8 sRareBoneShape[6][3] = {
+     { 'x', 'x', 'x' },
+@@ -790,7 +801,7 @@ void MiningEnv_Free(void)
+         if (sMiningEnv->confirmStartMiningTask) {
+             SysTask_Done(sMiningEnv->confirmStartMiningTask);
+             sMiningEnv->confirmStartMiningTask = NULL;
+-            UndergroundTextPrinter_EraseMessageBoxWindow(UndergroundMan_GetCommonTextPrinter());
++            UndergroundTextPrinter_EraseMessageBoxWindow(Mining_GetTextPrinter());
+ 
+             if (sMiningEnv->confirmStartMiningMenu) {
+                 Menu_DestroyForExit(sMiningEnv->confirmStartMiningMenu, HEAP_ID_FIELD1);
+@@ -1109,11 +1120,11 @@ void Mining_ProcessMiningSpotInteract(int unused0, int unused1, void *data, void
+     u8 *netID = data;
+ 
+     if (*netID == CommSys_CurNetId() && CommSys_IsSendingMovementData()) {
+-        sMiningEnv->printerID = UndergroundTextPrinter_PrintText(UndergroundMan_GetCommonTextPrinter(), UndergroundCommon_Text_WallIsBulging, FALSE, NULL);
++        sMiningEnv->printerID = UndergroundTextPrinter_PrintText(Mining_GetTextPrinter(), UndergroundCommon_Text_WallIsBulging, FALSE, NULL);
+         sMiningEnv->confirmStartMiningTask = SysTask_Start(Mining_ConfirmStartMiningTask, sMiningEnv, 0);
+ 
+         UndergroundMan_SetCurrentSysTask(NULL, sMiningEnv->confirmStartMiningTask, Mining_ForceEndConfirmStartMiningTask);
+-        CommPlayerMan_PauseFieldSystem();
++        if (!sVitanumDevMining) CommPlayerMan_PauseFieldSystem();
+     }
+ }
+ 
+@@ -1144,7 +1155,7 @@ static void Mining_ConfirmStartMiningTask(SysTask *sysTask, void *unused)
+         CommSys_SendDataFixedSize(65, &confirmResult);
+         sMiningEnv->confirmStartMiningMenu = NULL;
+ 
+-        UndergroundTextPrinter_EraseMessageBoxWindow(UndergroundMan_GetCommonTextPrinter());
++        UndergroundTextPrinter_EraseMessageBoxWindow(Mining_GetTextPrinter());
+         SysTask_Done(sysTask);
+         UndergroundMan_ClearCurrentSysTaskInfo();
+ 
+@@ -1183,7 +1194,7 @@ void Mining_ProcessStartMiningConfirm(int unused0, int unused1, void *data, void
+     u8 *netID = data;
+ 
+     if (*netID == CommSys_CurNetId()) {
+-        CommPlayerMan_PauseFieldSystem();
++        if (!sVitanumDevMining) CommPlayerMan_PauseFieldSystem();
+         Mining_StartGameTask(sMiningEnv->fieldSystem);
+     }
+ 
+@@ -1389,7 +1400,7 @@ static void Mining_InitGame(MiningGameContext *ctx)
+ 
+     SetVBlankCallback(Mining_VBlankCallback, bgConfig);
+ 
+-    UndergroundTextPrinter_SetBackground(UndergroundMan_GetCommonTextPrinter(), bgConfig, MINING_BASE_TILE_SCROLLING_MESSAGE_BOX, MINING_BASE_TILE_MESSAGE_WINDOW);
++    UndergroundTextPrinter_SetBackground(Mining_GetTextPrinter(), bgConfig, MINING_BASE_TILE_SCROLLING_MESSAGE_BOX, MINING_BASE_TILE_MESSAGE_WINDOW);
+     Mining_InitBackgrounds(bgConfig);
+ 
+     Bg_ClearTilemap(bgConfig, BG_LAYER_MAIN_0);
+@@ -1462,7 +1473,7 @@ static void Mining_FreeGameResources(MiningGameContext *ctx)
+     sMiningEnv->bgConfig = NULL;
+ 
+     Heap_Destroy(HEAP_ID_MINING);
+-    UndergroundTextPrinter_SetBackground(UndergroundMan_GetCommonTextPrinter(), sMiningEnv->fieldSystem->bgConfig, BASE_TILE_SCROLLING_MESSAGE_BOX, UG_TEXT_BASE_TILE_MESSAGE_WINDOW);
++    UndergroundTextPrinter_SetBackground(Mining_GetTextPrinter(), sMiningEnv->fieldSystem->bgConfig, BASE_TILE_SCROLLING_MESSAGE_BOX, UG_TEXT_BASE_TILE_MESSAGE_WINDOW);
+ }
+ 
+ static void Mining_GameTask(SysTask *sysTask, void *data)
+@@ -1472,14 +1483,14 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+ 
+     switch (ctx->state) {
+     case MINING_STATE_INIT:
+-        SecretBases_SetEntranceGraphicsEnabled(FALSE);
+-        Spheres_DisableBuriedSphereSparkles();
+-        CommPlayerMan_Disable();
+-        SecretBases_DisableBaseEntranceGraphics();
++        if (!sVitanumDevMining) SecretBases_SetEntranceGraphicsEnabled(FALSE);
++        if (!sVitanumDevMining) Spheres_DisableBuriedSphereSparkles();
++        if (!sVitanumDevMining) CommPlayerMan_Disable();
++        if (!sVitanumDevMining) SecretBases_DisableBaseEntranceGraphics();
+         ctx->state++;
+         break;
+     case MINING_STATE_FADE_OUT_START:
+-        UndergroundTopScreen_EndTask(fieldSystem->ugTopScreenCtx);
++        if (!sVitanumDevMining) UndergroundTopScreen_EndTask(fieldSystem->ugTopScreenCtx);
+         StartScreenFade(FADE_SUB_THEN_MAIN, FADE_TYPE_CIRCLE_OUT, FADE_TYPE_TOP_HALF_CIRCLE_OUT, COLOR_BLACK, 6, 1, HEAP_ID_FIELD1);
+         ctx->state++;
+         break;
+@@ -1493,11 +1504,14 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+         break;
+     case MINING_STATE_DESTROY_NETWORK_ICON:
+         if (!FieldSystem_HasParentProcess(fieldSystem)) {
+-            NetworkIcon_Destroy();
++            if (!sVitanumDevMining) NetworkIcon_Destroy();
+             ctx->state++;
+         }
+         break;
+     case MINING_STATE_INIT_GAME:
++#ifdef SDK_BUILD_VITA
++        if(sVitanumDevMining)GX_SetDispSelect(GX_DISP_SELECT_SUB_MAIN);
++#endif
+         Mining_InitGame(ctx);
+         ctx->state++;
+         break;
+@@ -1506,7 +1520,7 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+         ctx->state++;
+         break;
+     case MINING_STATE_FADE_IN_START:
+-        NetworkIcon_Init();
++        if (!sVitanumDevMining) NetworkIcon_Init();
+         StartScreenFade(FADE_MAIN_ONLY, FADE_TYPE_CIRCLE_IN, FADE_TYPE_CIRCLE_IN, COLOR_BLACK, 6, 1, HEAP_ID_MINING);
+         GXLayers_EngineAToggleLayers(GX_PLANEMASK_BG0, TRUE);
+         GXLayers_EngineAToggleLayers(GX_PLANEMASK_BG1, TRUE);
+@@ -1529,8 +1543,8 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+         }
+         break;
+     case MINING_STATE_PRINT_MESSAGE:
+-        UndergroundTextPrinter_SetSingleDigitNumber(UndergroundMan_GetCommonTextPrinter(), 0, ctx->itemCount);
+-        sMiningEnv->printerID = UndergroundTextPrinter_PrintTextInstant(UndergroundMan_GetCommonTextPrinter(), UndergroundCommon_Text_SomethingPingedInWall, FALSE, NULL);
++        UndergroundTextPrinter_SetSingleDigitNumber(Mining_GetTextPrinter(), 0, ctx->itemCount);
++        sMiningEnv->printerID = UndergroundTextPrinter_PrintTextInstant(Mining_GetTextPrinter(), UndergroundCommon_Text_SomethingPingedInWall, FALSE, NULL);
+         ctx->timer = 0;
+         ctx->state++;
+         break;
+@@ -1540,7 +1554,7 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+         if (ctx->timer > 80) {
+             Underground *underground = SaveData_GetUnderground(FieldSystem_GetSaveData(sMiningEnv->fieldSystem));
+ 
+-            UndergroundTextPrinter_EraseMessageBoxWindow(UndergroundMan_GetCommonTextPrinter());
++            UndergroundTextPrinter_EraseMessageBoxWindow(Mining_GetTextPrinter());
+ 
+             if (Underground_HasPlayerNeverMined(underground)) {
+                 ctx->state++;
+@@ -1550,14 +1564,14 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+         }
+         break;
+     case MINING_STATE_PRINT_TUTORIAL:
+-        sMiningEnv->printerID = UndergroundTextPrinter_PrintText(UndergroundMan_GetCommonTextPrinter(), UndergroundCommon_Text_MiningTutorial, FALSE, NULL);
++        sMiningEnv->printerID = UndergroundTextPrinter_PrintText(Mining_GetTextPrinter(), UndergroundCommon_Text_MiningTutorial, FALSE, NULL);
+         ctx->timer = 0;
+         ctx->state++;
+         break;
+     case MINING_STATE_WAIT_FOR_TUTORIAL:
+         if (!Text_IsPrinterActive(sMiningEnv->printerID)) {
+             if (gSystem.touchPressed || JOY_NEW(PAD_BUTTON_A)) {
+-                UndergroundTextPrinter_EraseMessageBoxWindow(UndergroundMan_GetCommonTextPrinter());
++                UndergroundTextPrinter_EraseMessageBoxWindow(Mining_GetTextPrinter());
+                 ctx->state++;
+             }
+         }
+@@ -1575,7 +1589,7 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+         ctx->timer--;
+ 
+         if (ctx->timer == 0) {
+-            sMiningEnv->printerID = UndergroundTextPrinter_PrintText(UndergroundMan_GetCommonTextPrinter(), UndergroundCommon_Text_EverythingDugUp, FALSE, NULL);
++            sMiningEnv->printerID = UndergroundTextPrinter_PrintText(Mining_GetTextPrinter(), UndergroundCommon_Text_EverythingDugUp, FALSE, NULL);
+             Sound_PlayEffect(SEQ_SE_DP_PIRORIRO2_sseq);
+             ctx->textTimer = 60;
+             ctx->state = MINING_STATE_WAIT_FOR_TEXT;
+@@ -1588,7 +1602,7 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+             ctx->textTimer--;
+ 
+             if (gSystem.touchPressed || JOY_NEW(PAD_BUTTON_A) || ctx->textTimer == 0) {
+-                UndergroundTextPrinter_EraseMessageBoxWindow(UndergroundMan_GetCommonTextPrinter());
++                UndergroundTextPrinter_EraseMessageBoxWindow(Mining_GetTextPrinter());
+                 ctx->state = MINING_STATE_PRINT_DUG_UP_ITEM;
+             }
+         }
+@@ -1621,7 +1635,7 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+         break;
+     case MINING_STATE_FADE_OUT_END:
+         SpriteList_Update(sMiningEnv->spriteList);
+-        UndergroundTextPrinter_EraseMessageBoxWindow(UndergroundMan_GetCommonTextPrinter());
++        UndergroundTextPrinter_EraseMessageBoxWindow(Mining_GetTextPrinter());
+         StartScreenFade(FADE_MAIN_ONLY, FADE_TYPE_CIRCLE_OUT, FADE_TYPE_CIRCLE_OUT, COLOR_BLACK, 6, 1, HEAP_ID_MINING);
+         ctx->state++;
+         break;
+@@ -1629,17 +1643,20 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+         SpriteList_Update(sMiningEnv->spriteList);
+ 
+         if (IsScreenFadeDone()) {
+-            NetworkIcon_Destroy();
++            if (!sVitanumDevMining) NetworkIcon_Destroy();
+             Mining_FreeGameResources(ctx);
++#ifdef SDK_BUILD_VITA
++            if(sVitanumDevMining)GX_SetDispSelect(sVitanumDevMiningDisplay);
++#endif
+             FieldSystem_StartFieldMap(fieldSystem);
+             ctx->state++;
+         }
+         break;
+     case MINING_STATE_FADE_IN_END:
+         if (FieldSystem_IsRunningFieldMap(fieldSystem)) {
+-            fieldSystem->ugTopScreenCtx = UndergroundTopScreen_StartTask(fieldSystem);
+-            NetworkIcon_Init();
+-            CommPlayerMan_PauseFieldSystem();
++            if (!sVitanumDevMining) fieldSystem->ugTopScreenCtx = UndergroundTopScreen_StartTask(fieldSystem);
++            if (!sVitanumDevMining) NetworkIcon_Init();
++            if (!sVitanumDevMining) CommPlayerMan_PauseFieldSystem();
+             HBlankSystem_Stop(ctx->fieldSystem->unk_04->hBlankSystem);
+             StartScreenFade(FADE_MAIN_THEN_SUB, FADE_TYPE_CIRCLE_IN, FADE_TYPE_TOP_HALF_CIRCLE_IN, COLOR_BLACK, 6, 1, HEAP_ID_FIELD1);
+             ctx->state++;
+@@ -1647,6 +1664,19 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+         }
+         break;
+     case MINING_STATE_END:
++
++#ifdef SDK_BUILD_VITA
++        if(sVitanumDevMining){
++            ResetScreenMasterBrightness(DS_SCREEN_MAIN);
++            if(IsScreenFadeDone()){
++                HBlankSystem_Stop(fieldSystem->unk_04->hBlankSystem);
++                HBlankSystem_Start(fieldSystem->unk_04->hBlankSystem);
++                sMiningEnv->miningGameTask=NULL;
++                Heap_Free(ctx);SysTask_Done(sysTask);
++            }
++            break;
++        }
++#endif
+         ResetScreenMasterBrightness(DS_SCREEN_MAIN);
+ 
+         if (IsScreenFadeDone()) {
+@@ -1708,7 +1738,7 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+     case MINING_STATE_PRINT_COLLAPSE_MESSAGE:
+         ResetVisibleHardwareWindows(DS_SCREEN_MAIN);
+         ResetScreenMasterBrightness(DS_SCREEN_MAIN);
+-        sMiningEnv->printerID = UndergroundTextPrinter_PrintText(UndergroundMan_GetCommonTextPrinter(), UndergroundCommon_Text_WallCollapsed, FALSE, NULL);
++        sMiningEnv->printerID = UndergroundTextPrinter_PrintText(Mining_GetTextPrinter(), UndergroundCommon_Text_WallCollapsed, FALSE, NULL);
+         ctx->textTimer = 60;
+         ctx->state = MINING_STATE_WAIT_FOR_TEXT;
+         break;
+@@ -1717,7 +1747,7 @@ static void Mining_GameTask(SysTask *sysTask, void *data)
+             ctx->textTimer--;
+ 
+             if (gSystem.touchPressed || JOY_NEW(PAD_BUTTON_A) || ctx->textTimer == 0) {
+-                UndergroundTextPrinter_EraseMessageBoxWindow(UndergroundMan_GetCommonTextPrinter());
++                UndergroundTextPrinter_EraseMessageBoxWindow(Mining_GetTextPrinter());
+                 ctx->state = MINING_STATE_FREE;
+             }
+         }
+@@ -2495,6 +2525,7 @@ static void Mining_DrawWallCrack(BgConfig *bgConfig)
+ 
+ static void Mining_NearbyLinksRemoveDirt(MiningGameContext *ctx)
+ {
++    if(sVitanumDevMining)return;
+     BOOL dirtRemoved = FALSE;
+ 
+     for (int netID = 0; netID < MAX_CONNECTED_PLAYERS; netID++) {
+@@ -2555,9 +2586,9 @@ static void Mining_AddItem(int itemID, int sphereSize)
+     Underground *underground = SaveData_GetUnderground(FieldSystem_GetSaveData(sMiningEnv->fieldSystem));
+ 
+     if (Spheres_IsMiningItemSphere(id)) {
+-        UndergroundInventory_TryAddSphere(id, sphereSize);
++        if(sVitanumDevMining){int type=id>=MINING_LARGE_PRISM_SPHERE?id-MINING_LARGE_PRISM_SPHERE+1:id;Underground_TryAddSphere(underground,type,sphereSize>MAX_SPHERE_SIZE?MAX_SPHERE_SIZE:sphereSize);}else UndergroundInventory_TryAddSphere(id, sphereSize);
+     } else {
+-        UndergroundInventory_TryAddTreasure(id);
++        if(sVitanumDevMining)Underground_TryAddTreasure(underground,id);else UndergroundInventory_TryAddTreasure(id);
+         Underground_SetPlateMined(underground, id);
+     }
+ }
+@@ -2613,18 +2644,18 @@ static BOOL Mining_PrintNextDugUpItem(MiningGameContext *ctx)
+         if (sMiningEnv->buriedObjects[i].isDugUp == TRUE) {
+             ctx->sizeOfCurrentSphere = Mining_GenerateSizeOfMinedSphere(sMiningEnv->buriedObjects[i].itemID);
+ 
+-            UndergroundTextPrinter_SetUndergroundItemNameWithArticle(UndergroundMan_GetCommonTextPrinter(), sMiningEnv->buriedObjects[i].itemID);
++            UndergroundTextPrinter_SetUndergroundItemNameWithArticle(Mining_GetTextPrinter(), sMiningEnv->buriedObjects[i].itemID);
+ 
+             int bankEntry;
+             if (Spheres_IsMiningItemSphere(sMiningEnv->buriedObjects[i].itemID)) {
+                 bankEntry = UndergroundCommon_Text_YouObtainedSphere;
+-                UndergroundTextPrinter_SetTwoDigitNumberWithIndex(UndergroundMan_GetCommonTextPrinter(), 1, ctx->sizeOfCurrentSphere);
++                UndergroundTextPrinter_SetTwoDigitNumberWithIndex(Mining_GetTextPrinter(), 1, ctx->sizeOfCurrentSphere);
+             } else {
+                 bankEntry = UndergroundCommon_Text_ItemWasObtained;
+-                UndergroundTextPrinter_CapitalizeArgAtIndex(UndergroundMan_GetCommonTextPrinter(), 2);
++                UndergroundTextPrinter_CapitalizeArgAtIndex(Mining_GetTextPrinter(), 2);
+             }
+ 
+-            sMiningEnv->printerID = UndergroundTextPrinter_PrintText(UndergroundMan_GetCommonTextPrinter(), bankEntry, FALSE, NULL);
++            sMiningEnv->printerID = UndergroundTextPrinter_PrintText(Mining_GetTextPrinter(), bankEntry, FALSE, NULL);
+             return TRUE;
+         }
+     }
+@@ -2663,7 +2694,7 @@ static BOOL Mining_ProcessNextDugUpItem(MiningGameContext *ctx)
+                 Mining_AddItem(itemID, ctx->sizeOfCurrentSphere);
+                 break;
+             } else {
+-                sMiningEnv->printerID = UndergroundTextPrinter_PrintText(UndergroundMan_GetCommonTextPrinter(), UndergroundCommon_Text_TooBadBagIsFull3, FALSE, NULL);
++                sMiningEnv->printerID = UndergroundTextPrinter_PrintText(Mining_GetTextPrinter(), UndergroundCommon_Text_TooBadBagIsFull3, FALSE, NULL);
+                 return TRUE;
+             }
+         }
+@@ -2740,7 +2771,7 @@ static BOOL Mining_MainGameLoop(MiningGameContext *ctx)
+                 damageToWall = 8;
+             }
+ 
+-            CommSys_SendDataFixedSize(68, &input);
++            if (!sVitanumDevMining) CommSys_SendDataFixedSize(68, &input);
+ 
+             if (sMiningEnv->wallIntegrity > damageToWall) {
+                 sMiningEnv->wallIntegrity -= damageToWall;
+@@ -3186,3 +3217,24 @@ void Mining_SetPlayerMiningStatus(int netID, int isMining)
+         sMiningEnv->isPlayerMining[netID] = isMining;
+     }
+ }
++
++#ifdef SDK_BUILD_VITA
++static BOOL Vitanum_DevMiningTask(FieldTask *task){
++    FieldSystem *field=FieldTask_GetFieldSystem(task);int *state=FieldTask_GetState(task);
++    if(!*state){
++        sMiningEnv=Heap_Alloc(HEAP_ID_FIELD2,sizeof(MiningEnv));
++        MI_CpuFill8(sMiningEnv,0,sizeof(MiningEnv));sMiningEnv->fieldSystem=field;
++        MATH_InitRand32(&sMiningEnv->rand,LCRNG_Next());
++        sMiningEnv->printerID=-1;Mining_InitGameState();
++        sVitanumDevMining=TRUE;sVitanumDevMiningDisplay=GX_GetDispSelect();
++        sVitanumDevMiningPrinter=UndergroundTextPrinter_New(TEXT_BANK_UNDERGROUND_COMMON,HEAP_ID_FIELD2,field->bgConfig,0,0);
++        Vitanum_SetBattleSubmenuScreen(TRUE);++*state;Mining_StartGameTask(field);return FALSE;
++    }
++    if(sMiningEnv->miningGameTask)return FALSE;
++    UndergroundTextPrinter_Free(sVitanumDevMiningPrinter);sVitanumDevMiningPrinter=NULL;
++    Heap_Free(sMiningEnv);sMiningEnv=NULL;sVitanumDevMining=FALSE;
++    Vitanum_SetBattleSubmenuScreen(FALSE);return TRUE;
++}
++int Vitanum_DevMiningBegin(FieldTask *task){if(sMiningEnv||sVitanumDevMining)return FALSE;FieldTask_InitCall(task,Vitanum_DevMiningTask,NULL);return TRUE;}
++int Vitanum_DevMiningActive(void){return sVitanumDevMining;}
++#endif
+diff --git a/src/underground/text_printer.c b/src/underground/text_printer.c
+index 7b98873795853ef4ac0db7b36430034602b2eb93..6345d514e8f1aea27579c3bbc3d72dc48031c12b 100644
+--- a/src/underground/text_printer.c
++++ b/src/underground/text_printer.c
+@@ -147,6 +147,10 @@ static String *UndergroundTextPrinter_GetString(UndergroundTextPrinter *textPrin
+ static int UndergroundTextPrinter_AddPrinter(UndergroundTextPrinter *textPrinter, BOOL sysTaskManaged, UndergroundTextPrinterCallback callback, int callbackParam)
+ {
+     UndergroundTextPrinter_EraseMessageBox(textPrinter, CLEAR_MESSAGE_BOX);
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevMiningActive(void);
++    if(!Vitanum_DevMiningActive())
++#endif
+     UndergroundMan_RemovePrinters();
+ 
+     if (!Window_IsInUse(&textPrinter->window)) {

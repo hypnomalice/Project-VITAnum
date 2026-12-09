@@ -2,18 +2,18 @@ diff --git a/src/applications/naming_screen.c b/src/applications/naming_screen.c
 index 1a1a5f6e824ce357ff47bfad08698c4c5557fc63..5b832fb11a2f8c696cb7cbaa8354bc937037bee1 100644
 --- a/src/applications/naming_screen.c
 +++ b/src/applications/naming_screen.c
-@@ -51,6 +51,10 @@
- #include "res/graphics/naming_screen/namein.naix"
+@@ -52,6 +52,10 @@
  #include "res/text/bank/generic_names.h"
  #include "res/text/bank/naming_screen.h"
-+
+ 
 +#ifdef SDK_BUILD_VITA
 +extern void Vitanum_SetNamingScreen(int active);
 +#endif
- 
++
  // if these are modified, NamingScreen_InitializeCharsGraphics
  // and calls to NamingScreen_PrintChars need to be adjusted.
-@@ -1134,6 +1138,9 @@
+ #define NMS_NUM_ROWS 6
+@@ -1134,6 +1138,9 @@ static BOOL NamingScreen_Init(ApplicationManager *appMan, int *state)
  
          gSystem.whichScreenIs3D = DS_SCREEN_SUB;
          GXLayers_SwapDisplay();
@@ -23,7 +23,7 @@ index 1a1a5f6e824ce357ff47bfad08698c4c5557fc63..5b832fb11a2f8c696cb7cbaa8354bc93
  
          NARC_dtor(narc);
          (*state)++;
-@@ -1465,6 +1472,9 @@
+@@ -1465,6 +1472,9 @@ static BOOL NamingScreen_Exit(ApplicationManager *appMan, int *unusedState)
  
      gSystem.whichScreenIs3D = DS_SCREEN_MAIN;
      GXLayers_SwapDisplay();

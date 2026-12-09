@@ -1,8 +1,13 @@
 #include "vita_platform.h"
 #include "view.h"
+#include "dev_tools.h"
+#include "poketch_overlay.h"
+#include "wide_menu.h"
+#include "wide_menu_input.h"
 #include "battle_controls.h"
 #include "bag_controls.h"
 #include "menu_controls.h"
+#include "field_ui.h"
 #include "first_run_settings.h"
 #include <nitro.h>
 #include <simulator/sim.h>
@@ -44,6 +49,8 @@ void Vitanum_Fatal(const char *message)
     sceKernelExitProcess(EXIT_FAILURE);
 }
 
+#include "vita_freeze_trace.inc"
+
 int Vitanum_PlatformInit(void)
 {
     SDL_SetMainReady();
@@ -53,6 +60,7 @@ int Vitanum_PlatformInit(void)
     }
     if (sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG) < 0) return 0;
     if (sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START) < 0) return 0;
+    Vitanum_StartFreezeTrace();
     return 1;
 }
 
@@ -112,24 +120,47 @@ void Vitanum_PollInput(void)
         }
     }
     buttons = QAButtons(Vitanum_ReplayButtons(buttons));
-    s_tpData.touch = 0;
-    s_tpData.validity = TP_VALIDITY_VALID;
-    SceTouchData touch;
-    VitanumTouchPoint point;
-    int x=-1,y=-1;
-    if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1)>0 && touch.reportNum) {
-        x=touch.report[0].x/2;y=touch.report[0].y/2;
+    /* A chord must exist in one physical sample, never be manufactured by
+     * OR-ing an old Start sample with a newer L-only sample. */
+    unsigned devButtons=buttons;
+    if(Vitanum_DevToolsActive())devButtons|=briefTapButtons&~0x208u;
+    if((briefTapButtons&0x208u)==0x208u)devButtons|=0x208u;
+    s_tpData.touch=0;s_tpData.validity=TP_VALIDITY_VALID;
+    SceTouchData touch;VitanumTouchPoint point;int x=-1,y=-1;
+    if(sceTouchPeek(SCE_TOUCH_PORT_FRONT,&touch,1)>0&&touch.reportNum){x=touch.report[0].x/2;y=touch.report[0].y/2;}
+    if(sQAOwnsInput){x=sQATouchActive&&sQADisplayTouch?sQAX:-1;y=sQATouchActive&&sQADisplayTouch?sQAY:-1;}
+    int devOwns=Vitanum_DevToolsInput(devButtons),poketchX=-1,poketchY=-1;
+    int poketchOwns=Vitanum_PoketchOverlayInput(buttons,x,y,!devOwns,&poketchX,&poketchY);
+    if(devOwns){
+        VitanumTouchPoint ignored;Vitanum_RouteDisplayContact(&contact,-1,-1,SIM_GetScreensSwapped(),sRowanBallTouch,&ignored);
+        __atomic_store_n(&s_reg_PAD_PRESSED,0,__ATOMIC_RELEASE);__atomic_store_n(&s_reg_PAD_EXTRA_PRESSED,0,__ATOMIC_RELEASE);
+        s_reg_PAD_KEYINPUT=0x3ff;s_reg_PAD_EXTRA_KEYINPUT=PAD_EXTRA_BUTTON_MASK;*(vu16 *)HW_BUTTON_XY_BUF|=0x0c00;previousButtons=0;return;
     }
-    if (sQAOwnsInput) {
-        x=sQATouchActive && sQADisplayTouch ? sQAX : -1;
-        y=sQATouchActive && sQADisplayTouch ? sQAY : -1;
+    if(poketchOwns){
+        /* The watch owns its screen contact, not the player's movement/run
+         * buttons. Only L is consumed by this overlay. Menus/tasks still
+         * dismiss it through the original field context checks. */
+        if(poketchX>=0){s_tpData.x=poketchX;s_tpData.y=poketchY;s_tpData.touch=1;}
+        VitanumTouchPoint ignored;Vitanum_RouteDisplayContact(&contact,-1,-1,SIM_GetScreensSwapped(),sRowanBallTouch,&ignored);
+        x=-1;y=-1;buttons&=~PAD_BUTTON_L;briefTapButtons&=~PAD_BUTTON_L;
     }
+    if(Vitanum_DevToolsContext()==1){buttons&=~PAD_BUTTON_L;briefTapButtons&=~PAD_BUTTON_L;}
+    static VitanumWideContact wideContact;int wideSlot=-1;
+    const VitanumWideMenu *wideMenu=Vitanum_WideMenu();
+    if(VitanumWide_Contact(&wideContact,wideMenu,x,y,&wideSlot)){
+        if(wideSlot>=0){const VitanumWideTab *t=&wideMenu->tabs[wideSlot];s_tpData.x=wideMenu->kind==1?Vitanum_MenuControls()->actions[wideSlot].target.x:t->sx;s_tpData.y=wideMenu->kind==1?Vitanum_MenuControls()->actions[wideSlot].target.y:t->sy;s_tpData.touch=1;}
+        x=-1;y=-1;
+    }
+    if(Vitanum_FieldUITouch(x,y)){x=-1;y=-1;}
     const VitanumMenuControls *menu=Vitanum_MenuControls();
     const int menuOwns=menu->active && menu->lifetime;
     if(menuOwns)Vitanum_BattleControlsClear();
+    const VitanumBattleSubmenu *bsub=Vitanum_BattleSubmenu();
+    const int bsubOwns=(bsub->active != VITANUM_SUBMENU_NONE);
+    Vitanum_BattleSubmenuTouch(x,y);
     Vitanum_BattleControlsTouch(x,y);
     VitanumTouchPoint centerPoint;
-    int centerTouch=Vitanum_RouteDisplayContact(&contact,x,y,
+    int centerTouch=bsubOwns ? 0 : Vitanum_RouteDisplayContact(&contact,x,y,
         SIM_GetScreensSwapped(),sRowanBallTouch,&centerPoint);
     int bagStylus=0;
     unsigned bagButtons=Vitanum_BagControlsTouch(x,y,&point,&bagStylus);

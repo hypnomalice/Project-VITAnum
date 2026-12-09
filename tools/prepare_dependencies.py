@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from apply_libntr_base import local_versions, apply_base_patches
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,12 +51,13 @@ def prepare_libntr() -> None:
     spec.loader.exec_module(helper)
     patch = (engine / helper.PATCH).read_bytes().replace(b"\r\n", b"\n")
     changes = []
+    known_local = local_versions()
     for path, (original, updated, section) in helper.sections(patch).items():
         target = dependency / path
         before = target.read_bytes()
         normalized = before.replace(b"\r\n", b"\n")
         current_hash = helper.blob_hash(normalized)
-        if current_hash.startswith(updated):
+        if current_hash.startswith(updated) or (path in known_local and current_hash == known_local[path][1]):
             continue
         if not current_hash.startswith(original):
             raise ValueError(f"Local dependency changes were preserved at {path}.")
@@ -70,6 +72,7 @@ def prepare_libntr() -> None:
             raise ValueError(f"A dependency file changed during preparation at {target}.")
     for target, _, replacement in changes:
         target.write_bytes(replacement)
+    apply_base_patches()
     run([sys.executable, str(ROOT / "runtime/check_libntr_patch.py")])
 
 

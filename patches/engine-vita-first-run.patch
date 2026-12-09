@@ -1,5 +1,5 @@
 diff --git a/src/applications/options_menu.c b/src/applications/options_menu.c
-index 75e76ad..5899aea 100644
+index 75e76ad2f255487a07e5c67e221172918c76f64a..5899aeac3c00f4c3107f1027bcd6f12b0af55f89 100644
 --- a/src/applications/options_menu.c
 +++ b/src/applications/options_menu.c
 @@ -264,7 +264,14 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
@@ -85,7 +85,7 @@ index 75e76ad..5899aea 100644
          Options_SetTextSpeed(menuData->saveOptions, menuData->entries.asArray[entry].selected);
          PrintEntryDescription(menuData, entry, FALSE);
 diff --git a/src/applications/title_screen.c b/src/applications/title_screen.c
-index e4e1e6a..7bd1a91 100644
+index e4e1e6a5bed18c42f87e2f01286aadbf0350d1b7..7bd1a914aef99cf5edfae3fa10621ded8233e4e5 100644
 --- a/src/applications/title_screen.c
 +++ b/src/applications/title_screen.c
 @@ -38,6 +38,10 @@
@@ -112,7 +112,7 @@ index e4e1e6a..7bd1a91 100644
      case NEXT_APP_CLEAR_SAVE_FILE:
          EnqueueApplication(FS_OVERLAY_ID_NONE, &Unk_020F8A48);
 diff --git a/src/game_options.c b/src/game_options.c
-index 856fd92..09b5a76 100644
+index 856fd92f5d3ef652d2194ccfb490d7d0bc0f3097..09b5a76ccf0a97f2cc9abb91016908ae2b636db9 100644
 --- a/src/game_options.c
 +++ b/src/game_options.c
 @@ -70,6 +70,10 @@ void Options_SetTextSpeed(Options *options, enum OptionsTextSpeed speed)
@@ -127,7 +127,7 @@ index 856fd92..09b5a76 100644
      if (speed == OPTIONS_TEXT_SPEED_SLOW) {
          return TEXT_SPEED_SLOW;
 diff --git a/src/game_start.c b/src/game_start.c
-index 9e56847..34a6998 100644
+index 9e568478095e6ac115d8791606d64df3aaeec076..34a69982e74f58884d6115fc7bdf84bf74a71ee3 100644
 --- a/src/game_start.c
 +++ b/src/game_start.c
 @@ -80,8 +80,15 @@ static BOOL GameStartRowanIntro_Main(ApplicationManager *appMan, int *state)

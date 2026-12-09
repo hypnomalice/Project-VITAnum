@@ -7,6 +7,7 @@
 #include "field_task.h"
 #include "party.h"
 #include "pokemon.h"
+#include "pokedex.h"
 #include "heap.h"
 #include "port/autosave.h"
 #include "vita_platform.h"
@@ -23,7 +24,7 @@ static void AddFixtureMon(FieldBattleDTO *dto,int battler,int species,int level,
     FieldBattleDTO_AddPokemonToBattler(dto,mon,battler);
     Heap_Free(mon);
 }
-static void StartMenuFixture(FieldSystem *field,BOOL doubles) {
+static void StartMenuFixture(FieldSystem *field,BOOL doubles,BOOL catchTest) {
     FieldBattleDTO *dto=FieldBattleDTO_New(HEAP_ID_FIELD2,doubles ? BATTLE_TYPE_DOUBLES : BATTLE_TYPE_WILD_MON);
     FieldBattleDTO_Init(dto,field);
     /* Only the independent fixture DTO is replaced. The original encounter
@@ -37,6 +38,14 @@ static void StartMenuFixture(FieldSystem *field,BOOL doubles) {
     if (doubles) AddFixtureMon(dto,BATTLER_ENEMY_1,SPECIES_STARLY,13,NULL,FALSE,FALSE);
     Vitanum_Log(doubles ? "QA fixture: generated double-battle parties/moves; not story progress"
         : "QA fixture: generated four-move party near a level-up; not story progress");
+    if (catchTest) {
+        /* Explicit fixture only: RAM battle bag; autosave is required off. */
+        Bag_TryAddItem(dto->bag,ITEM_MASTER_BALL,1,HEAP_ID_FIELD2);
+        /* Fresh battle-only Dex guarantees first-catch registration. */
+        Pokedex_Init(dto->pokedex);
+        Pokedex_ObtainPokedex(dto->pokedex);
+        Vitanum_Log("QA fixture: unsaved capture/registration visual check");
+    }
     Encounter_NewVsWild(field,dto);
 }
 static BOOL FixtureTask(FieldTask *task) {
@@ -61,8 +70,8 @@ void Vitanum_QABattleFixture(FieldSystem *field) {
     fclose(request);remove("qa-encounter.request");
     if (!Party_GetCurrentCount(SaveData_GetParty(field->saveData))) return;
     if (fields!=1) return;
-    if (!strcmp(scenario,"double") || !strcmp(scenario,"learn")) {
-        StartMenuFixture(field,!strcmp(scenario,"double"));return;
+    if (!strcmp(scenario,"double") || !strcmp(scenario,"learn") || !strcmp(scenario,"catch")) {
+        StartMenuFixture(field,!strcmp(scenario,"double"),!strcmp(scenario,"catch"));return;
     }
     if (strcmp(scenario,"wild")) { Vitanum_Log("QA fixture: unknown scenario rejected");return; }
     sFixtureResult=0;

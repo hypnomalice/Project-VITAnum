@@ -1,20 +1,22 @@
 diff --git a/src/applications/party_menu/main.c b/src/applications/party_menu/main.c
-index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..dfade6b50c6be7a8c86209f10ff658126bf571b3 100644
+index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..b981016022d8f8ffddb811afae6ad9f3b2e23786 100644
 --- a/src/applications/party_menu/main.c
 +++ b/src/applications/party_menu/main.c
-@@ -1,5 +1,11 @@
+@@ -1,5 +1,13 @@
  #include "applications/party_menu/main.h"
  
 +#ifdef SDK_BUILD_VITA
 +#include "menu_controls.h"
 +#include "platform/vita_platform.h"
 +static void VitanumPartyMenuFrame(PartyMenuApplication *application,int state);
++static void VitanumFieldPartyInput(PartyMenuApplication *application,int state);
++#include "field_ui.h"
 +#endif
 +
  #include <nitro.h>
  #include <string.h>
  
-@@ -275,6 +281,11 @@ static BOOL PartyMenu_Init(ApplicationManager *appMan, int *state)
+@@ -275,6 +283,11 @@ static BOOL PartyMenu_Init(ApplicationManager *appMan, int *state)
      PartyMenuApplication *application; // must forward-declare to match
      NARC *narc;
  
@@ -26,7 +28,17 @@ index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..dfade6b50c6be7a8c86209f10ff65812
      SetVBlankCallback(NULL, NULL);
      DisableHBlank();
      GXLayers_DisableEngineALayers();
-@@ -484,6 +495,10 @@ static BOOL PartyMenu_Main(ApplicationManager *appMan, int *state)
+@@ -354,6 +367,9 @@ static BOOL PartyMenu_Init(ApplicationManager *appMan, int *state)
+ static BOOL PartyMenu_Main(ApplicationManager *appMan, int *state)
+ {
+     PartyMenuApplication *partyMenu = ApplicationManager_Data(appMan);
++#ifdef SDK_BUILD_VITA
++    VitanumFieldPartyInput(partyMenu,*state);
++#endif
+ 
+     switch (*state) {
+     case PARTY_MENU_STATE_START:
+@@ -484,6 +500,10 @@ static BOOL PartyMenu_Main(ApplicationManager *appMan, int *state)
      sub_0207FE1C(partyMenu);
      SpriteSystem_DrawSprites(partyMenu->spriteMan);
  
@@ -37,11 +49,12 @@ index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..dfade6b50c6be7a8c86209f10ff65812
      return FALSE;
  }
  
-@@ -680,6 +695,11 @@ static BOOL PartyMenu_Exit(ApplicationManager *appMan, int *state)
+@@ -680,6 +700,12 @@ static BOOL PartyMenu_Exit(ApplicationManager *appMan, int *state)
      PartyMenuApplication *v0 = ApplicationManager_Data(appMan);
      u32 v1;
  
 +#ifdef SDK_BUILD_VITA
++    Vitanum_FieldUIClear((uintptr_t)v0);
 +    Vitanum_MenuControlsClear((uintptr_t)v0);
 +    Vitanum_SetMenuScreen(0,FALSE);
 +#endif
@@ -49,7 +62,7 @@ index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..dfade6b50c6be7a8c86209f10ff65812
      SetVBlankCallback(NULL, NULL);
      PartyMenu_CleanupSprites(v0);
      PartyMenu_RemoveWindows(v0);
-@@ -711,7 +731,6 @@ static BOOL PartyMenu_Exit(ApplicationManager *appMan, int *state)
+@@ -711,7 +737,6 @@ static BOOL PartyMenu_Exit(ApplicationManager *appMan, int *state)
  
      return 1;
  }
@@ -57,7 +70,7 @@ index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..dfade6b50c6be7a8c86209f10ff65812
  static void sub_0207E898(void *param0)
  {
      PartyMenuApplication *v0 = param0;
-@@ -3096,3 +3115,7 @@ void PartyMenu_TeardownFormChangeAnim(PartyMenuApplication *application)
+@@ -3096,3 +3121,7 @@ void PartyMenu_TeardownFormChangeAnim(PartyMenuApplication *application)
  {
      Overlay_UnloadByID(FS_OVERLAY_ID(party_menu_form_change));
  }
@@ -66,7 +79,7 @@ index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..dfade6b50c6be7a8c86209f10ff65812
 +#include "platform/vita_party_adapter.inc"
 +#endif
 diff --git a/src/applications/pokemon_summary_screen/main.c b/src/applications/pokemon_summary_screen/main.c
-index 396e4b6535d5a708ffd5db2d088d8d78e28089bc..d2e34bd3b2095a719c492b5e1bfadf1f595d21a5 100644
+index 396e4b6535d5a708ffd5db2d088d8d78e28089bc..1aca6bceaa448d9a7a2a4d4cd34ea9f15b823a3a 100644
 --- a/src/applications/pokemon_summary_screen/main.c
 +++ b/src/applications/pokemon_summary_screen/main.c
 @@ -1,5 +1,10 @@
@@ -107,12 +120,14 @@ index 396e4b6535d5a708ffd5db2d088d8d78e28089bc..d2e34bd3b2095a719c492b5e1bfadf1f
      return FALSE;
  }
  
-@@ -341,6 +359,11 @@ static int PokemonSummaryScreen_Exit(ApplicationManager *appMan, int *state)
+@@ -341,6 +359,13 @@ static int PokemonSummaryScreen_Exit(ApplicationManager *appMan, int *state)
  {
      PokemonSummaryScreen *summaryScreen = ApplicationManager_Data(appMan);
  
 +#ifdef SDK_BUILD_VITA
 +    Vitanum_MenuControlsClear((uintptr_t)summaryScreen);
++    extern void Vitanum_WideMenuClear(uintptr_t owner);
++    Vitanum_WideMenuClear((uintptr_t)summaryScreen);
 +    Vitanum_SetMenuScreen(1,FALSE);
 +#endif
 +

@@ -1,0 +1,101 @@
+diff --git a/src/narc.c b/src/narc.c
+index 1f571357b09f116f8b292e5cdcb588393ec620db..a1b4cf4a3ea5889548052f915fc792819c8999e5 100644
+--- a/src/narc.c
++++ b/src/narc.c
+@@ -4,6 +4,11 @@
+ #include <string.h>
+ 
+ #include "heap.h"
++#ifdef SDK_BUILD_VITA
++#include <stdio.h>
++#include <stdlib.h>
++#include <stdatomic.h>
++#endif
+ 
+ // Mapping of NARC indices to filesystem paths.
+ static const char *sNarcPaths[] = {
+@@ -204,10 +209,62 @@ static const char *sNarcPaths[] = {
+     [NARC_INDEX_APPLICATION__ZUKANLIST__ZKN_DATA__ZUKAN_DATA_GIRA] = "application/zukanlist/zkn_data/zukan_data_gira.narc",
+ };
+ 
++#ifdef SDK_BUILD_VITA
++/* Read-only caches for a few small, immutable installed ROM archives. No game
++ * state is retained here. Init is bounded and never waits on another caller. */
++typedef struct {const char *path; _Atomic int state; u8 *bytes; u32 size,fat,image,imageEnd; u16 count;} VitaReadOnlyNarc;
++static VitaReadOnlyNarc sVitaReadOnlyNarcs[]={
++ { .path="poketool/waza/pl_waza_tbl.narc" },
++ { .path="fielddata/eventdata/zone_event.narc" },
++ { .path="fielddata/encountdata/pl_enc_data.narc" },
++ { .path="fielddata/script/scr_seq.narc" }
++};
++extern FILE *RomImport_OpenAsset(const char *path);
++static u32 VitaNarc32(const u8 *p){return (u32)p[0]|((u32)p[1]<<8)|((u32)p[2]<<16)|((u32)p[3]<<24);}
++static u16 VitaNarc16(const u8 *p){return (u16)(p[0]|(p[1]<<8));}
++static int VitaNarcValidate(VitaReadOnlyNarc *c,u8 *b,u32 n){
++ if(n<16||memcmp(b,"NARC",4)||VitaNarc16(b+4)!=0xfffe||VitaNarc16(b+6)!=0x100||VitaNarc32(b+8)!=n||VitaNarc16(b+12)!=16||VitaNarc16(b+14)!=3)return 0;
++ u32 fat=16;if(n-fat<12||memcmp(b+fat,"BTAF",4))return 0;
++ u32 fsz=VitaNarc32(b+fat+4),count=VitaNarc16(b+fat+8);
++ if(!count||fsz<12u+count*8u||fsz>n-fat)return 0;
++ u32 name=fat+fsz;if(n-name<8||memcmp(b+name,"BTNF",4))return 0;
++ u32 nsz=VitaNarc32(b+name+4);if(nsz<8||nsz>n-name)return 0;
++ u32 image=name+nsz;if(n-image<8||memcmp(b+image,"GMIF",4))return 0;
++ u32 isz=VitaNarc32(b+image+4);if(isz<8||isz!=n-image)return 0;
++ for(u32 i=0;i<count;++i){u32 a=VitaNarc32(b+fat+12+i*8),z=VitaNarc32(b+fat+16+i*8);if(a>z||z>isz-8)return 0;}
++ c->fat=fat+12;c->image=image+8;c->imageEnd=n;c->count=(u16)count;return 1;
++}
++static void VitaNarcInit(VitaReadOnlyNarc *c){
++ int expected=0;if(!atomic_compare_exchange_strong_explicit(&c->state,&expected,1,memory_order_acq_rel,memory_order_acquire))return;
++ FILE *f=RomImport_OpenAsset(c->path);u8 *b=NULL;u32 n=0;int valid=0;
++ if(f&&fseek(f,0,SEEK_END)==0){long size=ftell(f);if(size>=16&&size<=512*1024&&fseek(f,0,SEEK_SET)==0){n=(u32)size;b=malloc(n);if(b&&fread(b,1,n,f)==n)valid=VitaNarcValidate(c,b,n);}}
++ if(f)fclose(f);if(valid){c->bytes=b;c->size=n;}else free(b);
++ atomic_store_explicit(&c->state,valid?2:3,memory_order_release);
++}
++void Vitanum_PrewarmReadOnlyNARCs(void){for(unsigned i=0;i<sizeof(sVitaReadOnlyNarcs)/sizeof(sVitaReadOnlyNarcs[0]);++i)VitaNarcInit(&sVitaReadOnlyNarcs[i]);}
++static int VitaNarcSpan(const char *path,int member,int offset,int requested,const u8 **data,u32 *length){
++ if(member<0||offset<0||requested<0)return 0;
++ for(unsigned i=0;i<sizeof(sVitaReadOnlyNarcs)/sizeof(sVitaReadOnlyNarcs[0]);++i){VitaReadOnlyNarc *c=&sVitaReadOnlyNarcs[i];if(strcmp(path,c->path))continue;
++  int state=atomic_load_explicit(&c->state,memory_order_acquire);if(state==0){VitaNarcInit(c);state=atomic_load_explicit(&c->state,memory_order_acquire);}if(state!=2||member>=c->count)return 0;
++  u32 a=VitaNarc32(c->bytes+c->fat+(u32)member*8),z=VitaNarc32(c->bytes+c->fat+(u32)member*8+4);
++  u32 n=requested?(u32)requested:z-a;u64 start=(u64)c->image+a+(u32)offset;
++  /* Explicit byte-count reads may intentionally span adjacent members (the
++   * original bulk move-table loader does this). Preserve that behavior. */
++  if(!n||start>c->imageEnd||n>c->imageEnd-start||(!requested&&offset))return 0;
++  *data=c->bytes+(u32)start;*length=n;return 1;
++ }return 0;
++}
++
++#endif
++
+ static void ReadFromNarcMemberByPathAndIndex(void *dest, const char *path, int memberIndex, int offset, int bytesToRead);
+ 
+ static void ReadFromNarcMemberByPathAndIndex(void *dest, const char *path, int memberIndex, int offset, int bytesToRead)
+ {
++#ifdef SDK_BUILD_VITA
++    const u8 *cached;u32 cachedSize;
++    if (VitaNarcSpan(path,memberIndex,offset,bytesToRead,&cached,&cachedSize)){memcpy(dest,cached,cachedSize);return;}
++#endif
+     FSFile file;
+     u32 btafStart = 0;
+     u32 btnfStart = 0;
+@@ -256,6 +313,10 @@ static void ReadFromNarcMemberByPathAndIndex(void *dest, const char *path, int m
+ 
+ static void *AllocAndReadFromNarcMemberByPathAndIndex(const char *path, int memberIndex, enum HeapID heapID, int offset, int bytesToRead, BOOL allocAtEnd)
+ {
++#ifdef SDK_BUILD_VITA
++    const u8 *cached;u32 cachedSize;
++    if(VitaNarcSpan(path,memberIndex,offset,bytesToRead,&cached,&cachedSize)){void *p=allocAtEnd?Heap_AllocAtEnd(heapID,cachedSize):Heap_Alloc(heapID,cachedSize);if(p)memcpy(p,cached,cachedSize);return p;}
++#endif
+     FSFile file;
+     u32 btafStart = 0;
+     u32 btnfStart = 0;
+@@ -343,6 +404,10 @@ void *NARC_AllocAtEndAndReadFromMemberByIndexPair(enum NarcID narcID, int member
+ 
+ u32 NARC_GetMemberSizeByIndexPair(enum NarcID narcID, int memberIndex)
+ {
++#ifdef SDK_BUILD_VITA
++    const u8 *cached;u32 cachedSize;
++    if(VitaNarcSpan(sNarcPaths[narcID],memberIndex,0,0,&cached,&cachedSize))return cachedSize;
++#endif
+     FSFile file;
+     u32 chunkSize = 0;
+     u32 btafStart = 0;

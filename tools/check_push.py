@@ -33,12 +33,18 @@ def forbidden_header(data: bytes) -> bool:
 
 
 def blob_header(object_id: str) -> bytes:
-    process = subprocess.Popen(["git", "-C", str(ROOT), "cat-file", "blob", object_id], stdout=subprocess.PIPE)
-    try:
-        return process.stdout.read(512)
-    finally:
-        process.stdout.close()
-        process.wait()
+    command = ["git", "-C", str(ROOT), "cat-file", "blob", object_id]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        header = process.stdout.read(512)
+        # Drain the pipe before closing it: Windows Git otherwise reports a
+        # broken stdout stream for large source files. Keep memory bounded.
+        while process.stdout.read(65536):
+            pass
+        error = process.stderr.read()
+        result = process.wait()
+        if result:
+            raise subprocess.CalledProcessError(result, command, stderr=error)
+        return header
 
 
 def check_objects(objects: set[tuple[str, str]]) -> list[str]:

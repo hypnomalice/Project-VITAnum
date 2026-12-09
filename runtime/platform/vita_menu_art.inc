@@ -24,7 +24,17 @@ static uint32_t VitanumMenuPixel(BgConfig *bg,int x,int y){
     const u16 *palette=(const u16 *)(uintptr_t)HW_DB_BG_PLTT;
     return index?VitanumMenuRGBA(palette[(entry>>12)*16+index]):0;
 }
+typedef struct {BgConfig *bg;int l,t,r,b;VitanumTouchPoint target;} VitanumTargetCache;
+static VitanumTargetCache sVitanumTargets[16];static unsigned sVitanumTargetNext;
 static int VitanumMenuTarget(BgConfig *bg,int left,int top,int right,int bottom,VitanumTouchPoint *target){
+    /* A cached point remains legal only while the original live pixel mask
+     * still accepts it. Layout/owner changes cannot retarget a held contact. */
+    for(unsigned i=0;i<16;++i){VitanumTargetCache *c=&sVitanumTargets[i];
+        if(c->bg==bg&&c->l==left&&c->t==top&&c->r==right&&c->b==bottom){u16 mask=0xfffe;
+            if(VitanumMenuPixelIndex(bg,c->target.x,c->target.y,NULL)&&Bg_DoesPixelAtXYMatchVal(bg,BG_LAYER_SUB_0,c->target.x,c->target.y,&mask)){*target=c->target;return 1;}
+        }
+    }
+
     int cx=(left+right)/2,cy=(top+bottom)/2,best=0x7fffffff;
     for(int y=top;y<bottom;++y)for(int x=left;x<right;++x){
         int distance=(x-cx)*(x-cx)+(y-cy)*(y-cy);u16 mask=0xfffe;
@@ -32,6 +42,7 @@ static int VitanumMenuTarget(BgConfig *bg,int left,int top,int right,int bottom,
             !Bg_DoesPixelAtXYMatchVal(bg,BG_LAYER_SUB_0,x,y,&mask))continue;
         best=distance;*target=(VitanumTouchPoint){x,y};
     }
+    if(best!=0x7fffffff)sVitanumTargets[sVitanumTargetNext++%16]=(VitanumTargetCache){bg,left,top,right,bottom,*target};
     return best!=0x7fffffff;
 }
 static void VitanumMenuText(const String *text,VitanumViewport r,uint32_t ink){

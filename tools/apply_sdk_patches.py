@@ -2,6 +2,7 @@
 
 import importlib.util
 import hashlib
+from apply_libntr_base import apply_base_patches
 from pathlib import Path
 
 
@@ -9,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def apply_sdk_patches(output: Path) -> dict[str, Path]:
+    apply_base_patches()
     replacements = apply_source_overrides(ROOT / "engine/subprojects/libntr", ROOT / "patches/libntr", output)
     # A newly shadowed SDK header is absent from existing compiler depfiles.
     # Include a content fingerprint in every native translation unit so adding

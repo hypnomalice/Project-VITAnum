@@ -1,0 +1,260 @@
+diff --git a/src/battle_sub_menus/battle_bag.c b/src/battle_sub_menus/battle_bag.c
+index 429fa1763f80c2dc0de9bc0f5e6429a2761fd83e..8791c186e0560e1f4f1d8491b92c06881d9f9d80 100644
+--- a/src/battle_sub_menus/battle_bag.c
++++ b/src/battle_sub_menus/battle_bag.c
+@@ -41,6 +41,14 @@
+ #include "res/text/bank/battle_bag.h"
+ #include "res/text/bank/common_strings.h"
+ 
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_UpdateBattleBagWidescreen(BattleBag *bb);
++extern void Vitanum_BattleSubmenuClear(void);
++extern int Vitanum_BattleSubmenuConsumeTouch(int *outX, int *outY);
++extern int Vitanum_BattleBagHitTest(int x, int y);
++extern int Vitanum_BattleBagTabToPocket(int tabIdx);
++#endif
++
+ #define TASK_STATE_INITIALIZE               0
+ #define TASK_STATE_MENU_SCREEN              1
+ #define TASK_STATE_POCKET_MENU_SCREEN       2
+@@ -205,6 +213,9 @@ static void BattleBagTask_Tick(SysTask *task, void *taskParam)
+ 
+     BattleBagButtons_Tick(battleBag);
+     SpriteSystem_DrawSprites(battleBag->spriteManager);
++#ifdef SDK_BUILD_VITA
++    Vitanum_UpdateBattleBagWidescreen(battleBag);
++#endif
+ }
+ 
+ static u8 BattleBagTask_Initialize(BattleBag *battleBag)
+@@ -240,7 +251,11 @@ static u8 BattleBagTask_Initialize(BattleBag *battleBag)
+         return TASK_STATE_CATCH_TUTORIAL;
+     }
+ 
++#ifdef SDK_BUILD_VITA
++    return TASK_STATE_SETUP_POCKET_MENU_SCREEN;
++#else
+     return TASK_STATE_MENU_SCREEN;
++#endif
+ }
+ 
+ static u8 BattleBagTask_MenuScreen(BattleBag *battleBag)
+@@ -295,6 +310,40 @@ static u8 BattleBagTask_MenuScreen(BattleBag *battleBag)
+ static u8 BattleBagTask_PocketMenuScreen(BattleBag *battleBag)
+ {
+     enum BattleBagPocketMenuScreenButton pocketMenuScreenButtonPressed = CheckTouchRectIsPressed(battleBag, sPocketMenuTouchRects);
++#ifdef SDK_BUILD_VITA
++    if (!battleBag->context->isInCatchTutorial) {
++        static const u8 kTabOrder[4] = {
++            BATTLE_POCKET_INDEX_RECOVER_HP_PP, BATTLE_POCKET_INDEX_POKE_BALLS,
++            BATTLE_POCKET_INDEX_RECOVER_STATUS, BATTLE_POCKET_INDEX_BATTLE_ITEMS
++        };
++        int curTab = 0;
++        for (int t = 0; t < 4; ++t) {
++            if (kTabOrder[t] == battleBag->currentBattlePocket) { curTab = t; break; }
++        }
++        if (gSystem.pressedKeys & (PAD_BUTTON_L | PAD_BUTTON_R)) {
++            int nextTab = (gSystem.pressedKeys & PAD_BUTTON_R) ? ((curTab + 1) & 3) : ((curTab + 3) & 3);
++            Sound_PlayEffect(SEQ_SE_DP_DECIDE_sseq);
++            battleBag->currentBattlePocket = kTabOrder[nextTab];
++            battleBag->queuedState = TASK_STATE_SETUP_POCKET_MENU_SCREEN;
++            return TASK_STATE_SETUP_POCKET_MENU_SCREEN;
++        }
++        int tx = 0, ty = 0;
++        if (pocketMenuScreenButtonPressed == TOUCHSCREEN_INPUT_NONE && Vitanum_BattleSubmenuConsumeTouch(&tx, &ty)) {
++            int hit = Vitanum_BattleBagHitTest(tx, ty);
++            if (hit >= 100 && hit <= 103) {
++                int targetPocket = Vitanum_BattleBagTabToPocket(hit - 100);
++                if (targetPocket != battleBag->currentBattlePocket) {
++                    Sound_PlayEffect(SEQ_SE_DP_DECIDE_sseq);
++                    battleBag->currentBattlePocket = (u8)targetPocket;
++                    battleBag->queuedState = TASK_STATE_SETUP_POCKET_MENU_SCREEN;
++                    return TASK_STATE_SETUP_POCKET_MENU_SCREEN;
++                }
++            } else if (hit >= 0) {
++                pocketMenuScreenButtonPressed = (enum BattleBagPocketMenuScreenButton)hit;
++            }
++        }
++    }
++#endif
+ 
+     if (pocketMenuScreenButtonPressed == TOUCHSCREEN_INPUT_NONE) {
+         pocketMenuScreenButtonPressed = BattleSubMenuCursorTick(battleBag->cursor);
+@@ -341,6 +390,13 @@ static u8 BattleBagTask_PocketMenuScreen(BattleBag *battleBag)
+         break;
+     case BATTLE_BAG_POCKET_MENU_SCREEN_BUTTON_CANCEL:
+         Sound_PlayEffect(SEQ_SE_DP_DECIDE_sseq);
++#ifdef SDK_BUILD_VITA
++        if (!battleBag->context->isInCatchTutorial) {
++            battleBag->context->selectedBattleBagItem = ITEM_NONE;
++            battleBag->context->selectedBattleBagPocket = BATTLE_POCKET_INDEX_NONE;
++            return TASK_STATE_EXIT;
++        }
++#endif
+         battleBag->queuedState = TASK_STATE_SETUP_MENU_SCREEN;
+         BattleBagButtons_PressButton(battleBag, BATTLE_BAG_POCKET_MENU_SCREEN_BUTTON_OFFSET + BATTLE_BAG_POCKET_MENU_SCREEN_BUTTON_CANCEL, 0);
+         return TASK_STATE_SCREEN_TRANSITION;
+@@ -375,6 +431,19 @@ static u8 BattleBagTask_ChangePocketPage(BattleBag *battleBag)
+ static u8 BattleBagTask_UseItemScreen(BattleBag *battleBag)
+ {
+     enum BattleBagUseItemScreenButton useItemScreenButtonPressed = CheckTouchRectIsPressed(battleBag, sUseItemMenuTouchRects);
++#ifdef SDK_BUILD_VITA
++    if (!battleBag->context->isInCatchTutorial) {
++        extern int Vitanum_BattleSubmenuConsumeTouch(int *outX, int *outY);
++        extern int Vitanum_BattleBagUseItemHitTest(int sx, int sy);
++        int tx, ty;
++        if (Vitanum_BattleSubmenuConsumeTouch(&tx, &ty)) {
++            int hit = Vitanum_BattleBagUseItemHitTest(tx, ty);
++            if (hit >= 0) {
++                useItemScreenButtonPressed = (enum BattleBagUseItemScreenButton)hit;
++            }
++        }
++    }
++#endif
+ 
+     if (useItemScreenButtonPressed == TOUCHSCREEN_INPUT_NONE) {
+         useItemScreenButtonPressed = BattleSubMenuCursorTick(battleBag->cursor);
+@@ -548,6 +617,9 @@ static BOOL BattleBagTask_FinishTask(SysTask *task, BattleBag *battleBag)
+     if (PaletteData_GetSelectedBuffersMask(battleBag->palette) != 0) {
+         return FALSE;
+     }
++#ifdef SDK_BUILD_VITA
++    Vitanum_BattleSubmenuClear();
++#endif
+ 
+     BattleBagSprites_CleanupSprites(battleBag);
+     BattleBagText_ClearWindows(battleBag);
+diff --git a/src/battle_sub_menus/battle_party.c b/src/battle_sub_menus/battle_party.c
+index 13d2b2e331a88e34fff8444269f79f368a86665d..2f6ae7eb83e1bc98a5913f72a6a5fab80cb39eea 100644
+--- a/src/battle_sub_menus/battle_party.c
++++ b/src/battle_sub_menus/battle_party.c
+@@ -44,6 +44,13 @@
+ 
+ #include "res/text/bank/battle_party.h"
+ 
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_UpdateBattlePartyWidescreen(BattleParty *bp);
++extern void Vitanum_BattleSubmenuClear(void);
++extern int Vitanum_BattleSubmenuConsumeTouch(int *outX, int *outY);
++extern int Vitanum_BattlePartyHitTest(int x, int y);
++#endif
++
+ #define TASK_STATE_INITIALIZE                          0
+ #define TASK_STATE_PARTY_POKEMON_SCREEN                1
+ #define TASK_STATE_SELECT_POKEMON_SCREEN               2
+@@ -340,6 +347,9 @@ static void BattlePartyTask_Tick(SysTask *task, void *taskParam)
+     BattlePartySprites_TickPartyPokemonSpriteAnimations(battleParty);
+     SpriteSystem_DrawSprites(battleParty->spriteManager);
+     BattlePartyButtons_Tick(battleParty);
++#ifdef SDK_BUILD_VITA
++    Vitanum_UpdateBattlePartyWidescreen(battleParty);
++#endif
+ }
+ 
+ static u8 BattlePartyTask_Initialize(BattleParty *battleParty)
+@@ -1046,6 +1056,9 @@ static BOOL BattlePartyTask_FinishTask(SysTask *task, BattleParty *battleParty)
+     if (PaletteData_GetSelectedBuffersMask(battleParty->palette) != 0) {
+         return FALSE;
+     }
++#ifdef SDK_BUILD_VITA
++    Vitanum_BattleSubmenuClear();
++#endif
+ 
+     CleanupMessageLoader(battleParty);
+     BattlePartySprites_CleanupSprites(battleParty);
+@@ -1299,6 +1312,23 @@ static void InitialisePartyPokemon(BattleParty *battleParty)
+ static BOOL CheckPartyPokemonScreenButtonPressed(BattleParty *battleParty)
+ {
+     enum BattlePokemonPartyScreenButton buttonPressed = CheckTouchRectIsPressed(battleParty, sPartyPokemonScreenTouchRects);
++#ifdef SDK_BUILD_VITA
++    if (buttonPressed == TOUCHSCREEN_INPUT_NONE) {
++        int tx = 0, ty = 0;
++        if (Vitanum_BattleSubmenuConsumeTouch(&tx, &ty)) {
++            int hit = Vitanum_BattlePartyHitTest(tx, ty);
++            if (hit == 99) {
++                buttonPressed = BATTLE_POKEMON_PARTY_SCREEN_BUTTON_CANCEL;
++            } else if (hit >= 0 && hit < MAX_PARTY_SIZE && BattlePartyTask_CheckCanPartySlotBeSelected(battleParty, hit) != FALSE) {
++                battleParty->context->selectedPartyIndex = (u8)hit;
++                if (battleParty->cursor) {
++                    SetBattleSubMenuCursorCurrentPosition(battleParty->cursor, (u8)hit);
++                }
++                return TRUE;
++            }
++        }
++    }
++#endif
+ 
+     if (buttonPressed == TOUCHSCREEN_INPUT_NONE) {
+         buttonPressed = BattleSubMenuCursorTick(battleParty->cursor);
+@@ -1328,6 +1358,17 @@ static BOOL CheckPartyPokemonScreenButtonPressed(BattleParty *battleParty)
+ static enum BattleSelectPokemonScreenButton CheckSelectPokemonScreenButtonsPressed(BattleParty *battleParty)
+ {
+     int buttonPressed = CheckTouchRectIsPressed(battleParty, sSelectPokemonScreenTouchRects);
++#ifdef SDK_BUILD_VITA
++    if (buttonPressed == TOUCHSCREEN_INPUT_NONE) {
++        extern int Vitanum_BattleSubmenuConsumeTouch(int *outX, int *outY);
++        extern int Vitanum_BattlePartySubHitTest(int screen, int sx, int sy);
++        int tx = 0, ty = 0;
++        if (Vitanum_BattleSubmenuConsumeTouch(&tx, &ty)) {
++            int hit = Vitanum_BattlePartySubHitTest(BATTLE_PARTY_SCREEN_SELECT_POKEMON, tx, ty);
++            if (hit >= 0) buttonPressed = hit;
++        }
++    }
++#endif
+ 
+     if (buttonPressed == TOUCHSCREEN_INPUT_NONE) {
+         buttonPressed = BattleSubMenuCursorTick(battleParty->cursor);
+@@ -1347,6 +1388,17 @@ static enum BattleSelectPokemonScreenButton CheckSelectPokemonScreenButtonsPress
+ static enum BattlePokemonSummaryScreenButton CheckPokemonSummaryScreenButtonsPressed(BattleParty *battleParty)
+ {
+     int buttonPressed = CheckTouchRectIsPressed(battleParty, sPokemonSummaryScreenTouchRects);
++#ifdef SDK_BUILD_VITA
++    if (buttonPressed == TOUCHSCREEN_INPUT_NONE) {
++        extern int Vitanum_BattleSubmenuConsumeTouch(int *outX, int *outY);
++        extern int Vitanum_BattlePartySubHitTest(int screen, int sx, int sy);
++        int tx = 0, ty = 0;
++        if (Vitanum_BattleSubmenuConsumeTouch(&tx, &ty)) {
++            int hit = Vitanum_BattlePartySubHitTest(BATTLE_PARTY_SCREEN_POKEMON_SUMMARY, tx, ty);
++            if (hit >= 0) buttonPressed = hit;
++        }
++    }
++#endif
+ 
+     if (buttonPressed == TOUCHSCREEN_INPUT_NONE) {
+         buttonPressed = BattleSubMenuCursorTick(battleParty->cursor);
+@@ -1366,6 +1418,17 @@ static enum BattlePokemonSummaryScreenButton CheckPokemonSummaryScreenButtonsPre
+ static enum BattlePokemonMovesScreenButton CheckPokemonMovesScreenButtonsPressed(BattleParty *battleParty)
+ {
+     int buttonPressed = CheckTouchRectIsPressed(battleParty, sPokemonMovesScreenTouchRects);
++#ifdef SDK_BUILD_VITA
++    if (buttonPressed == TOUCHSCREEN_INPUT_NONE) {
++        extern int Vitanum_BattleSubmenuConsumeTouch(int *outX, int *outY);
++        extern int Vitanum_BattlePartySubHitTest(int screen, int sx, int sy);
++        int tx = 0, ty = 0;
++        if (Vitanum_BattleSubmenuConsumeTouch(&tx, &ty)) {
++            int hit = Vitanum_BattlePartySubHitTest(BATTLE_PARTY_SCREEN_POKEMON_MOVES, tx, ty);
++            if (hit >= 0) buttonPressed = hit;
++        }
++    }
++#endif
+ 
+     if (buttonPressed == TOUCHSCREEN_INPUT_NONE) {
+         buttonPressed = BattleSubMenuCursorTick(battleParty->cursor);
+@@ -1385,6 +1448,17 @@ static enum BattlePokemonMovesScreenButton CheckPokemonMovesScreenButtonsPressed
+ static enum BattleMoveSummaryScreenButton CheckMoveSummaryScreenButtonsPressed(BattleParty *battleParty)
+ {
+     int buttonPressed = CheckTouchRectIsPressed(battleParty, sMoveSummaryScreenTouchRects);
++#ifdef SDK_BUILD_VITA
++    if (buttonPressed == TOUCHSCREEN_INPUT_NONE) {
++        extern int Vitanum_BattleSubmenuConsumeTouch(int *outX, int *outY);
++        extern int Vitanum_BattlePartySubHitTest(int screen, int sx, int sy);
++        int tx = 0, ty = 0;
++        if (Vitanum_BattleSubmenuConsumeTouch(&tx, &ty)) {
++            int hit = Vitanum_BattlePartySubHitTest(BATTLE_PARTY_SCREEN_MOVE_SUMMARY, tx, ty);
++            if (hit >= 0) buttonPressed = hit;
++        }
++    }
++#endif
+ 
+     if (buttonPressed == TOUCHSCREEN_INPUT_NONE) {
+         buttonPressed = BattleSubMenuCursorTick(battleParty->cursor);

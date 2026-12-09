@@ -1,0 +1,56 @@
+diff --git a/src/overlay007/shop_menu.c b/src/overlay007/shop_menu.c
+index 1e2f07a9c5667163e6305070c578eb7d21472593..e4977862c41f000d1d5f6f2288f651224694bfa8 100644
+--- a/src/overlay007/shop_menu.c
++++ b/src/overlay007/shop_menu.c
+@@ -502,6 +502,12 @@ static void Shop_InitCamera(FieldSystem *fieldSystem, ShopMenu *shopMenu)
+     shopMenu->camera = Camera_Alloc(HEAP_ID_FIELD2);
+ 
+     Camera_Copy(fieldSystem->camera, shopMenu->camera);
++#ifdef SDK_BUILD_VITA
++    {
++        extern void Vitanum_SetFieldCamera(const void *cam);
++        Vitanum_SetFieldCamera(shopMenu->camera);
++    }
++#endif
+     Camera_SetAsActive(shopMenu->camera);
+ 
+     shopMenu->cameraPosCurr = 0;
+@@ -551,6 +557,12 @@ static void Shop_LoadGraphics(ShopMenu *shopMenu)
+     LoadStandardWindowGraphics(shopMenu->bgConfig, BG_LAYER_MAIN_3, 1 + (18 + 12), FIELD_WINDOW_PALETTE_INDEX, 0, HEAP_ID_FIELD2);
+     LoadMessageBoxGraphics(shopMenu->bgConfig, BG_LAYER_MAIN_3, 1, 10, Options_Frame(shopMenu->options), HEAP_ID_FIELD2);
+     NARC_dtor(narc);
++#ifdef SDK_BUILD_VITA
++    {
++        extern void Vitanum_SetShopScreen(int active);
++        Vitanum_SetShopScreen(TRUE);
++    }
++#endif
+ }
+ 
+ static void Shop_SetBgPriorities(ShopMenu *shopMenu)
+@@ -579,6 +591,12 @@ static void Shop_RestoreBgPriorities(ShopMenu *shopMenu)
+     Bg_SetPriority(BG_LAYER_MAIN_2, shopMenu->bgPriorities[BG_LAYER_MAIN_2]);
+     Bg_SetPriority(BG_LAYER_MAIN_3, shopMenu->bgPriorities[BG_LAYER_MAIN_3]);
+     GXLayers_EngineASetLayers(shopMenu->engineALayers);
++#ifdef SDK_BUILD_VITA
++    {
++        extern void Vitanum_SetShopScreen(int active);
++        Vitanum_SetShopScreen(FALSE);
++    }
++#endif
+ }
+ 
+ static u8 Shop_MoveCamera(ShopMenu *shopMenu)
+@@ -1439,6 +1457,12 @@ static u8 Shop_MoveCameraBack(FieldSystem *fieldSystem, ShopMenu *shopMenu)
+ 
+     Camera_Copy(shopMenu->camera, fieldSystem->camera);
+     Camera_Delete(shopMenu->camera);
++#ifdef SDK_BUILD_VITA
++    {
++        extern void Vitanum_SetFieldCamera(const void *cam);
++        Vitanum_SetFieldCamera(fieldSystem->camera);
++    }
++#endif
+     Camera_SetAsActive(fieldSystem->camera);
+ 
+     Shop_DestroySprites(shopMenu);

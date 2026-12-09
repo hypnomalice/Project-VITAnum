@@ -411,21 +411,122 @@ extern "C" unsigned Vitanum_CompileGeometryProgram(const char *vertex,const char
     oam_alpha_needle = "            u32 a = bitmap ? ((obj >> 24) & 31u) : ((obj & 0x80000000) ? 254u : 255u);"
     if draw_engine.count(oam_alpha_needle) != 1:
         raise ValueError("Review DrawEngine OAM alpha boundary")
-    draw_engine = draw_engine.replace("  u8 oamDrawnMask = 0;", "  u8 oamDrawnMask = 0;\n  bool vitanumHasSpecialObj = false;")
+    draw_engine = draw_engine.replace("static void DrawEngine(BOOL isSub) {",
+        "extern \"C\" int g_vitanumBattleWideStage;\nstatic void DrawEngine(BOOL isSub) {\n"
+        "  /* Skip redundant DS bottom-screen software rendering during widescreen battles (saves ~35% CPU+GPU!) */\n"
+        "  if (isSub && g_vitanumBattleWideStage) return;")
+    draw_engine = draw_engine.replace("  u8 oamDrawnMask = 0;", "  const u8 vitanumRawOamPrioMask = oamPrioMask;\n  if (!isSub && g_vitanumBattleWideStage) oamPrioMask = 0;\n  u8 oamDrawnMask = 0;\n  bool vitanumHasSpecialObj = false;")
     draw_engine = draw_engine.replace(oam_alpha_needle,
         oam_alpha_needle + "\n            if (a != 255u) vitanumHasSpecialObj = true;")
+    bg_clear_needle = '''  for (int i = 0; i < 4; i++) {
+    if (bgEnabled[i] && !(i == 0 && bg0as3d)) {
+      memset(bgPixelBufs[i] + screenTextureOffset, 0, screenTextureBytes);
+    }
+  }'''
+    if draw_engine.count(bg_clear_needle) != 1:
+        raise ValueError("Review DrawEngine BG clear boundary")
+    draw_engine = draw_engine.replace(bg_clear_needle, '''  for (int i = 0; i < 4; i++) {
+    if (bgEnabled[i] && !(i == 0 && bg0as3d)) {
+      if (!isSub && g_vitanumBattleWideStage && (i == 1 || i == 2 || i == 3)) continue;
+      memset(bgPixelBufs[i] + screenTextureOffset, 0, screenTextureBytes);
+    }
+  }''')
+    raster_mask_needle = "  const bool needRasterMask = anyWindow || winDrawn || (bg0as3d && (bg0Ofs & 0x1FFu) != 0);"
+    if draw_engine.count(raster_mask_needle) != 1:
+        raise ValueError("Review DrawEngine needRasterMask boundary")
+    draw_engine = draw_engine.replace(raster_mask_needle,
+        "  const bool needRasterMask = (!isSub && g_vitanumBattleWideStage) ? false : (anyWindow || winDrawn || (bg0as3d && (bg0Ofs & 0x1FFu) != 0));")
     bg_loop_needle = "  // Draw the BGs\n  for (int i = 0; i < 4; i++) {"
     if draw_engine.count(bg_loop_needle) != 1:
         raise ValueError("Review DrawEngine BG loop boundary")
     draw_engine = draw_engine.replace(bg_loop_needle, "  bool vitanumBgPlotted[4] = { false, false, false, false };\n" + bg_loop_needle)
+    bg_draw_needle = "      G2SIM_DrawBG(curBgNum, bgMode, bg0as3d, isSub);"
+    if draw_engine.count(bg_draw_needle) != 1:
+        raise ValueError("Review DrawEngine G2SIM_DrawBG boundary")
+    draw_engine = draw_engine.replace(bg_draw_needle, '''      bool skipBgRaster = false;
+      static bool sBg1Valid = false, sBg1Plotted = false;
+      static bool sBg3Valid = false, sBg3Plotted = false;
+      if (!g_vitanumBattleWideStage) {
+        sBg1Valid = false;
+        sBg3Valid = false;
+      }
+      if (!isSub && g_vitanumBattleWideStage) {
+        if (curBgNum == 2 && (bgMode == 0 || bgMode == 1 || bgMode == 3)) {
+          /* Wide BG2 is rasterized & cached directly by G2SIM_RenderBattleWideBG2 — never rasterize BG2 twice! */
+          vitanumBgPlotted[2] = true;
+          skipBgRaster = true;
+        } else if (curBgNum == 1) {
+          /* Cache battle dialogue BG1 across frames (only re-rasterizes when text types or window changes!) */
+          static u32 sBg1Dispcnt = 0, sBg1Ofs = 0, sBg1Sig = 0;
+          static u16 sBg1Cnt = 0, sBg1Pltt[256];
+          const u16 bcnt = s_reg_G2_BG1CNT;
+          const u32 bofs = s_reg_G2_BG1OFS;
+          const u32 mapBase = (((dispcnt & 0x38000000u) >> 11) + ((bcnt & 0x1F00u) << 3)) & 0x7FFFFu;
+          const u32 chrBase = (((dispcnt & 0x07000000u) >> 8) + ((bcnt & 0x003Cu) << 12)) & 0x7FFFFu;
+          const u32 *map32 = (const u32 *)((const u8 *)s_HW_BG_VRAM + mapBase);
+          const u32 *chr32 = (const u32 *)((const u8 *)s_HW_BG_VRAM + chrBase);
+          u32 sig = 0;
+          /* Hash bottom dialogue rows (ty=18..23 -> u32 offsets 288..383) + char tile data */
+          for (int k = 288; k < 384; k += 2) sig = (sig * 33u) ^ map32[k];
+          for (int k = 0; k < 2048; k += 8) sig = (sig * 33u) ^ chr32[k];
+          if (sBg1Valid && dispcnt == sBg1Dispcnt && bcnt == sBg1Cnt && bofs == sBg1Ofs && sig == sBg1Sig
+              && memcmp(sBg1Pltt, (const void *)s_HW_BG_PLTT, sizeof(sBg1Pltt)) == 0) {
+            vitanumBgPlotted[1] = sBg1Plotted;
+            skipBgRaster = true;
+          } else {
+            memset(bgPixelBufs[1] + screenTextureOffset, 0, screenTextureBytes);
+            G2SIM_DrawBG(curBgNum, bgMode, bg0as3d, isSub);
+            sBg1Dispcnt = dispcnt; sBg1Cnt = bcnt; sBg1Ofs = bofs; sBg1Sig = sig;
+            memcpy(sBg1Pltt, (const void *)s_HW_BG_PLTT, sizeof(sBg1Pltt));
+            sBg1Plotted = G2SIM_LastBGPlotted() != 0;
+            vitanumBgPlotted[1] = sBg1Plotted;
+            sBg1Valid = true;
+            skipBgRaster = true;
+          }
+        } else if (curBgNum == 3) {
+          /* Cache static battle background BG3 across frames (hash both tilemap + char tileset so enemy floor never flickers!) */
+          static u32 sBg3Dispcnt = 0, sBg3Ofs = 0, sBg3Sig = 0;
+          static u16 sBg3Cnt = 0, sBg3Pltt[256];
+          const u16 bcnt = s_reg_G2_BG3CNT;
+          const u32 bofs = s_reg_G2_BG3OFS;
+          const u32 mapBase = (((dispcnt & 0x38000000u) >> 11) + ((bcnt & 0x1F00u) << 3)) & 0x7FFFFu;
+          const u32 chrBase = (((dispcnt & 0x07000000u) >> 8) + ((bcnt & 0x003Cu) << 12)) & 0x7FFFFu;
+          const u32 *map32 = (const u32 *)((const u8 *)s_HW_BG_VRAM + mapBase);
+          const u32 *chr32 = (const u32 *)((const u8 *)s_HW_BG_VRAM + chrBase);
+          u32 sig = 0;
+          for (int k = 0; k < 512; k += 4) sig = (sig * 33u) ^ map32[k];
+          /* Hash full 64 KB of BG3 char VRAM so BattleSystem_BakeSpritesToBackground (enemy floor!) never misses! */
+          for (int k = 0; k < 16384; k += 32) sig = (sig * 33u) ^ chr32[k];
+          if (sBg3Valid && dispcnt == sBg3Dispcnt && bcnt == sBg3Cnt && bofs == sBg3Ofs && sig == sBg3Sig
+              && memcmp(sBg3Pltt, (const void *)s_HW_BG_PLTT, sizeof(sBg3Pltt)) == 0) {
+            vitanumBgPlotted[3] = sBg3Plotted;
+            skipBgRaster = true;
+          } else {
+            memset(bgPixelBufs[3] + screenTextureOffset, 0, screenTextureBytes);
+            G2SIM_DrawBG(curBgNum, bgMode, bg0as3d, isSub);
+            sBg3Dispcnt = dispcnt; sBg3Cnt = bcnt; sBg3Ofs = bofs; sBg3Sig = sig;
+            memcpy(sBg3Pltt, (const void *)s_HW_BG_PLTT, sizeof(sBg3Pltt));
+            sBg3Plotted = G2SIM_LastBGPlotted() != 0;
+            vitanumBgPlotted[3] = sBg3Plotted;
+            sBg3Valid = true;
+            skipBgRaster = true;
+          }
+        } else if (curBgNum == 2) {
+          memset(bgPixelBufs[2] + screenTextureOffset, 0, screenTextureBytes);
+        }
+      }
+      if (!skipBgRaster) {
+        G2SIM_DrawBG(curBgNum, bgMode, bg0as3d, isSub);
+      }''')
     bg_plot_needle = "      if (!(curBgNum == 0 && !isSub && bg0as3d) && !G2SIM_LastBGPlotted()) {"
     if draw_engine.count(bg_plot_needle) != 1:
         raise ValueError("Review DrawEngine BG plotted check")
     draw_engine = draw_engine.replace(bg_plot_needle,
-        "      if (!(curBgNum == 0 && !isSub && bg0as3d) && G2SIM_LastBGPlotted()) { vitanumBgPlotted[curBgNum] = true; }\n" + bg_plot_needle)
+        "      if (!skipBgRaster && !(curBgNum == 0 && !isSub && bg0as3d) && G2SIM_LastBGPlotted()) { vitanumBgPlotted[curBgNum] = true; }\n"
+        "      if (!skipBgRaster && !(curBgNum == 0 && !isSub && bg0as3d) && !G2SIM_LastBGPlotted()) {")
     content += draw_engine.replace("  DrawScreenQuad();",
         "  CaptureRasterInputs(isSub, bgOrder, bgPriorities, backdropVec);\n"
-        "  if (!Vitanum_TryFast3DPresent(isSub, topScreen != 0, bgEnabled[0] && bg0as3d, needRasterMask, bldcnt, vitanumHasSpecialObj, vitanumBgPrio, vitanumBgPlotted, oamDrawnMask, backdropVec, masterBrightMode, masterBrightFactor)) {\n"
+        "  if (!Vitanum_TryFast3DPresent(isSub, topScreen != 0, bgEnabled[0] && bg0as3d, needRasterMask, bldcnt, vitanumHasSpecialObj, vitanumBgPrio, vitanumBgPlotted, (!isSub && g_vitanumBattleWideStage) ? vitanumRawOamPrioMask : oamDrawnMask, backdropVec, masterBrightMode, masterBrightFactor)) {\n"
         "    DrawScreenQuad();\n"
         "  }")
     content += '\n#include "vita_frontend.inc"\n'

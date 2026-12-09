@@ -1,8 +1,39 @@
 /* Display geometry and input ownership shared by renderer and game adapter. */
+#include <stdlib.h>
 #include "battle_controls.h"
 static VitanumBattleControls sControls;
+static VitanumBattleSubmenu sSubmenu;
+static int sSubmenuTouchHeld, sSubmenuPendingTouch, sSubmenuTouchX, sSubmenuTouchY;
 static int sTouchHeld,sPending=-1;
 VitanumBattleControls *Vitanum_BattleControls(void) { return &sControls; }
+VitanumBattleSubmenu *Vitanum_BattleSubmenu(void) { return &sSubmenu; }
+uint32_t *Vitanum_BattleSubmenuPixels(void) {
+    if (!sSubmenu.pixels) {
+        sSubmenu.pixels = (uint32_t *)calloc((size_t)VITANUM_SUBMENU_W * VITANUM_SUBMENU_H, sizeof(uint32_t));
+    }
+    return sSubmenu.pixels;
+}
+void Vitanum_BattleSubmenuClear(void) {
+    sSubmenu.active = VITANUM_SUBMENU_NONE;
+    sSubmenuPendingTouch = 0;
+}
+void Vitanum_BattleSubmenuTouch(int x, int y) {
+    int down = (x >= 0 && y >= 0);
+    int pressed = down && !sSubmenuTouchHeld;
+    sSubmenuTouchHeld = down;
+    if (pressed && sSubmenu.active != VITANUM_SUBMENU_NONE) {
+        sSubmenuTouchX = x;
+        sSubmenuTouchY = y;
+        sSubmenuPendingTouch = 1;
+    }
+}
+int Vitanum_BattleSubmenuConsumeTouch(int *outX, int *outY) {
+    if (!sSubmenuPendingTouch) return 0;
+    sSubmenuPendingTouch = 0;
+    if (outX) *outX = sSubmenuTouchX;
+    if (outY) *outY = sSubmenuTouchY;
+    return 1;
+}
 void Vitanum_BattleControlsSetDockMode(int enabled) {
     int want=!!enabled;
     if (sControls.dockMode!=want) { sControls.dockMode=want; ++sControls.revision; }
@@ -55,18 +86,17 @@ int Vitanum_BattleControlsOpen(unsigned mode,unsigned allowed,uintptr_t owner,in
     return changed;
 }
 static void DockTouch(int x,int y) {
-    /* Concept B Bottom Command Zone occupies y = 418..543 (exact 960x126 1:1 pixels). */
-    if (y<418 || y>=544 || x<0 || x>=960) return;
-    int dy=y-418;
+    /* Bottom Command Zone occupies y = 420..543 (exact 960x124 1:1 pixels). */
+    if (y<420 || y>=544 || x<0 || x>=960) return;
+    int dy=y-420;
     int footer=Vitanum_BattleFooterIndex(sControls.mode);
     if (sControls.mode==VITANUM_BATTLE_ACTIONS) {
-        /* Right 2x2 Platinum Command Window: x=580..951, dy=6..119
-         * [0: FIGHT (top-left)]    [1: BAG (top-right)]
-         * [2: POKEMON (bot-left)]  [3: RUN (bot-right)] */
-        if (x>=580 && x<952 && dy>=6 && dy<120) {
-            int col=(x>=766) ? 1 : 0;
-            int row=(dy>=63) ? 1 : 0;
-            int cell=row*2+col;
+        /* Classic Emerald 2x2 Action Grid filling right half (x=532..952, dy=2..122):
+         * cell 0=FIGHT (TL), 1=BAG (TR), 2=POKEMON (BL), 3=RUN (BR) */
+        int col = (x>=532 && x<739) ? 0 : (x>=745 && x<952) ? 1 : -1;
+        int row = (dy>=2 && dy<59) ? 0 : (dy>=65 && dy<122) ? 1 : -1;
+        if (col>=0 && row>=0) {
+            int cell = row*2 + col;
             if (enabled(cell)) {
                 sControls.focus=(unsigned)cell; ++sControls.revision;
                 sPending=Vitanum_BattleCellIndex(sControls.mode,cell);
@@ -75,38 +105,39 @@ static void DockTouch(int x,int y) {
         return;
     }
     if (sControls.mode==VITANUM_BATTLE_MOVES) {
-        /* Right info window bottom-right BACK area: x=850..951, dy=6..44 */
-        if (footer>=0 && (sControls.allowed&(1u<<footer)) && x>=840 && x<952 && dy>=6 && dy<48) {
-            sPending=footer; ++sControls.revision;
-            return;
-        }
-        /* Left 2x2 Platinum Move Window: x=8..623, dy=6..119 */
-        if (x>=8 && x<624 && dy>=6 && dy<120) {
-            int col=(x>=316) ? 1 : 0;
-            int row=(dy>=63) ? 1 : 0;
-            int cell=row*2+col;
+        /* Classic Emerald 2x2 Move Grid filling left side (x=8..604, dy=2..122) */
+        int col = (x>=8 && x<303) ? 0 : (x>=309 && x<604) ? 1 : -1;
+        int row = (dy>=2 && dy<59) ? 0 : (dy>=65 && dy<122) ? 1 : -1;
+        if (col>=0 && row>=0) {
+            int cell = row*2 + col;
             if (enabled(cell)) {
-                /* Touch safeguard: first tap highlights & shows PP/Type/PWR; second tap confirms! */
-                if (sControls.focus==(unsigned)cell) {
-                    sPending=Vitanum_BattleCellIndex(sControls.mode,cell);
-                } else {
-                    sControls.focus=(unsigned)cell;
-                    ++sControls.revision;
-                }
+                sControls.focus=(unsigned)cell; ++sControls.revision;
+                sPending=Vitanum_BattleCellIndex(sControls.mode,cell);
             }
         }
         return;
     }
-    /* Targets / Choices / Pal Park / Stop: horizontal cells inside y=418..543 */
-    if (footer>=0 && (sControls.allowed&(1u<<footer)) && x>=832 && x<952 && dy>=6 && dy<48) {
+    if (sControls.mode==VITANUM_BATTLE_CHOICES) {
+        /* Stacked YES (top) / NO (bottom) on right side (x=548..940, dy=2..122) */
+        if (x>=548 && x<940) {
+            int cell = (dy>=2 && dy<59) ? 0 : (dy>=65 && dy<122) ? 1 : -1;
+            if (cell>=0 && enabled(cell)) {
+                sControls.focus=(unsigned)cell; ++sControls.revision;
+                sPending=Vitanum_BattleCellIndex(sControls.mode,cell);
+            }
+        }
+        return;
+    }
+    /* Targets / Pal Park / Stop: horizontal cells inside y=420..543 */
+    if (footer>=0 && (sControls.allowed&(1u<<footer)) && x>=832 && x<948 && dy>=4 && dy<44) {
         sPending=footer; ++sControls.revision;
         return;
     }
     int count=Vitanum_BattleCellCount(sControls.mode);
-    if (dy>=52 && dy<120 && count>0) {
-        int gap=8, w=(944-gap*(count-1))/count;
+    if (dy>=48 && dy<120 && count>0) {
+        int gap=8, w=(920-gap*(count-1))/count;
         for (int i=0;i<count;++i) {
-            int bx=8+i*(w+gap);
+            int bx=20+i*(w+gap);
             if (x>=bx && x<bx+w && enabled(i)) {
                 sControls.focus=(unsigned)i; ++sControls.revision;
                 sPending=Vitanum_BattleCellIndex(sControls.mode,i);
@@ -146,22 +177,26 @@ void Vitanum_BattleControlsFocus(int index) {
 static int DockInput(unsigned pressed,int canCancelAction) {
     int old=(int)sControls.focus,next=old;
     if (sControls.mode==VITANUM_BATTLE_ACTIONS || sControls.mode==VITANUM_BATTLE_MOVES) {
-        /* Natural 2x2 Pokémon RPG grid navigation:
-         * [0] [1]
-         * [2] [3] */
-        if (pressed&0x40) { /* UP */
-            int cand=(old>=2) ? (old-2) : old;
-            if (enabled(cand)) next=cand;
-        } else if (pressed&0x80) { /* DOWN */
-            int cand=(old<2) ? (old+2) : old;
-            if (enabled(cand)) next=cand;
-            else if (old<2 && enabled((old^1)+2)) next=(old^1)+2;
-        } else if (pressed&0x20) { /* LEFT */
-            int cand=old&~1;
-            if (enabled(cand)) next=cand;
+        /* Classic Emerald 2x2 grid navigation: Left/Right = column, Up/Down = row */
+        if (pressed&0x20) { /* LEFT */
+            int cand = old & ~1;
+            if (enabled(cand)) next = cand;
         } else if (pressed&0x10) { /* RIGHT */
-            int cand=old|1;
-            if (enabled(cand)) next=cand;
+            int cand = old | 1;
+            if (enabled(cand)) next = cand;
+        } else if (pressed&0x40) { /* UP */
+            int cand = old & ~2;
+            if (enabled(cand)) next = cand;
+        } else if (pressed&0x80) { /* DOWN */
+            int cand = old | 2;
+            if (enabled(cand)) next = cand;
+        }
+    } else if (sControls.mode==VITANUM_BATTLE_CHOICES) {
+        /* Stacked YES / NO: Up/Left selects YES (0), Down/Right selects NO (1) */
+        if (pressed&(0x40|0x20)) {
+            if (enabled(0)) next = 0;
+        } else if (pressed&(0x80|0x10)) {
+            if (enabled(1)) next = 1;
         }
     } else {
         int count=Vitanum_BattleCellCount(sControls.mode);
@@ -213,4 +248,79 @@ int Vitanum_BattleControlsInput(unsigned pressed,int canCancelAction) {
     }
     if ((pressed&1) && enabled(sControls.focus)) return Vitanum_BattleCellIndex(sControls.mode,sControls.focus);
     return -1;
+}
+
+/* Compose symmetric double-ended pointed healthboxes (<-- HP [====] -->) directly
+ * from each live healthbox's own native pointed end in prio=0 OAM (330x144 RGBA). */
+void Vitanum_BattleSetPlayerFloor(const uint32_t *rgba128x64) {
+    if (!rgba128x64) { sControls.playerFloorActive=0; return; }
+    for (int i=0;i<VITANUM_FLOOR_W*VITANUM_FLOOR_H;++i) sControls.playerFloorPixels[i]=rgba128x64[i];
+    sControls.playerFloorActive=1;
+    sControls.playerFloorOffsetX=984;
+    ++sControls.playerFloorRevision;
+}
+void Vitanum_BattleSetPlayerFloorOffset(int offsetX) {
+    sControls.playerFloorOffsetX = offsetX;
+}
+void Vitanum_BattleSetPlayerFloorVisible(int visible) {
+    sControls.playerFloorActive = visible ? 1 : 0;
+}
+void Vitanum_BattleSyncHealthbox(int slot,int active,int isPlayer,int x,int y,int halfH) {
+    if (slot<0 || slot>=4) return;
+    sControls.healthboxes[slot].active=active;
+    sControls.healthboxes[slot].isPlayer=isPlayer;
+    sControls.healthboxes[slot].x=x;
+    sControls.healthboxes[slot].y=y;
+    sControls.healthboxes[slot].halfH=halfH;
+}
+void Vitanum_ApplySymmetricHealthboxCaps(uint8_t *prio0Wide330x144) {
+    if (!prio0Wide330x144) return;
+    uint32_t *px=(uint32_t *)prio0Wide330x144;
+    for (int k=0;k<4;++k) {
+        const VitanumHealthboxInfo *hb=&sControls.healthboxes[k];
+        if (!hb->active) continue;
+        int wideCx=hb->x+37;
+        int y0=hb->y-hb->halfH;
+        int y1=hb->y+hb->halfH;
+        if (y0<0) y0=0;
+        if (y1>144) y1=144;
+        for (int y=y0;y<y1;++y) {
+            int rowIdx=143-y;
+            uint32_t *row=px+rowIdx*330;
+            if (!hb->isPlayer) {
+                /* Enemy healthbox: find rightmost opaque pixel of this plate (the pointed tail tip)
+                 * and mirror its 15px pointed cap onto the open left edge! */
+                int openL=wideCx-58;
+                int rightTip=wideCx+64;
+                if (openL<15 || openL>=330) continue;
+                if (rightTip>=330) rightTip=329;
+                /* Only mirror rows where the open left edge actually has plate pixels */
+                if ((row[openL]&0xFF000000u)==0) continue;
+                for (int d=0;d<15;++d) {
+                    int srcX=rightTip-14+d;
+                    int dstX=openL-1-d;
+                    if (srcX>=0 && srcX<330 && dstX>=0 && dstX<330) {
+                        uint32_t c=row[srcX];
+                        if (c&0xFF000000u) row[dstX]=c;
+                    }
+                }
+            } else {
+                /* Player healthbox: mirror full 20px left end-cap (vertical white/charcoal/olive wall
+                 * at wideCx-47 + pointed <-- tail at wideCx-64..50) flush onto the open right edge! */
+                int openR=wideCx+63;
+                int leftTip=wideCx-64;
+                if (openR<0 || openR>=310) continue;
+                if (leftTip<0) leftTip=0;
+                if ((row[openR]&0xFF000000u)==0 && (row[openR-2]&0xFF000000u)==0) continue;
+                for (int d=0;d<20;++d) {
+                    int srcX=leftTip+19-d;
+                    int dstX=openR-1+d;
+                    if (srcX>=0 && srcX<330 && dstX>=0 && dstX<330) {
+                        uint32_t c=row[srcX];
+                        if (c&0xFF000000u) row[dstX]=c;
+                    }
+                }
+            }
+        }
+    }
 }

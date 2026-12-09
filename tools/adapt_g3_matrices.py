@@ -4,6 +4,7 @@
 def adapt_matrices(text):
     marker='static void calculateClipMatrix()\n{'
     declarations='''#include "g3_matrix.h"
+extern "C" int g_vitanumBattleWideStage;
 static bool Vitanum_UseHardwareMatrices() {
     static const bool enabled=[]() {
         FILE *flag=fopen("g3-hardware-matrices.enabled","rb");
@@ -51,6 +52,7 @@ static inline void calculateClipMatrix() {
         const fx32 vx = *x, vy = *y, vz = *z;
         const fx32 (*m)[4] = currentClipMatrix.nums;
         *x = (fx32)((((s64)vx * m[0][0] + 0x800LL) >> 12) + (((s64)vy * m[1][0] + 0x800LL) >> 12) + (((s64)vz * m[2][0] + 0x800LL) >> 12) + m[3][0]);
+        if (g_vitanumBattleWideStage) *x = (fx32)(((s64)(*x) * 3177LL) >> 12);
         *y = (fx32)((((s64)vx * m[0][1] + 0x800LL) >> 12) + (((s64)vy * m[1][1] + 0x800LL) >> 12) + (((s64)vz * m[2][1] + 0x800LL) >> 12) + m[3][1]);
         *z = (fx32)((((s64)vx * m[0][2] + 0x800LL) >> 12) + (((s64)vy * m[1][2] + 0x800LL) >> 12) + (((s64)vz * m[2][2] + 0x800LL) >> 12) + m[3][2]);
         *w = (fx32)((((s64)vx * m[0][3] + 0x800LL) >> 12) + (((s64)vy * m[1][3] + 0x800LL) >> 12) + (((s64)vz * m[2][3] + 0x800LL) >> 12) + m[3][3]);

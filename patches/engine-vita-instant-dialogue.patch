@@ -2,7 +2,7 @@ diff --git a/src/text.c b/src/text.c
 index 0d8040c092548056c75cef20368c57465d0de318..eb54bfbfdeaa1c05bfe191baf71e3b5d9df673f6 100644
 --- a/src/text.c
 +++ b/src/text.c
-@@ -30,6 +30,11 @@
+@@ -30,6 +30,11 @@ static const FontAttributes *sFontAttributesPtr = NULL;
  
  static u8 sPausePrinter = FALSE;
  static SysTask *sTextPrinterTasks[MAX_TEXT_PRINTERS] = { 0 };
@@ -14,7 +14,7 @@ index 0d8040c092548056c75cef20368c57465d0de318..eb54bfbfdeaa1c05bfe191baf71e3b5d
  static u16 sFontHalfRowLookupTable[4 * 4 * 4 * 4];
  static u16 sBgColor, sFgColor, sShadowColor;
  
-@@ -76,6 +81,9 @@
+@@ -76,6 +81,9 @@ static void Text_DestroyPrinterTask(u8 printerID)
  
  static BOOL Text_IsPrinterTaskActive(u8 printerID)
  {
@@ -24,7 +24,7 @@ index 0d8040c092548056c75cef20368c57465d0de318..eb54bfbfdeaa1c05bfe191baf71e3b5d
      return sTextPrinterTasks[printerID] != NULL;
  }
  
-@@ -83,6 +91,9 @@
+@@ -83,6 +91,9 @@ void Text_ResetAllPrinters()
  {
      for (int i = 0; i < MAX_TEXT_PRINTERS; i++) {
          sTextPrinterTasks[i] = NULL;
@@ -34,7 +34,7 @@ index 0d8040c092548056c75cef20368c57465d0de318..eb54bfbfdeaa1c05bfe191baf71e3b5d
      }
  }
  
-@@ -93,6 +104,9 @@
+@@ -93,6 +104,9 @@ u8 Text_IsPrinterActive(u8 printerID)
  
  void Text_RemovePrinter(u8 printerID)
  {
@@ -44,7 +44,7 @@ index 0d8040c092548056c75cef20368c57465d0de318..eb54bfbfdeaa1c05bfe191baf71e3b5d
      Text_DestroyPrinterTask(printerID);
  }
  
-@@ -195,9 +209,16 @@
+@@ -195,9 +209,16 @@ u8 Text_AddPrinter(const TextPrinterTemplate *template, u32 renderDelay, TextPri
      Text_ZeroPrinterIconGfx(printer);
  
      if (renderDelay != TEXT_SPEED_NO_TRANSFER && renderDelay != TEXT_SPEED_INSTANT) {
@@ -61,7 +61,7 @@ index 0d8040c092548056c75cef20368c57465d0de318..eb54bfbfdeaa1c05bfe191baf71e3b5d
          return printer->id;
      }
  
-@@ -233,6 +254,29 @@
+@@ -233,6 +254,29 @@ static void SysTask_RunTextPrinter(SysTask *task, void *data)
  
      TextPrinter *printer = (TextPrinter *)data;
  

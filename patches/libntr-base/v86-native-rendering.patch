@@ -1,0 +1,1536 @@
+diff --git a/include/simulator/sim.h b/include/simulator/sim.h
+index 3bf23ec0c4a349399469cb3b4d7e1dd77e83119f..306b3bba2572e44bcaa36eb0d02544b4867d0af7 100644
+--- a/include/simulator/sim.h
++++ b/include/simulator/sim.h
+@@ -31,8 +31,10 @@
+ 	u32 posPreLoop;
+ 	u32 posInLoop;
+ 	u32 pos;
++#ifndef __vita__
+ 	u8 stream[500000];
+ 	u8 resampStream[1800000];
++#endif
+ 	SDL_AudioStream * sdlStream;
+ 	u32 streamSampleRate;
+ 	double pitchRatio;
+diff --git a/libraries/sim/src/g3_draw.cpp b/libraries/sim/src/g3_draw.cpp
+index be4871550d7dfb63e4f2de6589706eed09f0ea5a..e312cff60f84e72c614933270be7b71a5c2cc019 100644
+--- a/libraries/sim/src/g3_draw.cpp
++++ b/libraries/sim/src/g3_draw.cpp
+@@ -73,10 +73,12 @@
+ static u32 TextureChecksum(u8 *data, size_t size)
+ {
+     auto &cached = sChecksumCache[data];
++    if (cached.lastFrame == sTextureCacheFrame && cached.content.size() == size) {
++        return cached.crc;
++    }
+     cached.lastFrame = sTextureCacheFrame;
+     // VRAM can be written by animation, DMA or a neighbouring-area texture
+-    // swap. Compare the bytes every time; an address alone is not a cache key.
+-    // libc's block comparison is much cheaper than serial CRC on every draw.
++    // swap between frames. Verify once per frame; reuse within the same frame.
+     if (cached.content.size() != size || memcmp(cached.content.data(), data, size) != 0) {
+         sChecksumCacheBytes -= cached.content.size();
+         cached.content.assign(data, data + size);
+@@ -339,6 +341,50 @@
+             }
+         }
+     }
++}
++
++struct G3UniformLocs {
++    GLuint program = 0;
++    GLint myTexture = -1;
++    GLint useTexture = -1;
++    GLint polygonMode = -1;
++    GLint useWBuffer = -1;
++    GLint useFog = -1;
++    GLint fogColor = -1;
++    GLint fogDepthBoundary = -1;
++    GLint fogDensity = -1;
++};
++
++static const G3UniformLocs &GetG3UniformLocs(GLuint program)
++{
++    static G3UniformLocs cache[4];
++    for (int i = 0; i < 4; ++i) {
++        if (cache[i].program == program) {
++            return cache[i];
++        }
++        if (cache[i].program == 0) {
++            cache[i].program = program;
++            cache[i].myTexture = glGetUniformLocation(program, "myTexture");
++            cache[i].useTexture = glGetUniformLocation(program, "useTexture");
++            cache[i].polygonMode = glGetUniformLocation(program, "polygonMode");
++            cache[i].useWBuffer = glGetUniformLocation(program, "useWBuffer");
++            cache[i].useFog = glGetUniformLocation(program, "useFog");
++            cache[i].fogColor = glGetUniformLocation(program, "fogColor");
++            cache[i].fogDepthBoundary = glGetUniformLocation(program, "fogDepthBoundary");
++            cache[i].fogDensity = glGetUniformLocation(program, "fogDensity");
++            return cache[i];
++        }
++    }
++    cache[0].program = program;
++    cache[0].myTexture = glGetUniformLocation(program, "myTexture");
++    cache[0].useTexture = glGetUniformLocation(program, "useTexture");
++    cache[0].polygonMode = glGetUniformLocation(program, "polygonMode");
++    cache[0].useWBuffer = glGetUniformLocation(program, "useWBuffer");
++    cache[0].useFog = glGetUniformLocation(program, "useFog");
++    cache[0].fogColor = glGetUniformLocation(program, "fogColor");
++    cache[0].fogDepthBoundary = glGetUniformLocation(program, "fogDepthBoundary");
++    cache[0].fogDensity = glGetUniformLocation(program, "fogDensity");
++    return cache[0];
+ }
+ 
+ void G3SIM_FlushArray()
+@@ -423,8 +469,9 @@
+                 return;
+             }
+             // Both the palette contents and per-block descriptors affect the decoded image.
++            // Never cache compressedDescriptors by pointer because it is a temporary vector.
+             paletteCRC = TextureChecksum(vramPltt, paletteBytes);
+-            textureCRC ^= TextureChecksum((u8 *)compressedDescriptors.data(), count * sizeof(u16));
++            textureCRC ^= SIM_crc32buf((u8 *)compressedDescriptors.data(), count * sizeof(u16));
+         }
+ 
+ 
+@@ -487,34 +534,32 @@
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
+             !s_texImageParam.repeatT ? GL_CLAMP_TO_EDGE : s_texImageParam.flipT ? GL_MIRRORED_REPEAT : GL_REPEAT);
+ 
+-		GLint texUnitLoc = glGetUniformLocation(g3shaderProgramID, "myTexture");
++        const G3UniformLocs &uLocs = GetG3UniformLocs(g3shaderProgramID);
+ 		//set texture 0 in the shader
+-		glProgramUniform1i(g3shaderProgramID, texUnitLoc , 0);
++		glProgramUniform1i(g3shaderProgramID, uLocs.myTexture, 0);
+ 
+ 		//Enable texture in the shader
+-		glProgramUniform1i(g3shaderProgramID, glGetUniformLocation(g3shaderProgramID, "useTexture") , 1);
++		glProgramUniform1i(g3shaderProgramID, uLocs.useTexture, 1);
+ 	}
+ 	else
+ 	{
+ 		//Disable texture in the shader
+-		glProgramUniform1i(g3shaderProgramID, glGetUniformLocation(g3shaderProgramID, "useTexture") , 0);							
+-	}
+-
++		glProgramUniform1i(g3shaderProgramID, GetG3UniformLocs(g3shaderProgramID).useTexture, 0);							
++	}
++
++	const G3UniformLocs &uLocs = GetG3UniformLocs(g3shaderProgramID);
+ 	// Set the polygon mode in the shader
+-	GLint polygonModeLoc = glGetUniformLocation(g3shaderProgramID, "polygonMode");
+-	glProgramUniform1i(g3shaderProgramID, polygonModeLoc , s_curPolygonAttr.polygonMode);
+-    glProgramUniform1i(g3shaderProgramID, glGetUniformLocation(g3shaderProgramID, "useWBuffer"), s_SIM_useWBuffer);
++	glProgramUniform1i(g3shaderProgramID, uLocs.polygonMode, s_curPolygonAttr.polygonMode);
++    glProgramUniform1i(g3shaderProgramID, uLocs.useWBuffer, s_SIM_useWBuffer);
+ 
+ 	// Set the fog attributes in the shader
+-	GLint useFogLoc = glGetUniformLocation(g3shaderProgramID, "useFog");
+ 	int useFog = getbit(s_reg_G3X_DISP3DCNT, 7);
+ 	if(!s_curPolygonAttr.fogEnable) {
+ 		useFog = 0;
+ 	}
+-	glProgramUniform1i(g3shaderProgramID, useFogLoc , useFog);
++	glProgramUniform1i(g3shaderProgramID, uLocs.useFog, useFog);
+ 	if(useFog) {
+ 		// Fog color
+-		GLint fogColorLoc = glGetUniformLocation(g3shaderProgramID, "fogColor");
+ 		u32 fogRed = s_reg_G3X_FOG_COLOR & 0b11111;
+ 		u32 fogGreen = (s_reg_G3X_FOG_COLOR >> 5) & 0b11111;
+ 		u32 fogBlue = (s_reg_G3X_FOG_COLOR >> 10) & 0b11111;
+@@ -523,7 +568,7 @@
+ 		float fogGreenF = (float)fogGreen / 32.0f;
+ 		float fogBlueF = (float)fogBlue / 32.0f;
+ 		float fogAlphaF = (float)fogAlpha / 32.0f;
+-		glProgramUniform4f(g3shaderProgramID, fogColorLoc, fogRedF, fogGreenF, fogBlueF, fogAlphaF);
++		glProgramUniform4f(g3shaderProgramID, uLocs.fogColor, fogRedF, fogGreenF, fogBlueF, fogAlphaF);
+ 
+ 
+ 		u32 fogShift = (s_reg_G3X_DISP3DCNT >> 8) & 0b1111;
+@@ -543,11 +588,8 @@
+ 			fogDensity[i] = (float)fogTablePtr[i] / 127.0f;
+ 		}
+ 
+-		GLint fogDepthBoundaryLoc = glGetUniformLocation(g3shaderProgramID, "fogDepthBoundary");
+-		glProgramUniform1fv(g3shaderProgramID, fogDepthBoundaryLoc, 32, fogDepthBoundary);
+-
+-		GLint fogDensityLoc = glGetUniformLocation(g3shaderProgramID, "fogDensity");
+-		glProgramUniform1fv(g3shaderProgramID, fogDensityLoc, 32, fogDensity);
++		glProgramUniform1fv(g3shaderProgramID, uLocs.fogDepthBoundary, 32, fogDepthBoundary);
++		glProgramUniform1fv(g3shaderProgramID, uLocs.fogDensity, 32, fogDensity);
+ 	}
+ 
+ 
+@@ -603,16 +645,17 @@
+ 	for (auto &drawItem : s_G3DrawItemList) {
+ 		g3_draw_item_t * item = &drawItem;
+         ApplyPolygonState(item->polygonAttr, true);
+-        glProgramUniform1i(g3shaderProgramID, glGetUniformLocation(g3shaderProgramID, "useWBuffer"), item->useWBuffer);
+-        glProgramUniform1i(g3shaderProgramID, glGetUniformLocation(g3shaderProgramID, "useFog"),
++        const G3UniformLocs &uLocs = GetG3UniformLocs(g3shaderProgramID);
++        glProgramUniform1i(g3shaderProgramID, uLocs.useWBuffer, item->useWBuffer);
++        glProgramUniform1i(g3shaderProgramID, uLocs.useFog,
+             getbit(s_reg_G3X_DISP3DCNT, 7) && item->polygonAttr.fogEnable);
+ 		if(item->textureId != 0){
+ 			glActiveTexture(GL_TEXTURE0);
+ 			glBindTexture(GL_TEXTURE_2D, item->textureId);
+ 			//Enable texture in the shader
+-			glProgramUniform1i(g3shaderProgramID, glGetUniformLocation(g3shaderProgramID, "useTexture") , 1);
++			glProgramUniform1i(g3shaderProgramID, uLocs.useTexture, 1);
+ 		} else {
+-			glProgramUniform1i(g3shaderProgramID, glGetUniformLocation(g3shaderProgramID, "useTexture") , 0);
++			glProgramUniform1i(g3shaderProgramID, uLocs.useTexture, 0);
+ 		}
+ 
+ 		if (!item->texImageParam.repeatS) {
+@@ -636,8 +679,7 @@
+ 		}
+ 
+ 		// Set the polygon mode in the shader
+-		GLint polygonModeLoc = glGetUniformLocation(g3shaderProgramID, "polygonMode");
+-		glProgramUniform1i(g3shaderProgramID, polygonModeLoc, item->polygonAttr.polygonMode);
++		glProgramUniform1i(g3shaderProgramID, uLocs.polygonMode, item->polygonAttr.polygonMode);
+ 
+         DrawVertices(s_G3DeferredVertices.data() + item->firstVertex, item->vertsCount);
+ 
+diff --git a/libraries/sim/src/g3_handler.cpp b/libraries/sim/src/g3_handler.cpp
+index 2efc4c3998612595ab11d3fcf159f5054d8fd2a0..50a68d56826425861c5e8a50e0c4fdd886a24e9f 100644
+--- a/libraries/sim/src/g3_handler.cpp
++++ b/libraries/sim/src/g3_handler.cpp
+@@ -290,6 +290,9 @@
+ {
+     return &s_vectorStack;
+ }
++
++#undef FX_Mul
++#define FX_Mul(a, b) ((fx32)(((s64)(a) * (s64)(b) + 0x800LL) >> 12))
+ 
+ //Calculate the clip matrix
+ //Multiply the PositionMatrix * ProjectionMatrix
+@@ -1291,73 +1294,49 @@
+ 
+ void G3SIM_Normal(u32 data)
+ {
+-    u8 vecX = (data & 0b1111111111);
+-    u8 vecXSign = (vecX & 0b1000000000) >> 9;
+-    vecX = vecX & 0b111111111;
+-    u8 vecY = (data & 0b11111111110000000000) >> 10;
+-    u8 vecYSign = (vecY & 0b1000000000) >> 9;
+-    vecY = vecY & 0b111111111;
+-    u8 vecZ = (data & 0b111111111100000000000000000000) >> 20;
+-    u8 vecZSign = (vecZ & 0b1000000000) >> 9;
+-    vecZ = vecZ & 0b111111111;
+-
+-    float normalVectorIn[3];
+-    // Should get us a number from -1 to 1
+-    normalVectorIn[0] = (float)vecX / 511.0f;
+-    if(vecXSign) {
+-        normalVectorIn[0] = normalVectorIn[0] * -1.0f;
+-    }
+-    normalVectorIn[1] = (float)vecY / 511.0f;
+-    if(vecYSign) {
+-        normalVectorIn[1] = normalVectorIn[1] * -1.0f;
+-    }
+-    normalVectorIn[2] = (float)vecZ / 511.0f;
+-    if(vecZSign) {
+-        normalVectorIn[2] = normalVectorIn[2] * -1.0f;
+-    }
+-
+-    //Multiply by the vector matrix
+-    float normalVector[3];
+-    normalVector[0] = (normalVectorIn[0] * FX_FX32_TO_F32(currentVectorMatrix.nums[0][0]))
+-                    + (normalVectorIn[1] * FX_FX32_TO_F32(currentVectorMatrix.nums[1][0]))
+-                    + (normalVectorIn[2] * FX_FX32_TO_F32(currentVectorMatrix.nums[2][0]));
+-    
+-    normalVector[1] = (normalVectorIn[0] * FX_FX32_TO_F32(currentVectorMatrix.nums[0][1]))
+-                    + (normalVectorIn[1] * FX_FX32_TO_F32(currentVectorMatrix.nums[1][1]))
+-                    + (normalVectorIn[2] * FX_FX32_TO_F32(currentVectorMatrix.nums[2][1]));
+-
+-    normalVector[2] = (normalVectorIn[0] * FX_FX32_TO_F32(currentVectorMatrix.nums[0][2]))
+-                    + (normalVectorIn[1] * FX_FX32_TO_F32(currentVectorMatrix.nums[1][2]))
+-                    + (normalVectorIn[2] * FX_FX32_TO_F32(currentVectorMatrix.nums[2][2]));
+-
+-    // Calculate the color
+-
+-    float color[3] = {};
+-
+-    color[0] = (float)s_g3EmissionColor[0] / 255.0f;
+-    color[1] = (float)s_g3EmissionColor[1] / 255.0f;
+-    color[2] = (float)s_g3EmissionColor[2] / 255.0f;
+-
+-    for(int lightNum=0; lightNum<4; lightNum++) {
+-        if((s_curPolygonAttr.lightFlag >> lightNum) & 1)
+-        {
+-            // Light is enabled
+-
+-            //Multiply light vector by vector matrix
+-            float lightVector[3];
+-            lightVector[0] = (s_G3LightVector[lightNum][0] * FX_FX32_TO_F32(currentVectorMatrix.nums[0][0]))
+-                           + (s_G3LightVector[lightNum][1] * FX_FX32_TO_F32(currentVectorMatrix.nums[1][0]))
+-                           + (s_G3LightVector[lightNum][2] * FX_FX32_TO_F32(currentVectorMatrix.nums[2][0]));
+-
+-            lightVector[1] = (s_G3LightVector[lightNum][0] * FX_FX32_TO_F32(currentVectorMatrix.nums[0][1]))
+-                           + (s_G3LightVector[lightNum][1] * FX_FX32_TO_F32(currentVectorMatrix.nums[1][1]))
+-                           + (s_G3LightVector[lightNum][2] * FX_FX32_TO_F32(currentVectorMatrix.nums[2][1]));
+-
+-            lightVector[2] = (s_G3LightVector[lightNum][0] * FX_FX32_TO_F32(currentVectorMatrix.nums[0][2]))
+-                           + (s_G3LightVector[lightNum][1] * FX_FX32_TO_F32(currentVectorMatrix.nums[1][2]))
+-                           + (s_G3LightVector[lightNum][2] * FX_FX32_TO_F32(currentVectorMatrix.nums[2][2]));
+-
+-            //Calculate Diffuse level
++    const float inv511 = 1.0f / 511.0f;
++    const float inv255 = 1.0f / 255.0f;
++    u32 vecX = data & 0x1FFu;
++    u32 vecY = (data >> 10) & 0x1FFu;
++    u32 vecZ = (data >> 20) & 0x1FFu;
++
++    float nx = (float)vecX * ((data & 0x200u) ? -inv511 : inv511);
++    float ny = (float)vecY * ((data & 0x80000u) ? -inv511 : inv511);
++    float nz = (float)vecZ * ((data & 0x20000000u) ? -inv511 : inv511);
++
++    float color[3];
++    color[0] = (float)s_g3EmissionColor[0] * inv255;
++    color[1] = (float)s_g3EmissionColor[1] * inv255;
++    color[2] = (float)s_g3EmissionColor[2] * inv255;
++
++    if (s_curPolygonAttr.lightFlag) {
++        const float m00 = FX_FX32_TO_F32(currentVectorMatrix.nums[0][0]);
++        const float m01 = FX_FX32_TO_F32(currentVectorMatrix.nums[0][1]);
++        const float m02 = FX_FX32_TO_F32(currentVectorMatrix.nums[0][2]);
++        const float m10 = FX_FX32_TO_F32(currentVectorMatrix.nums[1][0]);
++        const float m11 = FX_FX32_TO_F32(currentVectorMatrix.nums[1][1]);
++        const float m12 = FX_FX32_TO_F32(currentVectorMatrix.nums[1][2]);
++        const float m20 = FX_FX32_TO_F32(currentVectorMatrix.nums[2][0]);
++        const float m21 = FX_FX32_TO_F32(currentVectorMatrix.nums[2][1]);
++        const float m22 = FX_FX32_TO_F32(currentVectorMatrix.nums[2][2]);
++
++        float normalVector[3];
++        normalVector[0] = nx * m00 + ny * m10 + nz * m20;
++        normalVector[1] = nx * m01 + ny * m11 + nz * m21;
++        normalVector[2] = nx * m02 + ny * m12 + nz * m22;
++
++        for(int lightNum=0; lightNum<4; lightNum++) {
++            if((s_curPolygonAttr.lightFlag >> lightNum) & 1)
++            {
++                const float lx = s_G3LightVector[lightNum][0];
++                const float ly = s_G3LightVector[lightNum][1];
++                const float lz = s_G3LightVector[lightNum][2];
++                float lightVector[3];
++                lightVector[0] = lx * m00 + ly * m10 + lz * m20;
++                lightVector[1] = lx * m01 + ly * m11 + lz * m21;
++                lightVector[2] = lx * m02 + ly * m12 + lz * m22;
++
++                //Calculate Diffuse level
+             float diffuseLevel = (lightVector[0] * normalVector[0])
+                                + (lightVector[1] * normalVector[1])
+                                + (lightVector[2] * normalVector[2]);
+@@ -1367,21 +1346,16 @@
+                 diffuseLevel = 0.0f;
+             }
+ 
+-            //Specular color
+-            color[0] = color[0] + (((float)s_g3SpecularColor[0] / 255.0f) * ((float)s_G3LightColor[lightNum][0] / 255.0f)); // * ShininessLevel TODO
+-            color[1] = color[1] + (((float)s_g3SpecularColor[1] / 255.0f) * ((float)s_G3LightColor[lightNum][1] / 255.0f)); // * ShininessLevel TODO
+-            color[2] = color[2] + (((float)s_g3SpecularColor[2] / 255.0f) * ((float)s_G3LightColor[lightNum][2] / 255.0f)); // * ShininessLevel TODO
+-
+-            //Diffuse color
+-            color[0] = color[0] + (((float)s_g3DiffuseColor[0] / 255.0f) * ((float)s_G3LightColor[lightNum][0] / 255.0f) * diffuseLevel); // * DiffuseLevel TODO
+-            color[1] = color[1] + (((float)s_g3DiffuseColor[1] / 255.0f) * ((float)s_G3LightColor[lightNum][1] / 255.0f) * diffuseLevel); // * DiffuseLevel TODO
+-            color[2] = color[2] + (((float)s_g3DiffuseColor[2] / 255.0f) * ((float)s_G3LightColor[lightNum][2] / 255.0f) * diffuseLevel); // * DiffuseLevel TODO
+-
+-            //Ambient color
+-            color[0] = color[0] + (((float)s_g3AmbientColor[0] / 255.0f) * ((float)s_G3LightColor[lightNum][0] / 255.0f));
+-            color[1] = color[1] + (((float)s_g3AmbientColor[1] / 255.0f) * ((float)s_G3LightColor[lightNum][1] / 255.0f));
+-            color[2] = color[2] + (((float)s_g3AmbientColor[2] / 255.0f) * ((float)s_G3LightColor[lightNum][2] / 255.0f));
+-        }
++            const float inv255Sq = inv255 * inv255;
++            const float lr = (float)s_G3LightColor[lightNum][0] * inv255Sq;
++            const float lg = (float)s_G3LightColor[lightNum][1] * inv255Sq;
++            const float lb = (float)s_G3LightColor[lightNum][2] * inv255Sq;
++
++            color[0] += ((float)s_g3SpecularColor[0] + (float)s_g3DiffuseColor[0] * diffuseLevel + (float)s_g3AmbientColor[0]) * lr;
++            color[1] += ((float)s_g3SpecularColor[1] + (float)s_g3DiffuseColor[1] * diffuseLevel + (float)s_g3AmbientColor[1]) * lg;
++            color[2] += ((float)s_g3SpecularColor[2] + (float)s_g3DiffuseColor[2] * diffuseLevel + (float)s_g3AmbientColor[2]) * lb;
++        }
++    }
+     }
+ 
+     if(color[0] > 1.0f) {
+@@ -1564,9 +1538,10 @@
+     s_g3PolygonVerts[s_G3numInPoly].z = fxZ;
+     s_g3PolygonVerts[s_G3numInPoly].w = fxW;
+ 
+-    s_g3PolygonVerts[s_G3numInPoly].r = (float)s_g3CurColor[0] / 255.0f;
+-    s_g3PolygonVerts[s_G3numInPoly].g = (float)s_g3CurColor[1] / 255.0f;
+-    s_g3PolygonVerts[s_G3numInPoly].b = (float)s_g3CurColor[2] / 255.0f;
++    const float inv255 = 1.0f / 255.0f;
++    s_g3PolygonVerts[s_G3numInPoly].r = (float)s_g3CurColor[0] * inv255;
++    s_g3PolygonVerts[s_G3numInPoly].g = (float)s_g3CurColor[1] * inv255;
++    s_g3PolygonVerts[s_G3numInPoly].b = (float)s_g3CurColor[2] * inv255;
+     s_g3PolygonVerts[s_G3numInPoly].a = s_curPolygonAttr.alpha;
+ 
+     s_g3PolygonVerts[s_G3numInPoly].s = s_g3NextTexCoordS / (float)s_texImageParam.textureSSize;
+@@ -1632,12 +1607,9 @@
+         floatX = FX_FX32_TO_F32(curVtx->x);
+         floatY = FX_FX32_TO_F32(curVtx->y);
+         floatW = FX_FX32_TO_F32(curVtx->w);
+-    
+-        screenX = (((floatX+floatW)*256.0f) / (2*floatW));
+-        screenY = (((floatY+floatW)*192.0f) / (2*floatW));
+-        					
+-        screenX = (screenX / 128.0f) - 1.0f;
+-        screenY = (screenY / 96.0f) - 1.0f;
++        float invW = 1.0f / floatW;
++        screenX = floatX * invW;
++        screenY = floatY * invW;
+     
+         glVerts[i].x = screenX;
+         glVerts[i].y = screenY;
+@@ -1678,14 +1650,12 @@
+         
+         s32 z;
+         
+-        if(curVtx->w) {
+-        	z = ((((s64)curVtx->z * 0x4000) / curVtx->w) + 0x3FFF) * 0x200;
++        if(s_SIM_useWBuffer) {
++        	z = wshifted;
++        } else if(curVtx->w) {
++        	z = ((s32)(((float)curVtx->z * 16384.0f) / (float)curVtx->w) + 0x3FFF) * 0x200;
+         } else {
+         	z = 0x7FFE00;
+-        }
+-        
+-        if(s_SIM_useWBuffer) {
+-        	z = wshifted;
+         }
+         
+         if(z < 0) {
+@@ -1694,7 +1664,7 @@
+         	z = 0xFFFFFF;
+         }
+         
+-        glVerts[i].z = (((float)z / 16777215.0f) * 2.0f) - 1.0f;
++        glVerts[i].z = ((float)z * (2.0f / 16777215.0f)) - 1.0f;
+         // Keep the original clip W for perspective-correct interpolation.
+         // The normalized W above belongs only to the emulated depth buffer.
+         glVerts[i].w = FX_FX32_TO_F32(curVtx->w);
+@@ -1753,12 +1723,14 @@
+     }
+     unsigned anyOutside = 0, allOutside = 0x3f;
+     for (int i = 0; i < count; i++) {
++        const s64 vx = vertices[i].x, vy = vertices[i].y, vz = vertices[i].z, vw = vertices[i].w;
+         unsigned outside = 0;
+-        for (int plane = 0; plane < 6; plane++) {
+-            if (ClipDistance(vertices[i], plane) < 0) {
+-                outside |= 1u << plane;
+-            }
+-        }
++        if (vw + vx < 0) outside |= 1u;
++        if (vw - vx < 0) outside |= 2u;
++        if (vw + vy < 0) outside |= 4u;
++        if (vw - vy < 0) outside |= 8u;
++        if (vw + vz < 0) outside |= 16u;
++        if (vw - vz < 0) outside |= 32u;
+         anyOutside |= outside;
+         allOutside &= outside;
+     }
+@@ -1785,10 +1757,10 @@
+             const auto &b = input[i];
+             s64 da = ClipDistance(a, plane), db = ClipDistance(b, plane);
+             if ((da < 0) != (db < 0)) {
+-                double t = (double)da / (double)(da - db);
++                float t = (float)da / (float)(da - db);
+                 auto &v = output[outputCount++];
+                 for (int axis = 0; axis < 4; axis++) {
+-                    v.nums[axis] = (fx32)(a.nums[axis] + ((double)b.nums[axis] - a.nums[axis]) * t);
++                    v.nums[axis] = (fx32)(a.nums[axis] + (float)(b.nums[axis] - a.nums[axis]) * t);
+                 }
+                 v.nums[plane / 2] = (plane & 1) ? v.w : -v.w;
+                 v.s = a.s + (b.s - a.s) * t;
+diff --git a/libraries/sim/src/sim_g2.cpp b/libraries/sim/src/sim_g2.cpp
+index 7ce8f5a31b6f099220299eb009aeeeca70dfc6aa..081b23af31e712f1b33bd5d50bcb98a5a336bac2 100644
+--- a/libraries/sim/src/sim_g2.cpp
++++ b/libraries/sim/src/sim_g2.cpp
+@@ -52,6 +52,11 @@
+ 
+ extern u32 OBJLine[2][256];
+ extern u8 OBJWindow[2][256];
++
++extern "C" int g_vitanumBattleWideStage = 0;
++static int s_vitanumWideOAMPass = 0;
++static u32 s_vitanumWideOBJLine[330];
++static u8 s_vitanumWideOBJWindow[330];
+ 
+ static u8 *bgTexTable[] = {bg0tex, bg1tex, bg2tex, bg3tex};
+ static u8 *bgsTexTable[] = {bg0stex, bg1stex, bg2stex, bg3stex};
+@@ -253,14 +258,16 @@
+                            u8 isSub, u8 isWin);
+ static void *getBgExtPlttVramBank(BOOL isSub);
+ 
++static bool s_bgPlotted = false;
++bool G2SIM_LastBGPlotted(void) { return s_bgPlotted; }
++
+ void G2SIM_DrawBG(u8 bgNum, u8 bgMode, u8 bg03D, u8 isSub) {
++  s_bgPlotted = false;
+ #ifdef SDK_TRACY_ENABLE
+   TracyCZone(ctx, 1);
+-#endif
+   char zoneNameBuf[50] = {0};
+   snprintf(zoneNameBuf, 49, "G2SIM_DrawBG%s%d %s", isSub ? "S" : "", bgNum,
+            (bgNum == 0) && !isSub && bg03D ? "(3D)" : "");
+-#ifdef SDK_TRACY_ENABLE
+   TracyCZoneName(ctx, zoneNameBuf, strlen(zoneNameBuf));
+ #endif
+ 
+@@ -276,6 +283,10 @@
+       // via debugging GUI
+       return;
+     }
++  }
++
++  if (bgNum == 0 && !isSub && bg03D) {
++    return;
+   }
+ 
+   switch (bgNum) {
+@@ -437,9 +448,44 @@
+   size_t textureOffset =
+       (size_t)textureY * SIM_NDS_SCREEN_WIDTH * 4;
+ 
++  if (!s_bgPlotted) {
++    return;
++  }
++
++#ifdef __vita__
++  /* Triple-buffer BG textures so raw vglGetTexDataPointer memcpy into Frame N+1
++   * NEVER overwrites the texture SGX is still reading for Frame N (fixes textbox tearing with 0ms stall!). */
++  static GLuint s_bgTexRing[4][3] = {};
++  static int s_bgTexSlot[4] = {};
++  glActiveTexture(GL_TEXTURE0 + s_bgTexUnits[bgNum]);
++  if (!s_bgTexRing[bgNum][0]) {
++    s_bgTexRing[bgNum][0] = s_bgTextureId[bgNum];
++    glGenTextures(2, &s_bgTexRing[bgNum][1]);
++    void *zeroBuf = calloc((size_t)SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2u, 4u);
++    for (int k = 1; k < 3; ++k) {
++      glBindTexture(GL_TEXTURE_2D, s_bgTexRing[bgNum][k]);
++      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, SIM_NDS_SCREEN_WIDTH,
++                   SIM_NDS_SCREEN_HEIGHT * 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, zeroBuf);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++    }
++    free(zeroBuf);
++  }
++  s_bgTexSlot[bgNum] = (s_bgTexSlot[bgNum] + 1) % 3;
++  s_bgTextureId[bgNum] = s_bgTexRing[bgNum][s_bgTexSlot[bgNum]];
++#endif
++
+   glActiveTexture(GL_TEXTURE0 + s_bgTexUnits[bgNum]);
+   glBindTexture(GL_TEXTURE_2D, s_bgTextureId[bgNum]);
+ 
++#ifdef __vita__
++  if (void *texPtr = vglGetTexDataPointer(GL_TEXTURE_2D)) {
++    memcpy((u8 *)texPtr + textureOffset, bgTexBuf + textureOffset,
++           SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 4);
++  } else
++#endif
+   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, textureY, SIM_NDS_SCREEN_WIDTH,
+                   SIM_NDS_SCREEN_HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE,
+                   (void *)(bgTexBuf + textureOffset));
+@@ -490,9 +536,17 @@
+     if ((attrib[2] & 0x0C00) != bgnum) {
+       continue;
+     }
++    /* Hide Platinum's DS bottom-screen "look down" prompt arrow sprite at bottom-right (y>=132, x=200..255) during widescreen battles */
++    if (s_vitanumWideOAMPass && !isSub) {
++      int aY = (int)(attrib[0] & 0xFFu);
++      int aX = (int)(attrib[1] & 0x1FFu);
++      if (aY >= 132 && aY < 160 && aX >= 200 && aX <= 255) continue;
++    }
+     u8 iswin = (((attrib[0] >> 10) & 0x3) == 2);
+ 
+-    u32 previousLine[256];
++    u32 previousLine[330];
++    const int oamLineW = (s_vitanumWideOAMPass && !isSub) ? 330 : 256;
++    u32 *curObjLine = (s_vitanumWideOAMPass && !isSub) ? s_vitanumWideOBJLine : OBJLine[isSub];
+     bool mosaicEnabled = (attrib[0] & 0x1000) && !iswin;
+     int mosaicLeft = 0, mosaicRight = 0;
+     u32 sprline = line;
+@@ -521,16 +575,21 @@
+       ypos = (sprline - ypos) & 0xFF;
+       if (ypos >= (u32)boundheight) continue;
+ 
+-      s32 xpos = (s32)(attrib[1] << 23) >> 23;
+-      if (xpos <= -boundwidth) {
+-        continue;
++      s32 xpos;
++      if (s_vitanumWideOAMPass && !isSub) {
++        s32 rawX = (s32)(attrib[1] & 0x1FF);
++        xpos = (rawX < 293 ? rawX : rawX - 512) + 37;
++        if (xpos <= -boundwidth || xpos >= 330) continue;
++      } else {
++        xpos = (s32)(attrib[1] << 23) >> 23;
++        if (xpos <= -boundwidth) continue;
+       }
+ 
+       u32 rotparamgroup = (attrib[1] >> 9) & 0x1F;
+ 
+       if (mosaicEnabled) {
+-        memcpy(previousLine, OBJLine[isSub], sizeof(previousLine));
+-        memset(OBJLine[isSub], 0, sizeof(previousLine));
++        memcpy(previousLine, curObjLine, (size_t)oamLineW * sizeof(u32));
++        memset(curObjLine, 0, (size_t)oamLineW * sizeof(u32));
+         mosaicLeft = xpos;
+         mosaicRight = xpos + boundwidth;
+       }
+@@ -552,14 +611,19 @@
+       ypos = (sprline - ypos) & 0xFF;
+       if (ypos >= (u32)height) continue;
+ 
+-      s32 xpos = (s32)(attrib[1] << 23) >> 23;
+-      if (xpos <= -width) {
+-        continue;
++      s32 xpos;
++      if (s_vitanumWideOAMPass && !isSub) {
++        s32 rawX = (s32)(attrib[1] & 0x1FF);
++        xpos = (rawX < 293 ? rawX : rawX - 512) + 37;
++        if (xpos <= -width || xpos >= 330) continue;
++      } else {
++        xpos = (s32)(attrib[1] << 23) >> 23;
++        if (xpos <= -width) continue;
+       }
+ 
+       if (mosaicEnabled) {
+-        memcpy(previousLine, OBJLine[isSub], sizeof(previousLine));
+-        memset(OBJLine[isSub], 0, sizeof(previousLine));
++        memcpy(previousLine, curObjLine, (size_t)oamLineW * sizeof(u32));
++        memset(curObjLine, 0, (size_t)oamLineW * sizeof(u32));
+         mosaicLeft = xpos;
+         mosaicRight = xpos + width;
+       }
+@@ -568,13 +632,11 @@
+     if (mosaicEnabled) {
+       u16 mosaic = isSub ? s_reg_G2S_DB_MOSAIC : s_reg_G2_MOSAIC;
+       int mosaicWidth = ((mosaic >> 8) & 15) + 1;
+-      // Apply mosaic before resolving OBJ priority. Sampling the winning
+-      // sprite line would leak another sprite's pixels into this object.
+-      for (int x = 255; x >= 0; --x) {
+-        u32 pixel = OBJLine[isSub][x - x % mosaicWidth];
++      for (int x = oamLineW - 1; x >= 0; --x) {
++        u32 pixel = curObjLine[x - x % mosaicWidth];
+         bool opaque = (pixel & 0x40000000) ? (pixel & 0x8000) != 0
+                                          : (pixel & 255) != 0;
+-        OBJLine[isSub][x] = opaque && x >= mosaicLeft && x < mosaicRight
++        curObjLine[x] = opaque && x >= mosaicLeft && x < mosaicRight
+             ? pixel : previousLine[x];
+       }
+     }
+@@ -610,6 +672,7 @@
+   screenBufBase[1] = g;
+   screenBufBase[2] = b;
+   screenBufBase[3] = 255;
++  s_bgPlotted = true;
+ }
+ 
+ static void DrawBGLine_Text(u32 line, u32 bgnum, u8 mosaic, u8 isSub) {
+@@ -805,6 +868,16 @@
+             tilesetaddr + ((curtile & 0x03FF) << 6) +
+             (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 3);
+ 
++        if (!mosaic && i <= 248) {
++          u32 a = pixelsaddr & bgvrammask;
++          if (a + 7 <= bgvrammask &&
++              *(const u32 *)&bgvram[a] == 0 && *(const u32 *)&bgvram[a + 4] == 0) {
++            xoff += 8;
++            i += 7;
++            continue;
++          }
++        }
++
+         if (mosaic) {
+           lastxpos = xpos;
+         }
+@@ -857,6 +930,14 @@
+         pixelsaddr =
+             tilesetaddr + ((curtile & 0x03FF) << 5) +
+             (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 2);
++        if (!mosaic && i <= 248) {
++          u32 a = pixelsaddr & bgvrammask;
++          if (a + 3 <= bgvrammask && *(const u32 *)&bgvram[a] == 0) {
++            xoff += 8;
++            i += 7;
++            continue;
++          }
++        }
+         if (mosaic) {
+           lastxpos = xpos;
+         }
+@@ -1511,8 +1592,9 @@
+ 
+   u32 ytilefactor;
+ 
+-  u32 *objLine = OBJLine[isSub];
+-  u8 *objWindow = OBJWindow[isSub];
++  const int lineW = (s_vitanumWideOAMPass && !isSub) ? 330 : 256;
++  u32 *objLine = (s_vitanumWideOAMPass && !isSub) ? s_vitanumWideOBJLine : OBJLine[isSub];
++  u8 *objWindow = (s_vitanumWideOAMPass && !isSub) ? s_vitanumWideOBJWindow : OBJWindow[isSub];
+ 
+   s32 centerX = boundwidth >> 1;
+   s32 centerY = boundheight >> 1;
+@@ -1524,8 +1606,8 @@
+   u32 xoff;
+   if (xpos >= 0) {
+     xoff = 0;
+-    if ((xpos + boundwidth) > 256)
+-      boundwidth = 256 - xpos;
++    if ((xpos + boundwidth) > lineW)
++      boundwidth = lineW - xpos;
+   } else {
+     xoff = -xpos;
+     xpos = 0;
+@@ -1726,8 +1808,9 @@
+     pixelattr |= 0x100000;
+   }
+ 
+-  u32 *objLine = OBJLine[isSub];
+-  u8 *objWindow = OBJWindow[isSub];
++  const int lineW = (s_vitanumWideOAMPass && !isSub) ? 330 : 256;
++  u32 *objLine = (s_vitanumWideOAMPass && !isSub) ? s_vitanumWideOBJLine : OBJLine[isSub];
++  u8 *objWindow = (s_vitanumWideOAMPass && !isSub) ? s_vitanumWideOBJWindow : OBJWindow[isSub];
+ 
+   if (attrib[1] & 0x2000) {
+     ypos = height - 1 - ypos;
+@@ -1737,8 +1820,8 @@
+   u32 xend = width;
+   if (xpos >= 0) {
+     xoff = 0;
+-    if ((xpos + xend) > 256)
+-      xend = 256 - xpos;
++    if ((xpos + xend) > (u32)lineW)
++      xend = (u32)lineW - xpos;
+   } else {
+     xoff = -xpos;
+     xpos = 0;
+@@ -1965,3 +2048,290 @@
+ 
+   return vramBank;
+ }
++
++extern "C" void Vitanum_ApplySymmetricHealthboxCaps(u8 *prio0Wide330x144);
++
++static inline u32 vitanumRgb555ToAbgr(u16 c) {
++  u32 r = (c & 0x1Fu);
++  u32 g = (c >> 5) & 0x1Fu;
++  u32 b = (c >> 10) & 0x1Fu;
++  r = (r << 3) | (r >> 2);
++  g = (g << 3) | (g >> 2);
++  b = (b << 3) | (b >> 2);
++  return 0xFF000000u | (b << 16) | (g << 8) | r;
++}
++
++extern "C" void G2SIM_RenderBattleWideOAM(u8 oamPrioMask, u8 *dstPrio[4], u8 *outDrawnMask) {
++  u8 drawn = 0;
++  if (!oamPrioMask || !(s_reg_GX_DISPCNT & 0x1000u)) {
++    if (outDrawnMask) *outDrawnMask = 0;
++    return;
++  }
++  /* Fast active-OAM pre-scan: collect ONLY enabled OAM indices per priority (typically 8-18 out of 128!) */
++  static const u8 kSprH[16] = {8,8,16,8, 16,8,32,8, 32,16,32,8, 64,32,64,8};
++  u8 linePrio[144];
++  memset(linePrio, 0, sizeof(linePrio));
++  u8 activePrios = 0;
++  const u16 *oamEntries = (const u16 *)s_HW_OAM;
++  static int sPrevMinY[4] = {0, 0, 0, 0};
++  static int sPrevMaxY[4] = {143, 143, 143, 143};
++  int curMinY[4] = {144, 144, 144, 144};
++  int curMaxY[4] = {-1, -1, -1, -1};
++  for (int o = 0; o < 128; ++o) {
++    u16 attr0 = oamEntries[o * 4];
++    u16 mode = attr0 & 0x0300u;
++    if (mode == 0x0200u) continue;
++    u16 attr1 = oamEntries[o * 4 + 1];
++    u16 attr2 = oamEntries[o * 4 + 2];
++    int pIdx = (int)((attr2 >> 10) & 3u);
++    u8 bit = (u8)(1u << pIdx);
++    if (!(oamPrioMask & bit)) continue;
++    int h = kSprH[((attr0 >> 14) & 3u) | (((attr1 >> 14) & 3u) << 2)];
++    if (mode == 0x0300u) h <<= 1;
++    int y0 = (int)(attr0 & 0xFFu);
++    if (y0 >= 192) y0 -= 256;
++    int yStart = y0 < 0 ? 0 : y0;
++    int yEnd = y0 + h;
++    if (yEnd > 144) yEnd = 144;
++    /* Hide the tiny DS bottom-screen "look down" prompt arrow sprite at bottom-right (y>=134, x=224..255) */
++    int rawX = (int)(attr1 & 0x1FFu);
++    if (y0 >= 134 && rawX >= 220 && rawX <= 255 && h <= 16) continue;
++    if (yStart < yEnd) {
++      activePrios |= bit;
++      if (yStart < curMinY[pIdx]) curMinY[pIdx] = yStart;
++      if (yEnd - 1 > curMaxY[pIdx]) curMaxY[pIdx] = yEnd - 1;
++      for (int y = yStart; y < yEnd; ++y) linePrio[y] |= bit;
++    }
++  }
++  if (!activePrios) {
++    if (outDrawnMask) *outDrawnMask = 0;
++    return;
++  }
++  const u16 *objPltt = (const u16 *)s_HW_OBJ_PLTT;
++  u32 objPalAbgr[256];
++  for (int p = 0; p < 256; ++p) objPalAbgr[p] = vitanumRgb555ToAbgr(objPltt[p]);
++  /* Only clear the union of previous and current active Y rows per priority (cuts memset ~65%!) */
++  for (int prio = 0; prio < 4; ++prio) {
++    if (activePrios & (1u << prio)) {
++      int cMin = curMinY[prio] < sPrevMinY[prio] ? curMinY[prio] : sPrevMinY[prio];
++      int cMax = curMaxY[prio] > sPrevMaxY[prio] ? curMaxY[prio] : sPrevMaxY[prio];
++      if (cMin <= cMax) {
++        int dstFirst = 143 - cMax;
++        int dstCount = cMax - cMin + 1;
++        memset(dstPrio[prio] + (size_t)dstFirst * 330u * 4u, 0, (size_t)dstCount * 330u * 4u);
++      }
++      sPrevMinY[prio] = curMinY[prio];
++      sPrevMaxY[prio] = curMaxY[prio];
++    }
++  }
++  const u32 bldEva = (s_reg_G2_BLDALPHA & 0x1Fu) > 16u ? 16u : (s_reg_G2_BLDALPHA & 0x1Fu);
++  const u32 xluAlphaByte = (bldEva * 255u / 16u) << 24;
++  s_vitanumWideOAMPass = 1;
++  for (int y = 0; y < 144; ++y) {
++    const u8 lm = linePrio[y];
++    if (!lm) continue;
++    const int dstRowIdx = 143 - y;
++    for (int prio = 3; prio >= 0; --prio) {
++      const u8 bit = (u8)(1u << prio);
++      if (!(lm & bit)) continue;
++      memset(s_vitanumWideOBJLine, 0, sizeof(s_vitanumWideOBJLine));
++      memset(s_vitanumWideOBJWindow, 0, sizeof(s_vitanumWideOBJWindow));
++      G2SIM_DrawOBJ(y, 0, (u32)(prio << 10));
++      u32 *dstRow = (u32 *)(dstPrio[prio] + dstRowIdx * 330 * 4);
++      for (int x = 0; x < 330; ++x) {
++        u32 obj = s_vitanumWideOBJLine[x];
++        if (!obj) continue;
++        u32 col = 0;
++        if (obj & 0x40000000u) {
++          if (obj & 0x8000u) {
++            col = vitanumRgb555ToAbgr((u16)(obj & 0x7FFFu));
++          }
++        } else if (obj & 0xFFu) {
++          col = objPalAbgr[obj & 0xFFu];
++        }
++        if (!col) continue;
++        /* Respect DS OAM_MODE_XLU (0x80000000) semi-transparent alpha (e.g. Pokeball fade-out after catch!) */
++        if (obj & 0x80000000u) {
++          if (!xluAlphaByte) continue;
++          col = (col & 0x00FFFFFFu) | xluAlphaByte;
++        }
++        dstRow[x] = col;
++        drawn |= bit;
++      }
++    }
++  }
++  s_vitanumWideOAMPass = 0;
++  /* Symmetric double-ended pointed healthboxes (<-- HP [====] -->) composed directly
++   * from each live healthbox's own native pointed end in prio=0 OAM (works for singles & doubles!). */
++  if (drawn & 1u) {
++    Vitanum_ApplySymmetricHealthboxCaps(dstPrio[0]);
++  }
++  if (outDrawnMask) *outDrawnMask = drawn;
++}
++
++extern "C" int G2SIM_RenderBattleWideBG2(u8 *dst330x144) {
++  u32 dispcnt = s_reg_GX_DISPCNT;
++  if (!(dispcnt & (1u << 10))) return 0; /* BG2 disabled */
++  u32 bgMode = dispcnt & 7u;
++  if (bgMode != 0 && bgMode != 1 && bgMode != 3) return 0; /* only text mode here; affine/ext falls back */
++  /* Honor DS OBJ_WINDOW masking on BG2 (used by stat buff/debuff arrows so they clip strictly to the affected Pokemon!) */
++  const int objWndMaskBg2 = ((dispcnt & 0x8000u) != 0)
++      && (((s_reg_G2_WINOUT >> 8) & 4u) != 0)
++      && ((s_reg_G2_WINOUT & 4u) == 0);
++  int winSprCount = 0;
++  int winSprIdx[32];
++  u8 winLineActive[144];
++  if (objWndMaskBg2) {
++    memset(winLineActive, 0, sizeof(winLineActive));
++    static const u8 kWinSprH[16] = {8,8,16,8, 16,8,32,8, 32,16,32,8, 64,32,64,8};
++    const u16 *oamEntries = (const u16 *)s_HW_OAM;
++    for (int o = 0; o < 128 && winSprCount < 32; ++o) {
++      u16 a0 = oamEntries[o * 4];
++      if (((a0 >> 10) & 3u) != 2u) continue; /* not GX_OAM_MODE_OBJWND */
++      u16 mode = a0 & 0x0300u;
++      if (mode == 0x0200u) continue; /* hidden */
++      u16 a1 = oamEntries[o * 4 + 1];
++      int h = kWinSprH[((a0 >> 14) & 3u) | (((a1 >> 14) & 3u) << 2)];
++      if (mode == 0x0300u) h <<= 1;
++      int y0 = (int)(a0 & 0xFFu);
++      if (y0 >= 192) y0 -= 256;
++      int ys = y0 < 0 ? 0 : y0;
++      int ye = y0 + h;
++      if (ye > 144) ye = 144;
++      if (ys < ye) {
++        winSprIdx[winSprCount++] = o;
++        for (int yy = ys; yy < ye; ++yy) winLineActive[yy] = 1;
++      }
++    }
++    if (winSprCount == 0) {
++      memset(dst330x144, 0, 330u * 144u * 4u);
++      return 0;
++    }
++  }
++  u16 bgcnt = s_reg_G2_BG2CNT;
++  u8 *bgvram = (u8 *)s_HW_BG_VRAM;
++  u16 *pal = (u16 *)&s_HW_BG_PLTT[0];
++  u32 bgPalAbgr[256];
++  for (int p = 0; p < 256; ++p) bgPalAbgr[p] = vitanumRgb555ToAbgr(pal[p]);
++  u32 widexmask = (bgcnt & 0x4000u) ? 0x100u : 0u;
++  u32 tilesetaddr = ((dispcnt & 0x07000000u) >> 8) + ((bgcnt & 0x003Cu) << 12);
++  u32 tilemapbase = ((dispcnt & 0x38000000u) >> 11) + ((bgcnt & 0x1F00u) << 3);
++  int is8bpp = (bgcnt & 0x0080u) != 0;
++  int drawn = 0;
++  /* Detect whether BG2 is a full-width battle effect (has tiles on left edge tx=0)
++   * vs. a localized UI box (like Level-Up Stats on the right side, where tx=0 is empty). */
++  int isFullWidthEffect = 0;
++  int hasLowerUiRows = 0;
++  if (!objWndMaskBg2) {
++    u32 baseXOff0 = (s_reg_G2_BG2OFS & 0x1FFu);
++    u32 baseYOff0 = ((s_reg_G2_BG2OFS >> 16) & 0x1FFu);
++    for (int ty = 0; ty < 18 && !isFullWidthEffect; ++ty) {
++      u32 yoff0 = ((u32)(ty * 8) + baseYOff0);
++      u32 tma = tilemapbase + ((bgcnt & 0x8000u) ? ((yoff0 & 0x1F8u) << 3) + ((bgcnt & 0x4000u) ? ((yoff0 & 0x100u) << 3) : 0u) : ((yoff0 & 0xF8u) << 3));
++      u32 xp0 = baseXOff0 & 0x1FFu;
++      u16 t0 = *(u16 *)&bgvram[(tma + ((xp0 & 0xF8u) >> 2) + ((xp0 & widexmask) << 3)) & 0x7FFFFu];
++      if ((t0 & 0x03FFu) != 0) isFullWidthEffect = 1;
++    }
++    if (!isFullWidthEffect) {
++      for (int ty = 18; ty < 22 && !hasLowerUiRows; ++ty) {
++        u32 yoff0 = ((u32)(ty * 8) + baseYOff0);
++        u32 tma = tilemapbase + ((bgcnt & 0x8000u) ? ((yoff0 & 0x1F8u) << 3) + ((bgcnt & 0x4000u) ? ((yoff0 & 0x100u) << 3) : 0u) : ((yoff0 & 0xF8u) << 3));
++        for (int tx = 14; tx < 32; ++tx) {
++          u32 xp = (baseXOff0 + (u32)(tx * 8)) & 0x1FFu;
++          u16 t = *(u16 *)&bgvram[(tma + ((xp & 0xF8u) >> 2) + ((xp & widexmask) << 3)) & 0x7FFFFu];
++          if ((t & 0x03FFu) != 0) { hasLowerUiRows = 1; break; }
++        }
++      }
++    }
++  }
++  const int colStart = isFullWidthEffect ? 0 : 37;
++  const int colEnd = isFullWidthEffect ? 330 : 293;
++  const int yShift = (!objWndMaskBg2 && !isFullWidthEffect && hasLowerUiRows) ? 16 : 0;
++  memset(dst330x144, 0, 330u * 144u * 4u);
++  static const s32 kWinSprW[16] = {8,16,8,8, 16,32,8,8, 32,32,16,8, 64,64,32,8};
++  static const s32 kWinSprH2[16] = {8,8,16,8, 16,8,32,8, 32,16,32,8, 64,32,64,8};
++  for (int y = 0; y < 144; ++y) {
++    if (objWndMaskBg2) {
++      if (!winLineActive[y]) continue;
++      memset(s_vitanumWideOBJWindow, 0, sizeof(s_vitanumWideOBJWindow));
++      s_vitanumWideOAMPass = 1;
++      const u16 *oamEntries = (const u16 *)s_HW_OAM;
++      for (int wi = 0; wi < winSprCount; ++wi) {
++        int sprnum = winSprIdx[wi];
++        const u16 *attrib = &oamEntries[sprnum * 4];
++        u32 sizeparam = (attrib[0] >> 14) | ((attrib[1] & 0xC000) >> 12);
++        s32 width = kWinSprW[sizeparam], height = kWinSprH2[sizeparam];
++        if (attrib[0] & 0x0100) {
++          s32 bw = (attrib[0] & 0x0200) ? (width << 1) : width;
++          s32 bh = (attrib[0] & 0x0200) ? (height << 1) : height;
++          u32 ypos = ((u32)y - (attrib[0] & 0xFFu)) & 0xFFu;
++          if (ypos >= (u32)bh) continue;
++          s32 rawX = (s32)(attrib[1] & 0x1FF);
++          s32 xpos = (rawX < 293 ? rawX : rawX - 512) + 37;
++          if (xpos <= -bw || xpos >= 330) continue;
++          DrawOBJ_RotScale(sprnum, bw, bh, width, height, xpos, ypos, 0, 1);
++        } else {
++          u32 ypos = ((u32)y - (attrib[0] & 0xFFu)) & 0xFFu;
++          if (ypos >= (u32)height) continue;
++          s32 rawX = (s32)(attrib[1] & 0x1FF);
++          s32 xpos = (rawX < 293 ? rawX : rawX - 512) + 37;
++          if (xpos <= -width || xpos >= 330) continue;
++          DrawOBJ_Normal(sprnum, width, height, xpos, ypos, 0, 1);
++        }
++      }
++      s_vitanumWideOAMPass = 0;
++    }
++    int srcY = y + yShift;
++    if (srcY >= 192) continue;
++    G2SIM_ApplyRasterLine(srcY);
++    u32 baseXOff = (s_reg_G2_BG2OFS & 0x1FFu);
++    u32 yoff = ((u32)srcY + ((s_reg_G2_BG2OFS >> 16) & 0x1FFu));
++    u32 tilemapaddr = tilemapbase;
++    if (bgcnt & 0x8000u) {
++      tilemapaddr += ((yoff & 0x1F8u) << 3);
++      if (bgcnt & 0x4000u) tilemapaddr += ((yoff & 0x100u) << 3);
++    } else {
++      tilemapaddr += ((yoff & 0xF8u) << 3);
++    }
++    u32 *dstRow = (u32 *)(dst330x144 + (143 - y) * 330 * 4);
++    int col = colStart;
++    while (col < colEnd) {
++      u32 xpos = (baseXOff + (u32)(col - 37)) & 0x1FFu;
++      u16 curtile = *(u16 *)&bgvram[(tilemapaddr + ((xpos & 0xF8u) >> 2) + ((xpos & widexmask) << 3)) & 0x7FFFFu];
++      /* If a 512px-wide full-screen effect only painted tiles in 0..255, wrap into 0..255 for 16:9 wings! */
++      if (isFullWidthEffect && curtile == 0 && widexmask && (xpos & 0x100u)) {
++        curtile = *(u16 *)&bgvram[(tilemapaddr + ((xpos & 0xF8u) >> 2)) & 0x7FFFFu];
++      }
++      u32 txStart = xpos & 7u;
++      int run = 8 - (int)txStart;
++      if (col + run > colEnd) run = colEnd - col;
++      u32 ty = yoff & 7u;
++      if (curtile & 0x0800u) ty = 7u - ty;
++      int hflip = (curtile & 0x0400u) != 0;
++      if (is8bpp) {
++        const u8 *trow = &bgvram[(tilesetaddr + ((curtile & 0x03FFu) << 6) + (ty << 3)) & 0x7FFFFu];
++        for (int k = 0; k < run; ++k) {
++          if (objWndMaskBg2 && !s_vitanumWideOBJWindow[col + k]) continue;
++          u32 tx = hflip ? (7u - (txStart + (u32)k)) : (txStart + (u32)k);
++          u8 color = trow[tx];
++          if (color) { dstRow[col + k] = bgPalAbgr[color]; drawn = 1; }
++        }
++      } else {
++        const u8 *trow = &bgvram[(tilesetaddr + ((curtile & 0x03FFu) << 5) + (ty << 2)) & 0x7FFFFu];
++        u32 row32;
++        memcpy(&row32, trow, 4);
++        if (row32 != 0) {
++          const u32 *curPal = bgPalAbgr + (((curtile >> 12) & 0x0Fu) << 4);
++          for (int k = 0; k < run; ++k) {
++            if (objWndMaskBg2 && !s_vitanumWideOBJWindow[col + k]) continue;
++            u32 tx = hflip ? (7u - (txStart + (u32)k)) : (txStart + (u32)k);
++            u8 color = (u8)((row32 >> (tx * 4u)) & 0x0Fu);
++            if (color) { dstRow[col + k] = curPal[color]; drawn = 1; }
++          }
++        }
++      }
++      col += run;
++    }
++  }
++  return drawn;
++}
+diff --git a/libraries/sim/src/sim_main.cpp b/libraries/sim/src/sim_main.cpp
+index d914f57fba0311619c07a9c7859db07af03bba00..8e3d5fbccd6d983041ca751813cdc9fcb8b09a94 100644
+--- a/libraries/sim/src/sim_main.cpp
++++ b/libraries/sim/src/sim_main.cpp
+@@ -329,6 +329,7 @@
+ void G2SIM_BeginRaster(void);
+ void G2SIM_ApplyRasterLine(u32 line);
+ void G2SIM_EndRaster(void);
++bool G2SIM_LastBGPlotted(void);
+ u8 G2SIM_WindowMask(int x, int y, u8 isSub, bool objWindow);
+ 
+ u8 bgtex[4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2];
+@@ -1475,6 +1476,51 @@
+ 
+ static xyz_s_t prevXYZ;
+ 
++static u64 sProfG3CmdTicks = 0, sProfCmdListTicks = 0;
++
++static inline void SIM_EmitVtx16(s16 x, s16 y, s16 z) {
++  prevXYZ.x = x;
++  prevXYZ.y = y;
++  prevXYZ.z = z;
++  G3SIM_Vtx(x, y, z);
++  if (s_G3numInPoly == 0 || s_G3drawPoly == 1) {
++    s_G3drawPoly = 0;
++    if (s_primType == GX_BEGIN_TRIANGLES ||
++        s_primType == GX_BEGIN_TRIANGLE_STRIP) {
++      if (s_primType == GX_BEGIN_TRIANGLE_STRIP &&
++          !(s_G3triStripTriNum & 1)) {
++        G3SIM_FxVtx_t temp = s_g3PolygonVerts[1];
++        s_g3PolygonVerts[1] = s_g3PolygonVerts[2];
++        s_g3PolygonVerts[2] = temp;
++      }
++      G3SIM_SubmitPolygon(s_g3PolygonVerts, 3);
++      if (s_primType == GX_BEGIN_TRIANGLE_STRIP &&
++          !(s_G3triStripTriNum & 1)) {
++        G3SIM_FxVtx_t temp = s_g3PolygonVerts[1];
++        s_g3PolygonVerts[1] = s_g3PolygonVerts[2];
++        s_g3PolygonVerts[2] = temp;
++      }
++      if (s_primType == GX_BEGIN_TRIANGLE_STRIP) {
++        s_g3PolygonVerts[0] = s_g3PolygonVerts[1];
++        s_g3PolygonVerts[1] = s_g3PolygonVerts[2];
++      }
++      s_numG3DrawsThisFrame++;
++    } else if (s_primType == GX_BEGIN_QUADS || s_primType == GX_BEGIN_QUAD_STRIP) {
++      if (s_primType == GX_BEGIN_QUAD_STRIP) {
++        G3SIM_FxVtx_t temp = s_g3PolygonVerts[2];
++        s_g3PolygonVerts[2] = s_g3PolygonVerts[3];
++        s_g3PolygonVerts[3] = temp;
++      }
++      G3SIM_SubmitPolygon(s_g3PolygonVerts, 4);
++      s_numG3DrawsThisFrame++;
++      if (s_primType == GX_BEGIN_QUAD_STRIP) {
++        s_g3PolygonVerts[0] = s_g3PolygonVerts[3];
++        s_g3PolygonVerts[1] = s_g3PolygonVerts[2];
++      }
++    }
++  }
++}
++
+ void SIM_HandleG3Command(draw_msg_t *msg) {
+   u32 temp;
+   switch (msg->type) {
+@@ -1694,22 +1740,91 @@
+                   msg->data.boxtest.depth);
+     break;
+   case DRAW_CMD_G3_CMD_LIST:
+-    // Process a command List
++    // Process a command List (fast direct dispatch for hot vertex/attribute ops)
+     {
++      u64 tCl0 = SDL_GetPerformanceCounter();
+       G3SIM_CommandBlock_t *cmdBlockPtr;
+       draw_msg_t tempMsg;
+       cmdBlockPtr = static_cast<G3SIM_CommandBlock_t *>(msg->data.ptr);
+-      u64 curOffset;
+-      curOffset = 0;
++      u64 curOffset = 0;
+       u8 numParams;
+-      void *paramPtr;
++      u8 *paramPtr;
+       u8 paramSize;
+       u8 paramSigned;
+       while (curOffset < msg->size) {
+-        paramPtr = (void *)cmdBlockPtr + 4;
++        paramPtr = (u8 *)cmdBlockPtr + 4;
+         curOffset += 4;
+         for (int i = 0; i < 4; i++) {
+-          tempMsg.type = DecodeG3Op(cmdBlockPtr->ops[i]);
++          u8 op = cmdBlockPtr->ops[i];
++          switch (op) {
++          case G3OP_NOP:
++            continue;
++          case G3OP_COLOR:
++            G3SIM_Color((u16)(*(const u32 *)paramPtr));
++            paramPtr += 4; curOffset += 4;
++            continue;
++          case G3OP_NORMAL:
++            G3SIM_Normal(*(const u32 *)paramPtr);
++            paramPtr += 4; curOffset += 4;
++            continue;
++          case G3OP_TEXCOORD:
++            G3SIM_TexCoord(*(const u32 *)paramPtr);
++            paramPtr += 4; curOffset += 4;
++            continue;
++          case G3OP_VTX_16: {
++            s16 x = *(const s16 *)paramPtr;
++            s16 y = *(const s16 *)(paramPtr + 2);
++            s16 z = *(const s16 *)(paramPtr + 4);
++            paramPtr += 8; curOffset += 8;
++            SIM_EmitVtx16(x, y, z);
++            continue;
++          }
++          case G3OP_VTX_10: {
++            u32 t = *(const u32 *)paramPtr;
++            paramPtr += 4; curOffset += 4;
++            SIM_EmitVtx16((s16)((t & 0x3FFu) << 6), (s16)(((t >> 10) & 0x3FFu) << 6), (s16)(((t >> 20) & 0x3FFu) << 6));
++            continue;
++          }
++          case G3OP_VTX_XY: {
++            s16 x = *(const s16 *)paramPtr;
++            s16 y = *(const s16 *)(paramPtr + 2);
++            paramPtr += 4; curOffset += 4;
++            SIM_EmitVtx16(x, y, prevXYZ.z);
++            continue;
++          }
++          case G3OP_VTX_XZ: {
++            s16 x = *(const s16 *)paramPtr;
++            s16 z = *(const s16 *)(paramPtr + 2);
++            paramPtr += 4; curOffset += 4;
++            SIM_EmitVtx16(x, prevXYZ.y, z);
++            continue;
++          }
++          case G3OP_VTX_YZ: {
++            s16 y = *(const s16 *)paramPtr;
++            s16 z = *(const s16 *)(paramPtr + 2);
++            paramPtr += 4; curOffset += 4;
++            SIM_EmitVtx16(prevXYZ.x, y, z);
++            continue;
++          }
++          case G3OP_VTX_DIFF: {
++            u32 t = *(const u32 *)paramPtr;
++            paramPtr += 4; curOffset += 4;
++            s16 dx = (s16)((t & 0x000003FFu) << 6) >> 6;
++            s16 dy = (s16)((t & 0x000FFC00u) >> 4) >> 6;
++            s16 dz = (s16)((t & 0x3FF00000u) >> 14) >> 6;
++            SIM_EmitVtx16(prevXYZ.x + dx, prevXYZ.y + dy, prevXYZ.z + dz);
++            continue;
++          }
++          case G3OP_BEGIN:
++            G3SIM_Begin((GXBegin)(*(const u32 *)paramPtr));
++            paramPtr += 4; curOffset += 4;
++            continue;
++          case G3OP_END:
++            continue;
++          default:
++            break;
++          }
++          tempMsg.type = DecodeG3Op(op);
+           numParams = GetNumParamsFromCommandType(tempMsg.type);
+           paramSize = GetParamSizeFromCommandType(tempMsg.type);
+           paramSigned = isParamSigned(tempMsg.type);
+@@ -1755,8 +1870,9 @@
+           ConvertMsgParams(&tempMsg);
+           SIM_HandleG3Command(&tempMsg);
+         }
+-        cmdBlockPtr = static_cast<G3SIM_CommandBlock_t *>(paramPtr);
++        cmdBlockPtr = reinterpret_cast<G3SIM_CommandBlock_t *>(paramPtr);
+       }
++      sProfCmdListTicks += SDL_GetPerformanceCounter() - tCl0;
+     }
+     free(msg->data.ptr);
+     // TODO
+@@ -2243,20 +2359,36 @@
+     glBindTexture(GL_TEXTURE_2D, dummyScreenTextureId);
+   }
+ 
+-  // Draw the Sprites
+-  if (isSub) {
+-    memset(oam0sTex + screenTextureOffset, 0, screenTextureBytes);
+-    memset(oam1sTex + screenTextureOffset, 0, screenTextureBytes);
+-    memset(oam2sTex + screenTextureOffset, 0, screenTextureBytes);
+-    memset(oam3sTex + screenTextureOffset, 0, screenTextureBytes);
+-    memset(objWindowsTex + screenTextureOffset, 0, screenTextureBytes);
+-  } else {
+-    memset(oam0Tex + screenTextureOffset, 0, screenTextureBytes);
+-    memset(oam1Tex + screenTextureOffset, 0, screenTextureBytes);
+-    memset(oam2Tex + screenTextureOffset, 0, screenTextureBytes);
+-    memset(oam3Tex + screenTextureOffset, 0, screenTextureBytes);
+-    memset(objWindowTex + screenTextureOffset, 0, screenTextureBytes);
+-  }
++  const bool objLayerEnabled = ((dispcnt >> 12) & 1) != 0;
++  u8 oamPrioMask = 0;
++  u8 oamLinePrio[SIM_NDS_SCREEN_HEIGHT];
++  if (objLayerEnabled) {
++    memset(oamLinePrio, 0, sizeof(oamLinePrio));
++    static const u8 kSprH[16] = {8,8,16,8, 16,8,32,8, 32,16,32,8, 64,32,64,8};
++    const u16 *oamEntries = isSub ? (const u16 *)s_HW_DB_OAM : (const u16 *)s_HW_OAM;
++    for (int o = 0; o < 128; ++o) {
++      u16 attr0 = oamEntries[o * 4];
++      u16 mode = attr0 & 0x0300;
++      if (mode == 0x0200) continue; // disabled
++      u16 attr1 = oamEntries[o * 4 + 1];
++      u16 attr2 = oamEntries[o * 4 + 2];
++      u8 bit = (u8)(1u << ((attr2 >> 10) & 3));
++      oamPrioMask |= bit;
++      int h = kSprH[((attr0 >> 14) & 3) | (((attr1 >> 14) & 3) << 2)];
++      if (mode == 0x0300) h <<= 1; // double-size affine
++      int y0 = (int)(attr0 & 0xFF);
++      if (y0 >= 192) y0 -= 256;
++      int yStart = y0 < 0 ? 0 : y0;
++      int yEnd = y0 + h;
++      if (yEnd > SIM_NDS_SCREEN_HEIGHT) yEnd = SIM_NDS_SCREEN_HEIGHT;
++      for (int y = yStart; y < yEnd; ++y) oamLinePrio[y] |= bit;
++    }
++  }
++  if (oamPrioMask & 1) memset((isSub ? oam0sTex : oam0Tex) + screenTextureOffset, 0, screenTextureBytes);
++  if (oamPrioMask & 2) memset((isSub ? oam1sTex : oam1Tex) + screenTextureOffset, 0, screenTextureBytes);
++  if (oamPrioMask & 4) memset((isSub ? oam2sTex : oam2Tex) + screenTextureOffset, 0, screenTextureBytes);
++  if (oamPrioMask & 8) memset((isSub ? oam3sTex : oam3Tex) + screenTextureOffset, 0, screenTextureBytes);
++  if (oamPrioMask) memset((isSub ? objWindowsTex : objWindowTex) + screenTextureOffset, 0, screenTextureBytes);
+ 
+   u8 *bgPixelBufs[4] = {
+       isSub ? bg0stex : bg0tex,
+@@ -2265,56 +2397,53 @@
+       isSub ? bg3stex : bg3tex,
+   };
+   for (int i = 0; i < 4; i++) {
+-    memset(bgPixelBufs[i] + screenTextureOffset, 0, screenTextureBytes);
+-  }
+-
+-  for (int i = 0; i < SIM_NDS_SCREEN_HEIGHT; i++) {
++    if (bgEnabled[i] && !(i == 0 && bg0as3d)) {
++      memset(bgPixelBufs[i] + screenTextureOffset, 0, screenTextureBytes);
++    }
++  }
++
++  u8 oamDrawnMask = 0;
++  bool winDrawn = false;
++  u8 *oamBufs[4] = {
++      isSub ? oam0sTex : oam0Tex,
++      isSub ? oam1sTex : oam1Tex,
++      isSub ? oam2sTex : oam2Tex,
++      isSub ? oam3sTex : oam3Tex,
++  };
++  u8 *objWindowBuf = isSub ? objWindowsTex : objWindowTex;
++  const u16 *objPltt = isSub ? (const u16 *)s_HW_DB_OBJ_PLTT : (const u16 *)s_HW_OBJ_PLTT;
++  for (int i = 0; oamPrioMask && i < SIM_NDS_SCREEN_HEIGHT; i++) {
++    const u8 lineMask = oamLinePrio[i];
++    if (!lineMask) continue;
+     G2SIM_ApplyRasterLine(i);
+-    for (int bgnum = 0x0C00; bgnum >= 0x0000; bgnum -= 0x0400) {
+-      memset(OBJLine, 0, sizeof(OBJLine));
+-      memset(OBJWindow, 0, sizeof(OBJWindow));
+-      G2SIM_DrawOBJ(i, isSub, bgnum);
+-      u8 *pixelBuf;
+-      u8 *objWindowBuf = isSub ? objWindowsTex : objWindowTex;
+-      switch (bgnum) {
+-      case 0xC00:
+-        pixelBuf = isSub ? oam3sTex : oam3Tex;
+-        break;
+-      case 0x800:
+-        pixelBuf = isSub ? oam2sTex : oam2Tex;
+-        break;
+-      case 0x400:
+-        pixelBuf = isSub ? oam1sTex : oam1Tex;
+-        break;
+-      case 0x000:
+-        pixelBuf = isSub ? oam0sTex : oam0Tex;
+-        break;
+-      default:
+-        // Invalid case
+-        pixelBuf = NULL;
+-        break;
+-      }
+-      u8 r;
+-      u8 g;
+-      u8 b;
+-      u8 a;
++    const int dstRowIdx = topScreen ? (383 - i) : (191 - i);
++    for (int prio = 3; prio >= 0; --prio) {
++      const u8 prioBit = (u8)(1u << prio);
++      if (!(lineMask & prioBit)) continue;
++      memset(OBJLine[isSub], 0, sizeof(OBJLine[isSub]));
++      memset(OBJWindow[isSub], 0, sizeof(OBJWindow[isSub]));
++      G2SIM_DrawOBJ(i, isSub, prio << 10);
++      u32 *dstRow = (u32 *)(oamBufs[prio] + dstRowIdx * 256 * 4);
++      u32 *winRow = (u32 *)(objWindowBuf + dstRowIdx * 256 * 4);
++      const u32 *srcObj = OBJLine[isSub];
++      const u8 *srcWin = OBJWindow[isSub];
+       for (int j = 0; j < 256; j++) {
+-        u32 obj = OBJLine[isSub][j];
+-        bool bitmap = (obj & 0x40000000) != 0;
+-        if (bitmap ? (obj & 0x8000) != 0 : (obj & 0xFF) != 0) {
+-          u16 *objPltt = isSub ? (u16 *)s_HW_DB_OBJ_PLTT : (u16 *)s_HW_OBJ_PLTT;
+-          u16 pixelColor = bitmap ? (obj & 0x7FFF) : objPltt[obj & 0xFF];
+-          SIM_u16ToRGB(pixelColor, &r, &g, &b);
+-          G2SIM_PlotPixel(pixelBuf, r, g, b, j, i, isSub);
+-          // Preserve OBJ mode for the final compositor. These are metadata,
+-          // not coverage: 255=normal, 254=semitransparent, 1..16=bitmap EVA.
+-          int y = ((s_reg_GX_POWCNT >> 15) ? !isSub : isSub)
+-              ? 383 - i : 191 - i;
+-          pixelBuf[(y * 256 + j) * 4 + 3] = bitmap ? ((obj >> 24) & 31)
+-              : (obj & 0x80000000) ? 254 : 255;
++        u32 obj = srcObj[j];
++        if (obj) {
++          bool bitmap = (obj & 0x40000000) != 0;
++          if (bitmap ? (obj & 0x8000) != 0 : (obj & 0xFF) != 0) {
++            u16 c = bitmap ? (u16)(obj & 0x7FFF) : objPltt[obj & 0xFF];
++            u32 r = ((c & 0x1Fu) << 3) | ((c & 0x1Fu) >> 2);
++            u32 g = (((c >> 5) & 0x1Fu) << 3) | (((c >> 5) & 0x1Fu) >> 2);
++            u32 b = (((c >> 10) & 0x1Fu) << 3) | (((c >> 10) & 0x1Fu) >> 2);
++            u32 a = bitmap ? ((obj >> 24) & 31u) : ((obj & 0x80000000) ? 254u : 255u);
++            dstRow[j] = r | (g << 8) | (b << 16) | (a << 24);
++            oamDrawnMask |= prioBit;
++          }
+         }
+-        if (OBJWindow[isSub][j]) {
+-          G2SIM_PlotPixel(objWindowBuf, 255, 255, 255, j, i, isSub);
++        if (srcWin[j]) {
++          winRow[j] = 0xFFFFFFFFu;
++          winDrawn = true;
+         }
+       }
+     }
+@@ -2323,19 +2452,58 @@
+   // Reuse the window texture for the final per-pixel mask and 3D scroll.
+   // The OBJ coverage has already been accumulated across all OBJ priorities.
+   u8 *rasterMask = isSub ? objWindowsTex : objWindowTex;
+-  for (int y = 0; y < 192; ++y) {
+-    G2SIM_ApplyRasterLine(y);
+-    u32 offset = isSub ? s_reg_G2S_DB_BG0OFS : s_reg_G2_BG0OFS;
+-    int row = topScreen ? 383 - y : 191 - y;
+-    for (int x = 0; x < 256; ++x) {
+-      u8 *pixel = rasterMask + (row * 256 + x) * 4;
+-      pixel[0] = G2SIM_WindowMask(x, y, isSub, pixel[3] != 0);
+-      pixel[1] = offset & 255;
+-      pixel[2] = (offset >> 8) & 1;
+-      pixel[3] = 255;
+-    }
+-  }
+-  G2SIM_ApplyRasterLine(0);
++  const bool anyWindow = (dispcnt & 0xE000) != 0;
++  const u32 bg0Ofs = isSub ? s_reg_G2S_DB_BG0OFS : s_reg_G2_BG0OFS;
++  const bool needRasterMask = anyWindow || winDrawn || (bg0as3d && (bg0Ofs & 0x1FFu) != 0);
++  const u64 tCompose0 = SDL_GetPerformanceCounter();
++  if (needRasterMask) {
++    if (!anyWindow && !winDrawn) {
++      u32 packed = 0x3Fu | ((bg0Ofs & 255u) << 8) | (((bg0Ofs >> 8) & 1u) << 16) | (255u << 24);
++      u32 *dst = (u32 *)(rasterMask + screenTextureOffset);
++      for (int p = 0; p < 256 * 192; ++p) dst[p] = packed;
++    } else {
++      auto winHit = [](u16 bounds, int pos) -> bool {
++        int start = (bounds >> 8) & 0xFF;
++        int end = bounds & 0xFF;
++        return start <= end ? (pos >= start && pos < end) : (pos >= start || pos < end);
++      };
++      for (int y = 0; y < 192; ++y) {
++        G2SIM_ApplyRasterLine(y);
++        u32 disp = isSub ? s_reg_GXS_DB_DISPCNT : s_reg_GX_DISPCNT;
++        u32 offset = isSub ? s_reg_G2S_DB_BG0OFS : s_reg_G2_BG0OFS;
++        u32 hiPack = ((offset & 255u) << 8) | (((offset >> 8) & 1u) << 16) | (255u << 24);
++        u8 allow = (u8)(((disp >> 8) & 31u) | 32u);
++        u16 winIn = isSub ? s_reg_G2S_DB_WININ : s_reg_G2_WININ;
++        u16 winOut = isSub ? s_reg_G2S_DB_WINOUT : s_reg_G2_WINOUT;
++        u8 baseMask = (u8)((disp & 0xE000u) ? (winOut & 63u) : 63u);
++        u8 objWinMask = (u8)(((winOut >> 8) & 63u) & allow);
++        u8 w1Mask = (u8)(((winIn >> 8) & 63u) & allow);
++        u8 w0Mask = (u8)((winIn & 63u) & allow);
++        bool enObjW = (disp & (1u << 15)) != 0 && winDrawn;
++        bool enW1 = (disp & (1u << 14)) != 0 && winHit(isSub ? s_reg_G2S_DB_WIN1V : s_reg_G2_WIN1V, y);
++        bool enW0 = (disp & (1u << 13)) != 0 && winHit(isSub ? s_reg_G2S_DB_WIN0V : s_reg_G2_WIN0V, y);
++        int row = topScreen ? 383 - y : 191 - y;
++        u32 *rowPtr = (u32 *)(rasterMask + row * 256 * 4);
++        if (!enObjW && !enW1 && !enW0) {
++          u32 packed = (u32)(baseMask & allow) | hiPack;
++          for (int x = 0; x < 256; ++x) rowPtr[x] = packed;
++        } else {
++          u16 w1h = isSub ? s_reg_G2S_DB_WIN1H : s_reg_G2_WIN1H;
++          u16 w0h = isSub ? s_reg_G2S_DB_WIN0H : s_reg_G2_WIN0H;
++          u8 bMask = (u8)(baseMask & allow);
++          for (int x = 0; x < 256; ++x) {
++            u8 m = bMask;
++            if (enObjW && (rowPtr[x] & 0xFF000000u)) m = objWinMask;
++            if (enW1 && winHit(w1h, x)) m = w1Mask;
++            if (enW0 && winHit(w0h, x)) m = w0Mask;
++            rowPtr[x] = (u32)m | hiPack;
++          }
++        }
++      }
++      G2SIM_ApplyRasterLine(0);
++    }
++  }
++  const u64 tCompose1 = SDL_GetPerformanceCounter();
+ 
+   int drawnOAMs = 0;
+ 
+@@ -2343,17 +2511,26 @@
+   for (int i = 0; i < 4; i++) {
+     u8 curBgNum = bgOrder[i];
+ 
+-    if (bgEnabled[bgOrder[i]]) {
+-      G2SIM_DrawBG(bgOrder[i], bgMode, bg0as3d, isSub);
++    if (bgEnabled[curBgNum]) {
++      G2SIM_DrawBG(curBgNum, bgMode, bg0as3d, isSub);
++      if (!(curBgNum == 0 && !isSub && bg0as3d) && !G2SIM_LastBGPlotted()) {
++        glActiveTexture(GL_TEXTURE0 + s_bgTexUnits[curBgNum]);
++        glBindTexture(GL_TEXTURE_2D, dummyScreenTextureId);
++      }
+     } else {
+-      glActiveTexture(GL_TEXTURE0 + s_bgTexUnits[bgOrder[i]]);
++      glActiveTexture(GL_TEXTURE0 + s_bgTexUnits[curBgNum]);
+       glBindTexture(GL_TEXTURE_2D, dummyScreenTextureId);
+     }
+   }
++  const u64 tCompose2 = SDL_GetPerformanceCounter();
+ 
+   // write all OAMs to the textures based on their priorities
+   for (int i = 0; i < 4; i++) {
+     glActiveTexture(GL_TEXTURE0 + s_objTexUnits[i]);
++    if (!(oamDrawnMask & (1u << i))) {
++      glBindTexture(GL_TEXTURE_2D, dummyScreenTextureId);
++      continue;
++    }
+     glBindTexture(GL_TEXTURE_2D, s_objTextureId[i]);
+     void *oamPixelBuf;
+     switch (i) {
+@@ -2374,10 +2551,16 @@
+       oamPixelBuf = NULL;
+       break;
+     }
++#ifdef __vita__
++    if (void *texPtr = vglGetTexDataPointer(GL_TEXTURE_2D)) {
++      memcpy((u8 *)texPtr + screenTextureOffset, (u8 *)oamPixelBuf + screenTextureOffset, screenTextureBytes);
++    } else
++#endif
+     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, textureY, SIM_NDS_SCREEN_WIDTH,
+                     SIM_NDS_SCREEN_HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE,
+                     (void *)((u8 *)oamPixelBuf + screenTextureOffset));
+   }
++  const u64 tCompose3 = SDL_GetPerformanceCounter();
+ 
+   glActiveTexture(GL_TEXTURE0 + s_bgTexUnits[0]);
+ 
+@@ -2393,11 +2576,20 @@
+ 
+   // Setup the OBJWindow texture
+   glActiveTexture(GL_TEXTURE0 + s_objWindowTexUnit);
+-  glBindTexture(GL_TEXTURE_2D, objWindowTextureId);
+-  u8 *objWindowBuf = isSub ? objWindowsTex : objWindowTex;
+-  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, textureY, SIM_NDS_SCREEN_WIDTH,
+-                  SIM_NDS_SCREEN_HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE,
+-                  (void *)(objWindowBuf + screenTextureOffset));
++  if (needRasterMask) {
++    glBindTexture(GL_TEXTURE_2D, objWindowTextureId);
++    u8 *objWindowBuf = isSub ? objWindowsTex : objWindowTex;
++#ifdef __vita__
++    if (void *texPtr = vglGetTexDataPointer(GL_TEXTURE_2D)) {
++      memcpy((u8 *)texPtr + screenTextureOffset, objWindowBuf + screenTextureOffset, screenTextureBytes);
++    } else
++#endif
++    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, textureY, SIM_NDS_SCREEN_WIDTH,
++                    SIM_NDS_SCREEN_HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE,
++                    (void *)(objWindowBuf + screenTextureOffset));
++  } else {
++    glBindTexture(GL_TEXTURE_2D, dummyScreenTextureId);
++  }
+   glProgramUniform1i(
+       g2shaderProgramID,
+       glGetUniformLocation(g2shaderProgramID, "objWindowTexture"),
+@@ -2405,7 +2597,7 @@
+ 
+   G2SIM_ApplyRasterLine(0);
+   glProgramUniform1i(g2shaderProgramID,
+-      glGetUniformLocation(g2shaderProgramID, "rasterWindows"), 1);
++      glGetUniformLocation(g2shaderProgramID, "rasterWindows"), needRasterMask ? 1 : 0);
+ 
+   // Pass BLDCNT, BLDALPHA, and BLDY value to the shader
+   u16 bldcnt = isSub ? s_reg_G2S_DB_BLDCNT : s_reg_G2_BLDCNT;
+diff --git a/libraries/fs/src/fs_file.c b/libraries/fs/src/fs_file.c
+index 1f6e9f4c48624bb964263a7432260475eb40e5e9..02fb865a1129bd51efe94d3dfdab3e3513e820b2 100644
+--- a/libraries/fs/src/fs_file.c
++++ b/libraries/fs/src/fs_file.c
+@@ -19,8 +19,6 @@
+ #ifdef SDK_PORT
+ #include <string.h>
+ #include <SDL2/SDL.h>
+-#include <simulator/sim.h>
+-extern FILE *RomImport_OpenAsset(const char *path) __attribute__((weak));
+ #endif
+ 
+ #if SDK_VERSION_MAJOR == 5
+@@ -437,7 +435,7 @@
+ 	p_file->pcFilePtr = NULL;
+ 	if( strcmp( romName, p_file->arc->name.ptr) == 0 )
+ 	{
+-		p_file->pcFilePtr = (RomImport_OpenAsset ? RomImport_OpenAsset("header.bin") : fopen("header.bin", "rb"));
++		p_file->pcFilePtr = fopen("header.bin", "rb");
+ 		if( p_file->pcFilePtr == NULL )
+ 		{
+ 			return FALSE;
+@@ -512,7 +510,7 @@
+ 		path = path + 1;
+ 	}
+ 	p_file->pcFilePtr = NULL;
+-	p_file->pcFilePtr = (RomImport_OpenAsset ? RomImport_OpenAsset(path) : fopen(path, "rb"));
++	p_file->pcFilePtr = fopen(path, "rb");
+ 	if(p_file->pcFilePtr == NULL) {
+ 		// Try opening with lowercase path
+ 		char * lowercasePath = malloc(sizeof(char) * strlen(path) + 1);
+@@ -521,7 +519,7 @@
+ 		for(int i=0; i < strlen(path); i++) {
+ 			lowercasePath[i] = tolower(path[i]);
+ 		}
+-		p_file->pcFilePtr = (RomImport_OpenAsset ? RomImport_OpenAsset(lowercasePath) : fopen(lowercasePath, "rb"));
++		p_file->pcFilePtr = fopen(lowercasePath, "rb");
+ 		free(lowercasePath);
+ 	}
+ 	if( p_file->pcFilePtr != NULL )
+@@ -538,7 +536,9 @@
+ 	}
+ 	else
+ 	{
+-        SIM_ShowMissingResourceScreen(path);
++        char messageBuf[200] = {0};
++        snprintf(messageBuf, 199, "Failed to open file '%s'. Please extract your ROM into the same directory as the executable.", path);
++        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "FS Error", messageBuf, NULL);
+         return FALSE;
+ 	}
+ 	#else
