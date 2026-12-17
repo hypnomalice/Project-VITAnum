@@ -63,7 +63,16 @@ static FieldSurface fieldBegin(uintptr_t owner,unsigned kind){
     if(!sFieldUI.previous)sFieldUI.previous=malloc(FIELD_W*FIELD_H*4u);
     return (FieldSurface){sFieldUI.active?sFieldUI.pixels:NULL,FIELD_W,FIELD_H,{0,0,FIELD_W,FIELD_H}};
 }
-static unsigned fieldHash(const void *data,size_t n,unsigned h){const u8 *p=data;while(n--)h=(h^*p++)*16777619u;return h;}
+static unsigned fieldHash(const void *data,size_t n,unsigned h){
+    const u8 *p=(const u8 *)data;
+    if((((uintptr_t)p)&3u)==0u){
+        const u32 *w=(const u32 *)p;
+        while(n>=4){h=(h^*w++)*16777619u;n-=4;}
+        p=(const u8 *)w;
+    }
+    while(n--)h=(h^*p++)*16777619u;
+    return h;
+}
 static void fieldPut(FieldSurface s,int x,int y,uint32_t c,unsigned alpha){
     if(!s.pixels||!fieldInside(s.clip,x,y)||x<0||y<0||x>=s.w||y>=s.h||!alpha)return;
     uint32_t *d=&s.pixels[y*s.w+x];
@@ -85,15 +94,44 @@ static uint32_t fieldBg(BgConfig *bg,int layer,int x,int y){
 static void fieldBackdrop(FieldSurface dst,BgConfig *bg,int party){
     const u16 *pal=(const u16 *)(uintptr_t)HW_BG_PLTT;
     unsigned key=fieldHash(pal,512,(unsigned)sFieldUI.kind+1);
-    const u16 *map=Bg_GetTilemapBuffer(bg,BG_LAYER_MAIN_3);
-    if(map)key=fieldHash(map,2048,key);
-    if(!party){map=Bg_GetTilemapBuffer(bg,BG_LAYER_MAIN_1);if(map)key=fieldHash(map,2048,key);}
+    const u16 *map3=Bg_GetTilemapBuffer(bg,BG_LAYER_MAIN_3);
+    const u16 *map1=party?NULL:Bg_GetTilemapBuffer(bg,BG_LAYER_MAIN_1);
+    if(map3)key=fieldHash(map3,2048,key);
+    if(map1)key=fieldHash(map1,2048,key);
     if(key!=sFieldUI.backKey){
-        for(int y=0;y<FIELD_H;++y)for(int x=0;x<FIELD_W;++x){
-            int sx=party?(x/170*128+fieldCardSourceX(x%170)):(x<136?x:x>=324?256-(340-x):160+(x-136)%8);
-            uint32_t c=fieldBg(bg,BG_LAYER_MAIN_3,sx,y),front=party?0:fieldBg(bg,BG_LAYER_MAIN_1,sx,y);
-            sFieldUI.backdrop[y*FIELD_W+x]=front?front:c?c:rgba15(pal[0]);
-        }sFieldUI.backKey=key;
+        const u8 *tiles3=Bg_GetCharPtr(BG_LAYER_MAIN_3);
+        const u8 *tiles1=party?NULL:Bg_GetCharPtr(BG_LAYER_MAIN_1);
+        uint32_t pal32[256];
+        for(unsigned pi=0;pi<256;++pi)pal32[pi]=rgba15(pal[pi]);
+        const uint32_t fallback=pal32[0];
+        int sxTab[FIELD_W];
+        for(int x=0;x<FIELD_W;++x)
+            sxTab[x]=party?(x/170*128+fieldCardSourceX(x%170)):(x<136?x:x>=324?256-(340-x):160+(x-136)%8);
+        for(int y=0;y<FIELD_H;++y){
+            const unsigned rowOff=(unsigned)(y>>3)*32u;
+            const unsigned ty=(unsigned)(y&7);
+            uint32_t *outRow=sFieldUI.backdrop+y*FIELD_W;
+            for(int x=0;x<FIELD_W;++x){
+                const int sx=sxTab[x];
+                const unsigned mapIdx=rowOff+(unsigned)(sx>>3);
+                const unsigned tx=(unsigned)(sx&7);
+                uint32_t out=0;
+                if(map1&&tiles1){
+                    u16 e=map1[mapIdx];
+                    unsigned px=(e&0x400)?(7u-tx):tx,py=(e&0x800)?(7u-ty):ty;
+                    unsigned n=(tiles1[(e&1023u)*32u+py*4u+(px>>1)]>>((px&1u)<<2))&15u;
+                    if(n)out=pal32[((e>>12)<<4)|n];
+                }
+                if(!out&&map3&&tiles3){
+                    u16 e=map3[mapIdx];
+                    unsigned px=(e&0x400)?(7u-tx):tx,py=(e&0x800)?(7u-ty):ty;
+                    unsigned n=(tiles3[(e&1023u)*32u+py*4u+(px>>1)]>>((px&1u)<<2))&15u;
+                    if(n)out=pal32[((e>>12)<<4)|n];
+                }
+                outRow[x]=out?out:fallback;
+            }
+        }
+        sFieldUI.backKey=key;
     }
     memcpy(dst.pixels,sFieldUI.backdrop,FIELD_W*FIELD_H*4u);
 }
@@ -140,29 +178,77 @@ static void fieldSprite(FieldSurface dst,const Sprite *sp,float px,float py){
         for(int n=0;n<4;++n){float x=m.a*xx[n]+m.c*yy[n]+m.x,y=m.b*xx[n]+m.d*yy[n]+m.y;if(x<left)left=x;if(x>right)right=x;if(y<top)top=y;if(y>bottom)bottom=y;}
         int x0=(int)floorf(left),x1=(int)ceilf(right),y0=(int)floorf(top),y1=(int)ceilf(bottom);
         if(x0<dst.clip.x)x0=dst.clip.x;if(y0<dst.clip.y)y0=dst.clip.y;if(x1>dst.clip.x+dst.clip.w)x1=dst.clip.x+dst.clip.w;if(y1>dst.clip.y+dst.clip.h)y1=dst.clip.y+dst.clip.h;
+        if(x0<0)x0=0;if(y0<0)y0=0;if(x1>dst.w)x1=dst.w;if(y1>dst.h)y1=dst.h;
+        if(x0>=x1||y0>=y1)continue;
         unsigned depth=a0&0x2000?8:4,bytes=depth==8?64:32;
+        if(integerTranslation&&alpha>=255&&depth==4&&!(a0&0x100)){
+            uint32_t pal32[16];
+            const u16 *pbank=pal+ps*16;
+            for(unsigned pi=1;pi<16;++pi)pal32[pi]=rgba15(pbank[pi]);
+            const int flipX=(a1&0x1000)!=0,flipY=(a1&0x2000)!=0;
+            const unsigned baseOff=image+(a2&1023)*step;
+            const unsigned tilesW=(unsigned)(w>>3);
+            for(int y=y0;y<y1;++y){
+                int v=y-translatedY-oy;
+                if(v<0||v>=h)continue;
+                if(flipY)v=h-1-v;
+                const unsigned rowBase=baseOff+((unsigned)(v>>3)*tilesW)*32u+(unsigned)(v&7)*4u;
+                uint32_t *dstRow=dst.pixels+y*dst.w;
+                for(int x=x0;x<x1;++x){
+                    int u=x-translatedX-ox;
+                    if(u<0||u>=w)continue;
+                    if(flipX)u=w-1-u;
+                    unsigned off=rowBase+((unsigned)(u>>3)*32u)+((unsigned)(u&7)>>1);
+                    if(off>=0x20000)continue;
+                    unsigned index=(vram[off]>>((u&1)<<2))&15u;
+                    if(index)dstRow[x]=pal32[index];
+                }
+            }
+            continue;
+        }
+        uint32_t pal32[256];
+        if(depth==4){
+            const u16 *pbank=pal+ps*16;
+            for(unsigned pi=1;pi<16;++pi)pal32[pi]=rgba15(pbank[pi]);
+        }else{
+            for(unsigned pi=1;pi<256;++pi)pal32[pi]=rgba15(pal[pi]);
+        }
         for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x){
             int u,v;if(integerTranslation){u=x-translatedX-ox;v=y-translatedY-oy;}
             else{float dx=x+.5f-m.x,dy=y+.5f-m.y;u=(int)floorf((m.d*dx-m.c*dy)/det)-ox;v=(int)floorf((-m.b*dx+m.a*dy)/det)-oy;}
             if(u<0||v<0||u>=w||v>=h)continue;if(!(a0&0x100)){if(a1&0x1000)u=w-1-u;if(a1&0x2000)v=h-1-v;}
             unsigned off=image+(a2&1023)*step+(v/8*(w/8)+u/8)*bytes+(v&7)*(depth==8?8:4)+(depth==8?(u&7):(u&7)/2);
             if(off>=0x20000)continue;unsigned index=depth==8?vram[off]:(vram[off]>>((u&1)*4))&15;if(!index)continue;
-            unsigned pi=depth==8?index:ps*16+index;if(pi>=256)continue;
-            fieldPut(dst,x,y,rgba15(pal[pi]),alpha);
+            fieldPut(dst,x,y,pal32[index],alpha);
         }
     }
 }
 static void fieldStretchedSprite(FieldSurface dst,const Sprite *sp,int x,int y,int sw,int sh,int dw,int left){
-    if(!sp||!sp->draw)return;
-    memset(sFieldUI.scratch,0,256u*96u*4u);
-    FieldSurface temp={sFieldUI.scratch,256,96,{0,0,256,96}};
+    if(!sp||!sp->draw||sw<=0||sh<=0||sw>256||sh>96)return;
+    memset(sFieldUI.scratch,0,(size_t)sw*(size_t)sh*4u);
+    FieldSurface temp={sFieldUI.scratch,sw,sh,{0,0,sw,sh}};
     fieldSprite(temp,sp,sw/2,sh/2);
-    for(int yy=0;yy<sh;++yy)for(int xx=0;xx<dw;++xx){int sx=xx<left?xx:xx<left+dw-sw?left-1:xx-(dw-sw);uint32_t c=temp.pixels[yy*256+sx];if(c>>24)fieldPut(dst,x+xx,y+yy,c,c>>24);}
+    for(int yy=0;yy<sh;++yy){
+        const uint32_t *srcRow=temp.pixels+yy*sw;
+        for(int xx=0;xx<dw;++xx){
+            int sx=xx<left?xx:xx<left+dw-sw?left-1:xx-(dw-sw);
+            uint32_t c=srcRow[sx];
+            if(c>>24)fieldPut(dst,x+xx,y+yy,c,c>>24);
+        }
+    }
 }
 static int fieldWindowVisible(const Window *w){
     if(!w||!w->pixels||!w->bgConfig||!w->width||!w->height||w->bgLayer>=4)return 0;
     const u16 *map=Bg_GetTilemapBuffer(w->bgConfig,w->bgLayer);
-    return map&&(map[w->tilemapTop*32+w->tilemapLeft]&1023)==w->baseTile;
+    if(!map)return 0;
+    if((map[w->tilemapTop*32+w->tilemapLeft]&1023)!=w->baseTile)return 0;
+    /* Verify the right-most top tile too so overlapping same-origin windows
+     * (e.g. BAG_UI_WINDOW_MSG_BOX width=14 vs MSG_BOX_NARROW width=13) never
+     * false-match and double-draw into adjacent popups. */
+    if(w->width>1 && w->tilemapLeft+w->width<=32){
+        if((map[w->tilemapTop*32+w->tilemapLeft+w->width-1]&1023)!=((w->baseTile+w->width-1)&1023))return 0;
+    }
+    return 1;
 }
 static void fieldWideWindow(FieldSurface dst,const Window *w,int extra){
     if(!fieldWindowVisible(w))return;
@@ -176,17 +262,50 @@ static void fieldWideWindow(FieldSurface dst,const Window *w,int extra){
     const u8 *pixels=w->pixels;
     for(int yy=0;yy<hh;++yy)for(int xx=0;xx<ww;++xx){unsigned p=tiled(pixels,w->width,xx,yy);if(p)fieldPut(dst,x+xx,y+yy,rgba15(pal[w->palette*16+p]),255);}
 }
-static void fieldWindow(FieldSurface dst,const Window *w,int x,int y){
+static void fieldWindowFramed(FieldSurface dst,const Window *w,int x,int y,int isMsgBox){
     if(!fieldWindowVisible(w))return;
     int ww=w->width*8,hh=w->height*8;
-    /* Frame samples are from its real, live BG0 tilemap, including scroll cursor. */
-    for(int yy=-8;yy<hh+8;++yy)for(int xx=-16;xx<ww+24;++xx){uint32_t c=fieldBg(w->bgConfig,w->bgLayer,w->tilemapLeft*8+xx,w->tilemapTop*8+yy);if(c)fieldPut(dst,x+xx,y+yy,c,255);}
+    /* Standard frames are 1 tile (8px) on each side; Platinum scroll-cursor
+     * message boxes are 2 tiles left (-16px) and 3 tiles right (+24px). */
+    int padLeft=isMsgBox?-16:-8;
+    int padRight=isMsgBox?24:8;
+    for(int yy=-8;yy<hh+8;++yy)for(int xx=padLeft;xx<ww+padRight;++xx){uint32_t c=fieldBg(w->bgConfig,w->bgLayer,w->tilemapLeft*8+xx,w->tilemapTop*8+yy);if(c)fieldPut(dst,x+xx,y+yy,c,255);}
     const u8 *pixels=w->pixels;const u16 *pal=(const u16 *)(uintptr_t)HW_BG_PLTT;
     for(int yy=0;yy<hh;++yy)for(int xx=0;xx<ww;++xx){unsigned v=tiled(pixels,w->width,xx,yy);if(v)fieldPut(dst,x+xx,y+yy,rgba15(pal[w->palette*16+v]),255);}
 }
+static void fieldWindow(FieldSurface dst,const Window *w,int x,int y){
+    fieldWindowFramed(dst,w,x,y,0);
+}
 static void fieldWindowRegion(FieldSurface dst,const Window *w,int x,int y,int sourceX,int sourceY,int width,int height){
-    if(!w||!w->pixels)return;const u16 *pal=(const u16 *)(uintptr_t)HW_BG_PLTT;
-    for(int yy=0;yy<height;++yy)for(int xx=0;xx<width;++xx){int sx=sourceX+xx,sy=sourceY+yy;if(sx<0||sy<0||sx>=w->width*8||sy>=w->height*8)continue;unsigned p=tiled(w->pixels,w->width,sx,sy);if(p)fieldPut(dst,x+xx,y+yy,rgba15(pal[w->palette*16+p]),255);}
+    if(!w||!w->pixels||!dst.pixels||w->palette>=16)return;
+    const u16 *pbank=(const u16 *)(uintptr_t)HW_BG_PLTT + w->palette*16;
+    uint32_t pal32[16];
+    for(unsigned pi=1;pi<16;++pi)pal32[pi]=rgba15(pbank[pi]);
+    int minX=dst.clip.x>0?dst.clip.x:0,maxX=dst.clip.x+dst.clip.w;if(maxX>dst.w)maxX=dst.w;
+    int minY=dst.clip.y>0?dst.clip.y:0,maxY=dst.clip.y+dst.clip.h;if(maxY>dst.h)maxY=dst.h;
+    int ww=w->width*8,hh=w->height*8;
+    int yy0=0,yy1=height,xx0=0,xx1=width;
+    if(y+yy0<minY)yy0=minY-y;
+    if(y+yy1>maxY)yy1=maxY-y;
+    if(sourceY+yy0<0)yy0=-sourceY;
+    if(sourceY+yy1>hh)yy1=hh-sourceY;
+    if(x+xx0<minX)xx0=minX-x;
+    if(x+xx1>maxX)xx1=maxX-x;
+    if(sourceX+xx0<0)xx0=-sourceX;
+    if(sourceX+xx1>ww)xx1=ww-sourceX;
+    if(xx0>=xx1||yy0>=yy1)return;
+    const u8 *pix=w->pixels;
+    const unsigned tileW=w->width;
+    for(int yy=yy0;yy<yy1;++yy){
+        int sy=sourceY+yy;
+        const u8 *rowTiles=pix+((unsigned)(sy>>3)*tileW)*32u+(unsigned)(sy&7)*4u;
+        uint32_t *dstRow=dst.pixels+(y+yy)*dst.w+x;
+        for(int xx=xx0;xx<xx1;++xx){
+            int sx=sourceX+xx;
+            unsigned p=(rowTiles[((unsigned)(sx>>3)*32u)+((unsigned)(sx&7)>>1)]>>((sx&1)<<2))&15u;
+            if(p)dstRow[xx]=pal32[p];
+        }
+    }
 }
 static int fieldPartySwapping(const PartyMenuApplication *a,int slot,int *side){
     if(!a->orderSwitch.inProgress)return 0;
@@ -202,7 +321,29 @@ static void fieldPartyCardOriginal(FieldSurface dst,PartyMenuApplication *a,int 
     if(swapping){for(int n=0;n<2;++n)if(a->orderSwitch.slots[n]==slot)map=a->orderSwitch.bufPanels[n];}
     else{const u16 *src=Bg_GetTilemapBuffer(a->bgConfig,BG_LAYER_MAIN_2);if(src){for(int row=0;row<6;++row)memcpy(liveMap+row*16,src+(by/8+row)*32+bx/8,32);map=liveMap;}}
     const u8 *tiles=Bg_GetCharPtr(BG_LAYER_MAIN_2);const u16 *pal=(const u16 *)(uintptr_t)HW_BG_PLTT;
-    for(int yy=0;yy<48;++yy)for(int xx=0;xx<170;++xx){int sx=fieldCardSourceX(xx);u16 entry=map[yy/8*16+sx/8];entry=(entry&0xfff)|((pm->isPresent?3+slot:1)<<12);uint32_t c=fieldTile(tiles,pal,entry,sx&7,yy&7);if(c)fieldPut(clipped,x+delta+xx,y+yy,c,255);}
+    if(tiles){
+        const unsigned bank=pm->isPresent?(unsigned)(3+slot):1u;
+        uint32_t pal32[16];
+        for(unsigned pi=1;pi<16;++pi)pal32[pi]=rgba15(pal[bank*16u+pi]);
+        int sxTab[170];
+        for(int xx=0;xx<170;++xx)sxTab[xx]=fieldCardSourceX(xx);
+        const int minX=clipped.clip.x>0?clipped.clip.x:0,maxX=(clipped.clip.x+clipped.clip.w<clipped.w)?(clipped.clip.x+clipped.clip.w):clipped.w;
+        const int minY=clipped.clip.y>0?clipped.clip.y:0,maxY=(clipped.clip.y+clipped.clip.h<clipped.h)?(clipped.clip.y+clipped.clip.h):clipped.h;
+        for(int yy=0;yy<48;++yy){
+            const int dy=y+yy;if(dy<minY||dy>=maxY)continue;
+            const unsigned rowOff=(unsigned)(yy>>3)*16u,ty=(unsigned)(yy&7);
+            uint32_t *dstRow=clipped.pixels+dy*clipped.w;
+            for(int xx=0;xx<170;++xx){
+                const int dx=x+delta+xx;if(dx<minX||dx>=maxX)continue;
+                const int sx=sxTab[xx];
+                const u16 e=map[rowOff+(unsigned)(sx>>3)];
+                const unsigned px=(e&0x400)?(7u-(unsigned)(sx&7)):(unsigned)(sx&7);
+                const unsigned py=(e&0x800)?(7u-ty):ty;
+                const unsigned n=(tiles[(e&1023u)*32u+py*4u+(px>>1)]>>((px&1u)<<2))&15u;
+                if(n)dstRow[dx]=pal32[n];
+            }
+        }
+    }
     if(!pm->isPresent)return;
     int base=slot*PARTY_MENU_WIN_NUM_PER_MEMBER;
     /* Retain the native glyph pixels (including live HP count animations). */
@@ -216,36 +357,66 @@ static void fieldPartyCardOriginal(FieldSurface dst,PartyMenuApplication *a,int 
     if(fieldWindowVisible(&a->windows[base+4]))fieldWindowRegion(clipped,&a->windows[base+4],x+delta+90,y+32,0,0,80,16);
     (void)bx;
 }
-typedef struct {u8 *key;unsigned keyBytes;uint32_t *pixels;} FieldCardCache;
+typedef struct {u64 keyHash;unsigned keyValid;uint32_t *pixels;} FieldCardCache;
 static FieldCardCache sFieldCards[6];
-static void fieldClearCards(void){for(unsigned i=0;i<6;++i){free(sFieldCards[i].key);free(sFieldCards[i].pixels);memset(&sFieldCards[i],0,sizeof(sFieldCards[i]));}}
-static int fieldCardKeyAdd(u8 *key,unsigned *used,const void *data,unsigned bytes){if(bytes>16384u-*used)return 0;memcpy(key+*used,data,bytes);*used+=bytes;return 1;}
-static unsigned fieldCardKey(PartyMenuApplication *a,int slot,u8 *key){
- PartyMenuMember *pm=&a->partyMembers[slot];unsigned used=0;int by=fieldPartyY(a,slot),present=pm->isPresent;u16 map[96];
+static void fieldClearCards(void){for(unsigned i=0;i<6;++i){free(sFieldCards[i].pixels);memset(&sFieldCards[i],0,sizeof(sFieldCards[i]));}}
+static u64 fieldHash64(const void *data,size_t n,u64 h){
+    const u8 *p=(const u8 *)data;
+    if((((uintptr_t)p)&3u)==0u){
+        const u32 *w=(const u32 *)p;
+        while(n>=4){h=(h^*w++)*1099511628211ull;n-=4;}
+        p=(const u8 *)w;
+    }
+    while(n--)h=(h^*p++)*1099511628211ull;
+    return h;
+}
+static int fieldCardHash(PartyMenuApplication *a,int slot,u64 *outHash){
+ PartyMenuMember *pm=&a->partyMembers[slot];int by=fieldPartyY(a,slot),present=pm->isPresent;u16 map[96];
  const u16 *live=Bg_GetTilemapBuffer(a->bgConfig,BG_LAYER_MAIN_2);
  const u16 *base=present?(slot==0?a->leadMemberPanel:a->backMemberPanel):a->noneMemberPanel;
  if(live){for(int row=0;row<6;++row)memcpy(map+row*16,live+(by/8+row)*32+(slot&1)*16,32);}else memcpy(map,base,sizeof(map));
- if(!fieldCardKeyAdd(key,&used,&by,sizeof(by))||!fieldCardKeyAdd(key,&used,&present,sizeof(present))||!fieldCardKeyAdd(key,&used,map,sizeof(map))||!fieldCardKeyAdd(key,&used,(const void *)(uintptr_t)HW_BG_PLTT,512))return 0;
+ u64 h=14695981039346656037ull;
+ h=fieldHash64(&by,sizeof(by),h);
+ h=fieldHash64(&present,sizeof(present),h);
+ h=fieldHash64(map,sizeof(map),h);
+ h=fieldHash64((const void *)(uintptr_t)HW_BG_PLTT,512,h);
  const u8 *tiles=Bg_GetCharPtr(BG_LAYER_MAIN_2);if(!tiles)return 0;
- for(unsigned i=0;i<96;++i)if(!fieldCardKeyAdd(key,&used,tiles+(map[i]&1023)*32,32))return 0;
+ for(unsigned i=0;i<96;++i)h=fieldHash64(tiles+(map[i]&1023)*32,32,h);
  if(present){
-  unsigned n=String_Length(pm->name);if(n>128||!fieldCardKeyAdd(key,&used,&n,sizeof(n))||!fieldCardKeyAdd(key,&used,String_GetData(pm->name),n*sizeof(charcode_t)))return 0;
-  for(unsigned i=0;i<PARTY_MENU_WIN_NUM_PER_MEMBER;++i){Window *w=&a->windows[slot*PARTY_MENU_WIN_NUM_PER_MEMBER+i];int visible=fieldWindowVisible(w);if(!fieldCardKeyAdd(key,&used,&visible,sizeof(visible)))return 0;if((visible||i==0)&&w->pixels){u32 meta[3]={w->width,w->height,w->palette};if(!fieldCardKeyAdd(key,&used,meta,sizeof(meta))||!fieldCardKeyAdd(key,&used,w->pixels,w->width*w->height*32u))return 0;}}
- }return used;
+  unsigned n=String_Length(pm->name);if(n>128)return 0;
+  h=fieldHash64(&n,sizeof(n),h);
+  h=fieldHash64(String_GetData(pm->name),n*sizeof(charcode_t),h);
+  for(unsigned i=0;i<PARTY_MENU_WIN_NUM_PER_MEMBER;++i){
+   Window *w=&a->windows[slot*PARTY_MENU_WIN_NUM_PER_MEMBER+i];
+   int visible=fieldWindowVisible(w);
+   h=fieldHash64(&visible,sizeof(visible),h);
+   if((visible||i==0)&&w->pixels){
+    u32 meta[3]={w->width,w->height,w->palette};
+    h=fieldHash64(meta,sizeof(meta),h);
+    h=fieldHash64(w->pixels,w->width*w->height*32u,h);
+   }
+  }
+ }
+ *outHash=h;
+ return 1;
 }
 static void fieldPartyCard(FieldSurface dst,PartyMenuApplication *a,int slot){
  /* A switch uses live sliding panel buffers; never cache that progression. */
  if(fieldPartySwapping(a,slot,NULL)){fieldPartyCardOriginal(dst,a,slot,0);return;}
- u8 key[16384];unsigned bytes=fieldCardKey(a,slot,key);FieldCardCache *c=&sFieldCards[slot];
- if(!bytes){fieldPartyCardOriginal(dst,a,slot,0);return;}
- if(!c->key)c->key=malloc(16384);if(!c->pixels)c->pixels=malloc(170u*48u*4u);
- if(!c->key||!c->pixels){fieldPartyCardOriginal(dst,a,slot,0);return;}
- if(c->keyBytes!=bytes||memcmp(c->key,key,bytes)){
+ u64 kh=0;FieldCardCache *c=&sFieldCards[slot];
+ if(!fieldCardHash(a,slot,&kh)){fieldPartyCardOriginal(dst,a,slot,0);return;}
+ if(!c->pixels)c->pixels=malloc(170u*48u*4u);
+ if(!c->pixels){fieldPartyCardOriginal(dst,a,slot,0);return;}
+ if(!c->keyValid||c->keyHash!=kh){
   memset(c->pixels,0,170u*48u*4u);FieldSurface local={c->pixels,170,48,{0,0,170,48}};
-  fieldPartyCardOriginal(local,a,slot,1);memcpy(c->key,key,bytes);c->keyBytes=bytes;
+  fieldPartyCardOriginal(local,a,slot,1);c->keyHash=kh;c->keyValid=1;
  }
  int x=(slot&1)*170,y=fieldPartyY(a,slot);
- for(int yy=0;yy<48;++yy)for(int xx=0;xx<170;++xx){uint32_t color=c->pixels[yy*170+xx];if(color>>24)fieldPut(dst,x+xx,y+yy,color,255);}
+ for(int yy=0;yy<48;++yy){
+  const uint32_t *srcRow=c->pixels+yy*170;
+  uint32_t *dstRow=dst.pixels+(y+yy)*dst.w+x;
+  for(int xx=0;xx<170;++xx){uint32_t color=srcRow[xx];if(color>>24)dstRow[xx]=color;}
+ }
 }
 static void fieldPartySprite(FieldSurface dst,PartyMenuApplication *a,Sprite *sp){
     if(!sp||!sp->draw)return;
@@ -360,13 +531,29 @@ void Vitanum_FieldBagFrame(BagController *c,int state){
                 FieldSurface clip=dst;clip.clip=(FieldRect){0,144,340,48};
                 BagApplicationPocket *p=&c->bagCtx->accessiblePockets[c->bagCtx->currPocketIdx];
                 u32 index=c->itemList?ListMenu_GetIndexOfChoice(c->itemList,c->itemList->listPos+c->itemList->cursorPos):(u32)-2;
-                if(p->pocketType!=POCKET_TMHMS&&index<(unsigned)p->listEntryCount&&p->items[index].item){
+                int tmStatsVisible=0;
+                if(p->pocketType==POCKET_TMHMS&&desc->pixels){
+                    /* BagUI_PrintTMHMMoveStats prints "TYPE" starting at x=0, whereas
+                     * BagUI_PrintItemDescription leaves x=0..31 empty for the item icon. */
+                    for(int ty=0;ty<16&&!tmStatsVisible;++ty)
+                        for(int tx=0;tx<32;++tx)
+                            if(tiled(desc->pixels,desc->width,tx,ty)){tmStatsVisible=1;break;}
+                }
+                if(!tmStatsVisible&&index<(unsigned)p->listEntryCount&&p->items[index].item){
                     const charcode_t *chars;int length;subGetItemDescCached(p->items[index].item,HEAP_ID_BAG,&chars,&length);
                     clip.clip=(FieldRect){40,144,296,48};fieldCachedText(clip,6,chars,length,40,144,296,48,1,desc->palette);
-                }else{fieldWindowRegion(clip,desc,0,144,0,0,128,48);fieldWindowRegion(clip,desc,212,144,128,0,128,48);}
+                }else{
+                    /* Never split a description/TM-stats window down the middle; keep all 256px unbroken. */
+                    fieldWindowRegion(clip,desc,0,144,0,0,256,48);
+                }
             }
-            for(int i=BAG_UI_WINDOW_MSG_BOX;i<NUM_BAG_UI_WINDOWS;++i){Window *w=&c->windows[i];if(i==BAG_UI_WINDOW_POCKET_INDICATOR){fieldWindowRegion(dst,w,w->tilemapLeft*8,w->tilemapTop*8,0,0,w->width*8,w->height*8);continue;}fieldWindow(dst,w,w->tilemapLeft*8+fieldPopupOffset(w->tilemapLeft*8,w->width*8),w->tilemapTop*8);}
-            Window *w=&c->itemActionsWindow;fieldWindow(dst,w,w->tilemapLeft*8+fieldPopupOffset(w->tilemapLeft*8,w->width*8),w->tilemapTop*8);
+            for(int i=BAG_UI_WINDOW_MSG_BOX;i<NUM_BAG_UI_WINDOWS;++i){
+                Window *w=&c->windows[i];
+                if(i==BAG_UI_WINDOW_POCKET_INDICATOR){fieldWindowRegion(dst,w,w->tilemapLeft*8,w->tilemapTop*8,0,0,w->width*8,w->height*8);continue;}
+                int isMsg=(i==BAG_UI_WINDOW_MSG_BOX||i==BAG_UI_WINDOW_MSG_BOX_NARROW||i==BAG_UI_WINDOW_MSG_BOX_WIDE);
+                fieldWindowFramed(dst,w,w->tilemapLeft*8+fieldPopupOffset(w->tilemapLeft*8,w->width*8),w->tilemapTop*8,isMsg);
+            }
+            Window *w=&c->itemActionsWindow;fieldWindowFramed(dst,w,w->tilemapLeft*8+fieldPopupOffset(w->tilemapLeft*8,w->width*8),w->tilemapTop*8,0);
         }
         if(list)for(Sprite *sp=list->sentinelData.prev;sp!=&list->sentinelData;sp=sp->prev)if(fieldSpritePriority(sp)==(unsigned)priority)fieldBagSprite(dst,c,sp);
     }

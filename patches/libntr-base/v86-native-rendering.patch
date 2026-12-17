@@ -14,7 +14,7 @@ index 3bf23ec0c4a349399469cb3b4d7e1dd77e83119f..306b3bba2572e44bcaa36eb0d02544b4
  	u32 streamSampleRate;
  	double pitchRatio;
 diff --git a/libraries/sim/src/g3_draw.cpp b/libraries/sim/src/g3_draw.cpp
-index be4871550d7dfb63e4f2de6589706eed09f0ea5a..e312cff60f84e72c614933270be7b71a5c2cc019 100644
+index be4871550d7dfb63e4f2de6589706eed09f0ea5a..4e352168936f0f91e8cefe52d32e8977c1db7b37 100644
 --- a/libraries/sim/src/g3_draw.cpp
 +++ b/libraries/sim/src/g3_draw.cpp
 @@ -73,10 +73,12 @@
@@ -148,7 +148,7 @@ index be4871550d7dfb63e4f2de6589706eed09f0ea5a..e312cff60f84e72c614933270be7b71a
  
  
  		u32 fogShift = (s_reg_G3X_DISP3DCNT >> 8) & 0b1111;
-@@ -543,11 +588,8 @@
+@@ -543,11 +588,13 @@
  			fogDensity[i] = (float)fogTablePtr[i] / 127.0f;
  		}
  
@@ -157,12 +157,17 @@ index be4871550d7dfb63e4f2de6589706eed09f0ea5a..e312cff60f84e72c614933270be7b71a
 -
 -		GLint fogDensityLoc = glGetUniformLocation(g3shaderProgramID, "fogDensity");
 -		glProgramUniform1fv(g3shaderProgramID, fogDensityLoc, 32, fogDensity);
++#ifdef SDK_BUILD_VITA
++        glProgramUniform4fv(g3shaderProgramID, uLocs.fogDepthBoundary, 8, fogDepthBoundary);
++        glProgramUniform4fv(g3shaderProgramID, uLocs.fogDensity, 8, fogDensity);
++#else
 +		glProgramUniform1fv(g3shaderProgramID, uLocs.fogDepthBoundary, 32, fogDepthBoundary);
 +		glProgramUniform1fv(g3shaderProgramID, uLocs.fogDensity, 32, fogDensity);
++#endif
  	}
  
  
-@@ -603,16 +645,17 @@
+@@ -603,16 +650,17 @@
  	for (auto &drawItem : s_G3DrawItemList) {
  		g3_draw_item_t * item = &drawItem;
          ApplyPolygonState(item->polygonAttr, true);
@@ -184,7 +189,7 @@ index be4871550d7dfb63e4f2de6589706eed09f0ea5a..e312cff60f84e72c614933270be7b71a
  		}
  
  		if (!item->texImageParam.repeatS) {
-@@ -636,8 +679,7 @@
+@@ -636,8 +684,7 @@
  		}
  
  		// Set the polygon mode in the shader

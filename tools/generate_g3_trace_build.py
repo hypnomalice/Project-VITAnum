@@ -258,6 +258,163 @@ static void VitanumDrawVertices(const G3SIM_Vertex_t *vertices, u32 count,
     sG3MetadataStream.clearDeferred();
     VitanumG3RotateStream();
 '''+marker)
+    # Replace per-draw-call 32-element fog uniform uploads with a cached 256x1
+    # GL_LINEAR LUT texture (GL_TEXTURE2) + fogRange uniform, eliminating both
+    # ~5,100 uniform uploads/frame and the SGX543 binary-search shader stall.
+    fog_locs_needle = "    GLint fogDepthBoundary = -1;\n    GLint fogDensity = -1;"
+    if text.count(fog_locs_needle) != 1:
+        raise ValueError("Review G3UniformLocs fog fields")
+    text = text.replace(fog_locs_needle, "    GLint fogLutTex = -1;\n    GLint fogRange = -1;")
+    fog_init_needle = '            cache[i].fogDepthBoundary = glGetUniformLocation(program, "fogDepthBoundary");\n            cache[i].fogDensity = glGetUniformLocation(program, "fogDensity");'
+    if text.count(fog_init_needle) != 1:
+        raise ValueError("Review G3UniformLocs fog cache[i] init")
+    text = text.replace(fog_init_needle, '            cache[i].fogLutTex = glGetUniformLocation(program, "fogLutTex");\n            cache[i].fogRange = glGetUniformLocation(program, "fogRange");')
+    fog_init0_needle = '    cache[0].fogDepthBoundary = glGetUniformLocation(program, "fogDepthBoundary");\n    cache[0].fogDensity = glGetUniformLocation(program, "fogDensity");'
+    if text.count(fog_init0_needle) != 1:
+        raise ValueError("Review G3UniformLocs fog cache[0] init")
+    text = text.replace(fog_init0_needle, '    cache[0].fogLutTex = glGetUniformLocation(program, "fogLutTex");\n    cache[0].fogRange = glGetUniformLocation(program, "fogRange");')
+    fog_helper = '''
+static GLuint sVitanumFogLutTex = 0;
+static u64 sVitanumFogBoundFrame = ~0ULL;
+static u32 sVitanumFogColorReg = ~0u, sVitanumFogDispReg = ~0u, sVitanumFogOffReg = ~0u;
+static u32 sVitanumFogTableReg[8];
+static float sVitanumFogFirstZ = 0.0f, sVitanumFogLastZ = 0.0f;
+static float sVitanumFogColorF[4] = {0, 0, 0, 0};
+static float sVitanumFogRangeF[4] = {0, 0, 0, 0};
+static bool sVitanumFogValid = false;
+static GLuint sVitanumFogSyncedProg = 0;
+static u32 sVitanumFogGen = 0, sVitanumFogProgGen[4] = {0, 0, 0, 0};
+static GLuint sVitanumFogProgIds[4] = {0, 0, 0, 0};
+
+static void Vitanum_UploadFogLutFromArrays(const float *boundary, const float *density, float outRange[4])
+{
+    u8 lutRgba[256 * 4];
+    const float firstZ = boundary[0];
+    const float lastZ = boundary[31];
+    const float span = lastZ - firstZ;
+    const float invSpan = (span > 1e-6f) ? (1.0f / span) : 0.0f;
+    outRange[0] = firstZ;
+    outRange[1] = invSpan;
+    outRange[2] = 0.0f;
+    outRange[3] = 0.0f;
+    int slot = 0;
+    for (int k = 0; k < 256; ++k) {
+        const float z = firstZ + span * ((float)k / 255.0f);
+        float d;
+        if (span <= 1e-6f || z <= firstZ) {
+            d = density[0];
+        } else if (z >= lastZ) {
+            d = density[31];
+        } else {
+            while (slot < 30 && z >= boundary[slot + 1]) ++slot;
+            const float z0 = boundary[slot];
+            const float z1 = boundary[slot + 1];
+            const float denom = z1 - z0;
+            const float t = (denom > 1e-7f) ? ((z - z0) / denom) : 0.0f;
+            d = density[slot] + (density[slot + 1] - density[slot]) * (t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t));
+        }
+        if (d < 0.0f) d = 0.0f;
+        if (d > 1.0f) d = 1.0f;
+        const u8 b = (u8)(d * 255.0f + 0.5f);
+        lutRgba[k * 4 + 0] = b;
+        lutRgba[k * 4 + 1] = b;
+        lutRgba[k * 4 + 2] = b;
+        lutRgba[k * 4 + 3] = 255u;
+    }
+    glActiveTexture(GL_TEXTURE2);
+    if (!sVitanumFogLutTex) {
+        glGenTextures(1, &sVitanumFogLutTex);
+        glBindTexture(GL_TEXTURE_2D, sVitanumFogLutTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, lutRgba);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    } else {
+        glBindTexture(GL_TEXTURE_2D, sVitanumFogLutTex);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, lutRgba);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    sVitanumFogBoundFrame = sTextureCacheFrame;
+}
+
+static void Vitanum_BindAndSyncG3Fog(GLuint program, const G3UniformLocs &uLocs)
+{
+    const u32 dispKey = s_reg_G3X_DISP3DCNT & 0x0F80u;
+    const u32 fogShift = (s_reg_G3X_DISP3DCNT >> 8) & 0xFu;
+    const u32 fogStep = 0x400u >> fogShift;
+    const u32 fogOffset = s_reg_G3X_FOG_OFFSET;
+    float firstZ = ((float)(fogOffset + fogStep) / 32767.0f) * 2.0f - 1.0f;
+    float lastZ = ((float)(fogOffset + fogStep * 32u) / 32767.0f) * 2.0f - 1.0f;
+    if (CameraDistance_AdjustFogDepth) {
+        firstZ = CameraDistance_AdjustFogDepth(firstZ);
+        lastZ = CameraDistance_AdjustFogDepth(lastZ);
+    }
+    const u32 *fogTableWords = (const u32 *)&s_reg_G3X_FOG_TABLE_0;
+    const bool regsChanged = !sVitanumFogValid
+        || sVitanumFogColorReg != s_reg_G3X_FOG_COLOR
+        || sVitanumFogDispReg != dispKey
+        || sVitanumFogOffReg != fogOffset
+        || sVitanumFogFirstZ != firstZ
+        || sVitanumFogLastZ != lastZ
+        || memcmp(sVitanumFogTableReg, fogTableWords, sizeof(sVitanumFogTableReg)) != 0;
+    if (regsChanged) {
+        sVitanumFogColorReg = s_reg_G3X_FOG_COLOR;
+        sVitanumFogDispReg = dispKey;
+        sVitanumFogOffReg = fogOffset;
+        sVitanumFogFirstZ = firstZ;
+        sVitanumFogLastZ = lastZ;
+        memcpy(sVitanumFogTableReg, fogTableWords, sizeof(sVitanumFogTableReg));
+        sVitanumFogColorF[0] = (float)(s_reg_G3X_FOG_COLOR & 31u) / 32.0f;
+        sVitanumFogColorF[1] = (float)((s_reg_G3X_FOG_COLOR >> 5) & 31u) / 32.0f;
+        sVitanumFogColorF[2] = (float)((s_reg_G3X_FOG_COLOR >> 10) & 31u) / 32.0f;
+        sVitanumFogColorF[3] = (float)((s_reg_G3X_FOG_COLOR >> 16) & 31u) / 32.0f;
+        float boundary[32], density[32];
+        const u8 *fogTablePtr = (const u8 *)&s_reg_G3X_FOG_TABLE_0;
+        for (int i = 0; i < 32; ++i) {
+            float b = ((float)(fogOffset + fogStep * (u32)(i + 1)) / 32767.0f) * 2.0f - 1.0f;
+            if (CameraDistance_AdjustFogDepth) b = CameraDistance_AdjustFogDepth(b);
+            boundary[i] = b;
+            density[i] = (float)fogTablePtr[i] / 127.0f;
+        }
+        Vitanum_UploadFogLutFromArrays(boundary, density, sVitanumFogRangeF);
+        sVitanumFogValid = true;
+        ++sVitanumFogGen;
+    } else if (sVitanumFogBoundFrame != sTextureCacheFrame) {
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, sVitanumFogLutTex);
+        glActiveTexture(GL_TEXTURE0);
+        sVitanumFogBoundFrame = sTextureCacheFrame;
+    }
+    int slot = -1;
+    for (int i = 0; i < 4; ++i) {
+        if (sVitanumFogProgIds[i] == program) { slot = i; break; }
+        if (sVitanumFogProgIds[i] == 0 && slot < 0) slot = i;
+    }
+    if (slot < 0) slot = 0;
+    if (sVitanumFogProgIds[slot] != program || sVitanumFogProgGen[slot] != sVitanumFogGen) {
+        sVitanumFogProgIds[slot] = program;
+        sVitanumFogProgGen[slot] = sVitanumFogGen;
+        if (uLocs.fogColor >= 0) glProgramUniform4f(program, uLocs.fogColor, sVitanumFogColorF[0], sVitanumFogColorF[1], sVitanumFogColorF[2], sVitanumFogColorF[3]);
+        if (uLocs.fogRange >= 0) glProgramUniform4f(program, uLocs.fogRange, sVitanumFogRangeF[0], sVitanumFogRangeF[1], sVitanumFogRangeF[2], sVitanumFogRangeF[3]);
+        if (uLocs.fogLutTex >= 0) glProgramUniform1i(program, uLocs.fogLutTex, 2);
+    }
+}
+'''
+    flush_needle = "void G3SIM_FlushArray()"
+    if text.count(flush_needle) != 1:
+        raise ValueError("Review G3SIM_FlushArray boundary")
+    text = text.replace(flush_needle, fog_helper + "\n" + flush_needle)
+    fog_block_start = text.index("\tif(useFog) {\n\t\t// Fog color")
+    fog_block_end = text.index("\n\t// If this is a translucent draw", fog_block_start)
+    text = text[:fog_block_start] + "\tif(useFog) {\n\t\tVitanum_BindAndSyncG3Fog(g3shaderProgramID, uLocs);\n\t}\n" + text[fog_block_end:]
+    deferred_fog_needle = "        glProgramUniform1i(g3shaderProgramID, uLocs.useFog,\n            getbit(s_reg_G3X_DISP3DCNT, 7) && item->polygonAttr.fogEnable);"
+    if text.count(deferred_fog_needle) != 1:
+        raise ValueError("Review deferred G3 fog uniform boundary")
+    text = text.replace(deferred_fog_needle,
+        "        const int itemUseFog = getbit(s_reg_G3X_DISP3DCNT, 7) && item->polygonAttr.fogEnable;\n"
+        "        glProgramUniform1i(g3shaderProgramID, uLocs.useFog, itemUseFog);\n"
+        "        if (itemUseFog) Vitanum_BindAndSyncG3Fog(g3shaderProgramID, uLocs);")
     text += '\n#include "vita_g3_metadata.inc"\n#include "vita_g3_edges.inc"\n#include "vita_g3_ids.inc"\n#include "vita_g3_layers.inc"\n#include "vita_g3_resolve.inc"\n#include "vita_g3_sampling.inc"\n#include "vita_g3_trace.inc"\n'
     marker='\tmemcpy(&s_G3DrawVerts[s_G3DrawCurVertIdx], vtx, sizeof(G3SIM_Vertex_t));'
     if text.count(marker)!=1:raise ValueError('Review the bounded vertex arena')

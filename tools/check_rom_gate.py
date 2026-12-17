@@ -25,7 +25,7 @@ def main() -> None:
     forged_header[12:16] = b"CPUE"
     forged_header[30] = 10
     fixtures.append(bytes(forged_header))
-    with tempfile.TemporaryDirectory(prefix="rom-gate-", dir=ROOT / "build-host") as directory:
+    with tempfile.TemporaryDirectory(prefix="rom-gate-") as directory:
         work = Path(directory)
         for index, content in enumerate(fixtures):
             fixture = work / f"fixture-{index}.bin"

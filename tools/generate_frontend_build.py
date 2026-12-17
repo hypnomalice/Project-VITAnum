@@ -63,6 +63,7 @@ extern "C" void Vitanum_SelectG3DepthMode(unsigned wbuffer) {
 }
 static void DrawScreenQuad();
 static void CaptureRasterInputs(BOOL, const GLint *, const GLint *, const float *);
+static bool Vitanum_IsFast3DActive();
 static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, bool needRasterMask,
     u16 bldcnt, bool hasSpecialObj, const int *bgPrio, const bool *bgPlotted, u8 oamDrawnMask,
     const float *backdropVec, int mbMode, float mbFactor);
@@ -388,12 +389,10 @@ extern "C" unsigned Vitanum_CompileGeometryProgram(const char *vertex,const char
     if draw_engine.count("  DrawScreenQuad();") != 1:
         raise ValueError("Review the original composition draw boundary")
     import re
-    for uniform in ("bgOrder", "bgPriorities"):
+    for uniform, arr in (("bgOrder", "sG2LocBgOrder"), ("bgPriorities", "sG2LocBgPrio")):
         pattern = rf'glUniform1iv\(glGetUniformLocation\(g2shaderProgramID, "{uniform}"\),\s*4,\s*{uniform}\);'
         replacement = f'''for (int u = 0; u < 4; ++u) {{
-    char name[32];
-    snprintf(name, sizeof(name), "{uniform}%d", u);
-    glUniform1i(glGetUniformLocation(g2shaderProgramID, name), {uniform}[u]);
+    glUniform1i({arr}[u], {uniform}[u]);
   }}'''
         draw_engine, count = re.subn(pattern, replacement, draw_engine)
         if count != 1:
@@ -403,6 +402,49 @@ extern "C" unsigned Vitanum_CompileGeometryProgram(const char *vertex,const char
     draw_engine, count = re.subn(r'(glGetUniformLocation\(g2shaderProgramID, "dispcnt"\),\s*)dispcnt\);', r'\1(dispcnt & 0xffff));', draw_engine)
     if count != 1:
         raise ValueError("Review the original DISPCNT shader upload")
+    # Cache all g2shaderProgramID uniform locations once instead of looking up 20+ strings per engine per frame.
+    g2_loc_init = '''  static GLuint sG2LocProg = 0;
+  static GLint sG2LocBackdrop, sG2LocBgPrio[4], sG2LocBgOrder[4], sG2LocObjWin, sG2LocRasterWin,
+               sG2LocBldCnt, sG2LocBldAlpha, sG2LocBldY, sG2LocTop, sG2LocDispCnt, sG2LocWinOut,
+               sG2LocBg0As3D, sG2LocMBFac, sG2LocMBMode;
+  if (sG2LocProg != g2shaderProgramID) {
+    sG2LocProg = g2shaderProgramID;
+    sG2LocBackdrop = glGetUniformLocation(g2shaderProgramID, "backdropColor");
+    sG2LocBgPrio[0] = glGetUniformLocation(g2shaderProgramID, "bgPriorities0");
+    sG2LocBgPrio[1] = glGetUniformLocation(g2shaderProgramID, "bgPriorities1");
+    sG2LocBgPrio[2] = glGetUniformLocation(g2shaderProgramID, "bgPriorities2");
+    sG2LocBgPrio[3] = glGetUniformLocation(g2shaderProgramID, "bgPriorities3");
+    sG2LocBgOrder[0] = glGetUniformLocation(g2shaderProgramID, "bgOrder0");
+    sG2LocBgOrder[1] = glGetUniformLocation(g2shaderProgramID, "bgOrder1");
+    sG2LocBgOrder[2] = glGetUniformLocation(g2shaderProgramID, "bgOrder2");
+    sG2LocBgOrder[3] = glGetUniformLocation(g2shaderProgramID, "bgOrder3");
+    sG2LocObjWin = glGetUniformLocation(g2shaderProgramID, "objWindowTexture");
+    sG2LocRasterWin = glGetUniformLocation(g2shaderProgramID, "rasterWindows");
+    sG2LocBldCnt = glGetUniformLocation(g2shaderProgramID, "bldcnt");
+    sG2LocBldAlpha = glGetUniformLocation(g2shaderProgramID, "bldalpha");
+    sG2LocBldY = glGetUniformLocation(g2shaderProgramID, "bldy");
+    sG2LocTop = glGetUniformLocation(g2shaderProgramID, "topScreen");
+    sG2LocDispCnt = glGetUniformLocation(g2shaderProgramID, "dispcnt");
+    sG2LocWinOut = glGetUniformLocation(g2shaderProgramID, "winout");
+    sG2LocBg0As3D = glGetUniformLocation(g2shaderProgramID, "bg0as3d");
+    sG2LocMBFac = glGetUniformLocation(g2shaderProgramID, "inMasterBrightFactor");
+    sG2LocMBMode = glGetUniformLocation(g2shaderProgramID, "inMasterBrightMode");
+  }'''
+    for uname, svar in (
+        ("backdropColor", "sG2LocBackdrop"),
+        ("objWindowTexture", "sG2LocObjWin"),
+        ("rasterWindows", "sG2LocRasterWin"),
+        ("bldcnt", "sG2LocBldCnt"),
+        ("bldalpha", "sG2LocBldAlpha"),
+        ("bldy", "sG2LocBldY"),
+        ("topScreen", "sG2LocTop"),
+        ("dispcnt", "sG2LocDispCnt"),
+        ("winout", "sG2LocWinOut"),
+        ("bg0as3d", "sG2LocBg0As3D"),
+        ("inMasterBrightFactor", "sG2LocMBFac"),
+        ("inMasterBrightMode", "sG2LocMBMode"),
+    ):
+        draw_engine = draw_engine.replace(f'glGetUniformLocation(g2shaderProgramID, "{uname}")', svar)
     prio_save_needle = "  bgPriorities[3] = bg3cnt & (u16)3;"
     if draw_engine.count(prio_save_needle) != 1:
         raise ValueError("Review DrawEngine bgPriorities boundary")
@@ -414,10 +456,43 @@ extern "C" unsigned Vitanum_CompileGeometryProgram(const char *vertex,const char
     draw_engine = draw_engine.replace("static void DrawEngine(BOOL isSub) {",
         "extern \"C\" int g_vitanumBattleWideStage;\nstatic void DrawEngine(BOOL isSub) {\n"
         "  /* Skip redundant DS bottom-screen software rendering during widescreen battles (saves ~35% CPU+GPU!) */\n"
-        "  if (isSub && g_vitanumBattleWideStage) return;")
+        "  if (isSub && g_vitanumBattleWideStage) return;\n" + g2_loc_init)
+    # Precompute 256-entry OAM RGBA32 palette LUT once per DrawEngine instead of bit-shifting every OAM pixel.
+    oam_pltt_needle = "  const u16 *objPltt = isSub ? (const u16 *)s_HW_DB_OBJ_PLTT : (const u16 *)s_HW_OBJ_PLTT;"
+    oam_pix_needle = '''          if (bitmap ? (obj & 0x8000) != 0 : (obj & 0xFF) != 0) {
+            u16 c = bitmap ? (u16)(obj & 0x7FFF) : objPltt[obj & 0xFF];
+            u32 r = ((c & 0x1Fu) << 3) | ((c & 0x1Fu) >> 2);
+            u32 g = (((c >> 5) & 0x1Fu) << 3) | (((c >> 5) & 0x1Fu) >> 2);
+            u32 b = (((c >> 10) & 0x1Fu) << 3) | (((c >> 10) & 0x1Fu) >> 2);
+            u32 a = bitmap ? ((obj >> 24) & 31u) : ((obj & 0x80000000) ? 254u : 255u);
+            dstRow[j] = r | (g << 8) | (b << 16) | (a << 24);
+            oamDrawnMask |= prioBit;
+          }'''
+    if draw_engine.count(oam_pltt_needle) == 1 and draw_engine.count(oam_pix_needle) == 1:
+        draw_engine = draw_engine.replace(oam_pltt_needle,
+            oam_pltt_needle + "\n  u32 objPalRgb[256];\n  if (oamPrioMask) { for (int k = 0; k < 256; ++k) { u16 c = objPltt[k]; u32 r = ((c & 0x1Fu) << 3) | ((c & 0x1Fu) >> 2); u32 g = (((c >> 5) & 0x1Fu) << 3) | (((c >> 5) & 0x1Fu) >> 2); u32 b = (((c >> 10) & 0x1Fu) << 3) | (((c >> 10) & 0x1Fu) >> 2); objPalRgb[k] = r | (g << 8) | (b << 16); } }")
+        draw_engine = draw_engine.replace(oam_pix_needle, '''          if (!bitmap) {
+            const u32 idx = obj & 0xFFu;
+            if (idx) {
+              const u32 a = (obj & 0x80000000u) ? 254u : 255u;
+              if (a != 255u) vitanumHasSpecialObj = true;
+              dstRow[j] = objPalRgb[idx] | (a << 24);
+              oamDrawnMask |= prioBit;
+            }
+          } else if (obj & 0x8000u) {
+            u16 c = (u16)(obj & 0x7FFFu);
+            u32 r = ((c & 0x1Fu) << 3) | ((c & 0x1Fu) >> 2);
+            u32 g = (((c >> 5) & 0x1Fu) << 3) | (((c >> 5) & 0x1Fu) >> 2);
+            u32 b = (((c >> 10) & 0x1Fu) << 3) | (((c >> 10) & 0x1Fu) >> 2);
+            u32 a = (obj >> 24) & 31u;
+            if (a != 255u) vitanumHasSpecialObj = true;
+            dstRow[j] = r | (g << 8) | (b << 16) | (a << 24);
+            oamDrawnMask |= prioBit;
+          }''')
+    else:
+        draw_engine = draw_engine.replace(oam_alpha_needle,
+            oam_alpha_needle + "\n            if (a != 255u) vitanumHasSpecialObj = true;")
     draw_engine = draw_engine.replace("  u8 oamDrawnMask = 0;", "  const u8 vitanumRawOamPrioMask = oamPrioMask;\n  if (!isSub && g_vitanumBattleWideStage) oamPrioMask = 0;\n  u8 oamDrawnMask = 0;\n  bool vitanumHasSpecialObj = false;")
-    draw_engine = draw_engine.replace(oam_alpha_needle,
-        oam_alpha_needle + "\n            if (a != 255u) vitanumHasSpecialObj = true;")
     bg_clear_needle = '''  for (int i = 0; i < 4; i++) {
     if (bgEnabled[i] && !(i == 0 && bg0as3d)) {
       memset(bgPixelBufs[i] + screenTextureOffset, 0, screenTextureBytes);
@@ -435,7 +510,7 @@ extern "C" unsigned Vitanum_CompileGeometryProgram(const char *vertex,const char
     if draw_engine.count(raster_mask_needle) != 1:
         raise ValueError("Review DrawEngine needRasterMask boundary")
     draw_engine = draw_engine.replace(raster_mask_needle,
-        "  const bool needRasterMask = (!isSub && g_vitanumBattleWideStage) ? false : (anyWindow || winDrawn || (bg0as3d && (bg0Ofs & 0x1FFu) != 0));")
+        "  const bool needRasterMask = (!isSub && g_vitanumBattleWideStage) ? false : (anyWindow || winDrawn || (bg0as3d && !(!isSub && Vitanum_IsFast3DActive()) && (bg0Ofs & 0x1FFu) != 0));")
     bg_loop_needle = "  // Draw the BGs\n  for (int i = 0; i < 4; i++) {"
     if draw_engine.count(bg_loop_needle) != 1:
         raise ValueError("Review DrawEngine BG loop boundary")
@@ -524,6 +599,11 @@ extern "C" unsigned Vitanum_CompileGeometryProgram(const char *vertex,const char
     draw_engine = draw_engine.replace(bg_plot_needle,
         "      if (!skipBgRaster && !(curBgNum == 0 && !isSub && bg0as3d) && G2SIM_LastBGPlotted()) { vitanumBgPlotted[curBgNum] = true; }\n"
         "      if (!skipBgRaster && !(curBgNum == 0 && !isSub && bg0as3d) && !G2SIM_LastBGPlotted()) {")
+    bg0_bind_needle = "      glBindTexture(GL_TEXTURE_2D, s_bgTextureId[0]);"
+    if draw_engine.count(bg0_bind_needle) != 1:
+        raise ValueError("Review DrawEngine BG0 final bind boundary")
+    draw_engine = draw_engine.replace(bg0_bind_needle,
+        "      glBindTexture(GL_TEXTURE_2D, vitanumBgPlotted[0] ? s_bgTextureId[0] : dummyScreenTextureId);")
     content += draw_engine.replace("  DrawScreenQuad();",
         "  CaptureRasterInputs(isSub, bgOrder, bgPriorities, backdropVec);\n"
         "  if (!Vitanum_TryFast3DPresent(isSub, topScreen != 0, bgEnabled[0] && bg0as3d, needRasterMask, bldcnt, vitanumHasSpecialObj, vitanumBgPrio, vitanumBgPlotted, (!isSub && g_vitanumBattleWideStage) ? vitanumRawOamPrioMask : oamDrawnMask, backdropVec, masterBrightMode, masterBrightFactor)) {\n"

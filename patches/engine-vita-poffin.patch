@@ -1,0 +1,139 @@
+diff --git a/src/overlay083/ov83_0223C958.c b/src/overlay083/ov83_0223C958.c
+index ab04c5ca808f4468c000adf7e58b9d0a48dbd991..9d08d14ab8f399e0de03f2de3b687a71b56f6e2a 100644
+--- a/src/overlay083/ov83_0223C958.c
++++ b/src/overlay083/ov83_0223C958.c
+@@ -21,6 +21,10 @@
+ #include "string_gf.h"
+ #include "string_template.h"
+ #include "system.h"
++
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_SetPoffinScreen(int active);
++#endif
+ #include "unk_0202419C.h"
+ 
+ static void ov83_0223CC30(BgConfig **param0, enum HeapID heapID);
+@@ -67,6 +71,9 @@ void ov83_0223C958(UnkStruct_ov83_0223B784 *param0)
+ 
+     gSystem.whichScreenIs3D = DS_SCREEN_SUB;
+     GXLayers_SwapDisplay();
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetPoffinScreen(TRUE);
++#endif
+ }
+ 
+ void ov83_0223CAA4(UnkStruct_ov83_0223B784 *param0)
+@@ -94,6 +101,9 @@ void ov83_0223CAA4(UnkStruct_ov83_0223B784 *param0)
+     ov83_0223D068(param0);
+     gSystem.whichScreenIs3D = DS_SCREEN_MAIN;
+     GXLayers_SwapDisplay();
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetPoffinScreen(FALSE);
++#endif
+ }
+ 
+ int ov83_0223CB5C(UnkStruct_ov83_0223B784 *param0, int *param1)
+diff --git a/src/overlay083/ov83_0223D6A8.c b/src/overlay083/ov83_0223D6A8.c
+index d721cc828dadbdae3c49185577d990605086a2f7..ceb04be52752a201cf4487328f9367f4e479557b 100644
+--- a/src/overlay083/ov83_0223D6A8.c
++++ b/src/overlay083/ov83_0223D6A8.c
+@@ -51,6 +51,12 @@
+ #include "text.h"
+ #include "yes_no_touch_menu.h"
+ 
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_SetPoffinPrompt(int active);
++extern int Vitanum_PoffinPromptActive(void);
++extern void Vitanum_PoffinPromptBounds(unsigned button, u8 bounds[4]);
++#endif
++
+ typedef struct {
+     fx32 unk_00;
+     fx32 unk_04;
+@@ -1858,6 +1864,22 @@ void ov83_0223F7B0(UnkStruct_ov83_0223F7A4 *param0)
+     v0.tilemapTop = 8;
+ 
+     YesNoTouchMenu_InitWithParams(param0->unk_00, &v0);
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetPoffinPrompt(TRUE);
++    if (Vitanum_PoffinPromptActive()) {
++        // Input uses the centered display regions even though the native tile
++        // animations still provide an offscreen source for the Vita renderer.
++        for (unsigned button = 0; button < BUTTON_COUNT; ++button) {
++            u8 bounds[4];
++            Vitanum_PoffinPromptBounds(button, bounds);
++            TouchScreenHitTable *hit = &param0->unk_00->hitTable[button];
++            hit->rect.left = bounds[0];
++            hit->rect.top = bounds[1];
++            hit->rect.right = bounds[2];
++            hit->rect.bottom = bounds[3];
++        }
++    }
++#endif
+ }
+ 
+ u32 ov83_0223F7DC(UnkStruct_ov83_0223F7A4 *param0)
+@@ -1866,6 +1888,11 @@ u32 ov83_0223F7DC(UnkStruct_ov83_0223F7A4 *param0)
+ 
+     if (v0 != YES_NO_TOUCH_MENU_NOTHING_CHOSEN) {
+         YesNoTouchMenu_Reset(param0->unk_00);
++#ifdef SDK_BUILD_VITA
++        // Clear the original tiles before the Vita stops masking their old positions.
++        Bg_CopyTilemapBufferToVRAM(param0->unk_04, BG_LAYER_MAIN_2);
++        Vitanum_SetPoffinPrompt(FALSE);
++#endif
+     }
+ 
+     return v0;
+diff --git a/src/overlay083/ov83_0223F7F4.c b/src/overlay083/ov83_0223F7F4.c
+index 6a99ea5defabcf13268945fb9d1612bd9dcb5d0d..12efa4520336178a13bad6c1e3655a3c30644a26 100644
+--- a/src/overlay083/ov83_0223F7F4.c
++++ b/src/overlay083/ov83_0223F7F4.c
+@@ -23,6 +23,10 @@
+ #include "poffin.h"
+ #include "system.h"
+ 
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_GetPoffinStick(u16 *x, u16 *y);
++#endif
++
+ s32 ov83_0223F7F4(int param0, int param1, int param2, int param3, int param4, int param5)
+ {
+     int v0;
+@@ -53,13 +57,20 @@ void ov83_0223F820(UnkStruct_ov83_0223F820 *param0)
+ 
+ void ov83_0223F83C(UnkStruct_ov83_0223F820 *param0)
+ {
+-    s32 v0;
+-
+-    if (gSystem.touchHeld) {
+-        param0->unk_00 = gSystem.touchX;
+-        param0->unk_04 = gSystem.touchY;
+-
+-        if (param0->unk_14 == 0) {
++    int inputSource = gSystem.touchHeld ? 1 : 0;
++    u16 x = gSystem.touchX;
++    u16 y = gSystem.touchY;
++#ifdef SDK_BUILD_VITA
++    if (!inputSource && Vitanum_GetPoffinStick(&x, &y)) {
++        inputSource = 2;
++    }
++#endif
++    if (inputSource) {
++        param0->unk_00 = x;
++        param0->unk_04 = y;
++
++        // Start a fresh arc when switching between touch and the stick.
++        if (param0->unk_14 != inputSource) {
+             param0->unk_08 = param0->unk_00;
+             param0->unk_0C = param0->unk_04;
+         }
+@@ -68,7 +79,7 @@ void ov83_0223F83C(UnkStruct_ov83_0223F820 *param0)
+     param0->unk_10 = ov83_0223F7F4(param0->unk_00, param0->unk_04, param0->unk_08, param0->unk_0C, 128, 96);
+     param0->unk_08 = param0->unk_00;
+     param0->unk_0C = param0->unk_04;
+-    param0->unk_14 = gSystem.touchHeld;
++    param0->unk_14 = inputSource;
+ }
+ 
+ void ov83_0223F88C(UnkStruct_ov83_0223F88C *param0, UnkStruct_ov83_0223F820 *param1)

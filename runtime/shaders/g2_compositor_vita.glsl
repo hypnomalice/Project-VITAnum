@@ -82,8 +82,8 @@ void main()
     vec2 uv2dSafe = vec2(clamp(uv2d.x, 0.0, 1.0), uv2d.y);
 
     vec4 raster = texture2D(objWindowTexture, uv2dSafe);
-    bool objWindowEnabled = in2D && Vitanum_bit(dispcnt, 32768.0) > 0.5;
-    bool inside = raster.a > 0.0;
+    bool objWindowEnabled = Vitanum_bit(dispcnt, 32768.0) > 0.5;
+    bool inside = in2D && raster.a > 0.0;
     float windowMask = objWindowEnabled ? Vitanum_field(winout, inside ? 256.0 : 1.0, 64.0) : 63.0;
     windowMask = rasterWindows != 0.0 ? Vitanum_round(raster.r * 255.0) : windowMask;
     bool effects = Vitanum_bit(windowMask, 32.0) > 0.5;

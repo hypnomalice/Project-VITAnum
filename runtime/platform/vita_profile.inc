@@ -25,6 +25,8 @@ struct RenderProfile {
     u32 fsOpensStart,fsMissesStart,bagRebuildsStart,bagHitsStart;
     u64 bagTicksStart,fieldTicksStart,wideTicksStart,watchTicksStart;u32 wideFramesStart,watchDrawsStart,watchReusesStart;
     u32 fieldFramesStart,fieldUploadsStart;
+    u64 frameOutside, framePhases[PROFILE_PHASE_COUNT], waitStart, waitTicks;
+    u32 previousOpens, previousMisses;
     bool deferred;
     FILE *file;
 };
@@ -49,15 +51,30 @@ static void RenderProfileBegin() {
         }
     }
     p.frameStart = p.previousEnd ? p.previousEnd : now;
-    if (p.previousEnd) p.outside += now - p.previousEnd;
+    p.frameOutside = now - p.frameStart;
+    p.outside += p.frameOutside;
+    memset(p.framePhases, 0, sizeof(p.framePhases));
+    p.waitTicks = 0;
+    if (!p.previousEnd) {
+        p.previousOpens = gVitanumFsOpens;
+        p.previousMisses = gVitanumFsMisses;
+    }
     p.mark = now;
 }
 
 static void RenderProfileMark(RenderPhase phase) {
     if (!RenderProfileEnabled()) return;
     const u64 now = SDL_GetPerformanceCounter();
+    sRenderProfile.framePhases[phase] += now - sRenderProfile.mark;
     sRenderProfile.phases[phase] += now - sRenderProfile.mark;
     sRenderProfile.mark = now;
+}
+
+static int RenderProfileScene() {
+        const int fieldKind=Vitanum_FieldUIKind();
+        const int wideKind=Vitanum_WideMenu()->kind;
+        return Vitanum_DevToolsActive() ? 5 : wideKind ? (wideKind==1?8:9) : fieldKind ? (fieldKind==1?6:7) : (sMenuScreens.load() & (1u << 2)) ? 4 : sBattleSubmenuScreenActive.load() ? 2
+            : sPoketchOverlay.open ? 10 : sShopScreenActive.load() ? 3 : sBattleActive.load() ? 1 : 0;
 }
 
 static void RenderProfileEnd() {
@@ -69,6 +86,20 @@ static void RenderProfileEnd() {
     if (duration > p.longest) p.longest = duration;
     ++p.count;
     const u64 tickFrequency = SDL_GetPerformanceFrequency();
+    const u32 opens = gVitanumFsOpens, misses = gVitanumFsMisses;
+    if (p.deferred && duration > tickFrequency / 25u) {
+        const double ms = 1000.0 / (double)tickFrequency;
+        char record[320];
+        snprintf(record, sizeof(record),
+            "[slow-frame] frame=%u scene=%d map=%d total=%.2f outside=%.2f g3=%.2f compose=%.2f irq=%.2f present=%.2f vblank=%.2f opens=%u misses=%u\n",
+            (unsigned)sRenderFrame, RenderProfileScene(), Vitanum_FreezeMap(), duration*ms,
+            p.frameOutside*ms, p.framePhases[PROFILE_G3]*ms, p.framePhases[PROFILE_COMPOSE]*ms,
+            p.framePhases[PROFILE_IRQ]*ms, (p.framePhases[PROFILE_SWAP]-p.waitTicks)*ms,
+            p.waitTicks*ms, opens-p.previousOpens, misses-p.previousMisses);
+        Vitanum_QueueFreezeLine(0, record);
+    }
+    p.previousOpens = opens;
+    p.previousMisses = misses;
     if (duration > tickFrequency * 40u / 1000u) ++p.over40ms;
     if (duration > tickFrequency / 10u) ++p.over100ms;
     const double frequency = (double)SDL_GetPerformanceFrequency();
@@ -81,10 +112,7 @@ static void RenderProfileEnd() {
             seconds, (double)p.count / seconds, p.outside * msPerTick);
         for (u32 i = 0; i < PROFILE_PHASE_COUNT && n > 0 && n < (int)sizeof(line) - 100; ++i)
             n += snprintf(line + n, sizeof(line) - n, ",%.3f", p.phases[i] * msPerTick);
-        const int fieldKind=Vitanum_FieldUIKind();
-        const int wideKind=Vitanum_WideMenu()->kind;
-        const int scene = Vitanum_DevToolsActive() ? 5 : wideKind ? (wideKind==1?8:9) : fieldKind ? (fieldKind==1?6:7) : (sMenuScreens.load() & (1u << 2)) ? 4 : sBattleSubmenuScreenActive.load() ? 2
-            : sPoketchOverlay.open ? 10 : sShopScreenActive.load() ? 3 : sBattleActive.load() ? 1 : 0;
+        const int scene = RenderProfileScene();
         if (n > 0 && n < (int)sizeof(line) - 160) {
             snprintf(line + n, sizeof(line) - n, ",%.3f,%u,%u,%d,%d,%u,%u,%u,%u,%.3f,%.3f\n",
                 (double)p.longest * 1000.0 / frequency, p.over40ms, p.over100ms, scene, Vitanum_FreezeMap(),

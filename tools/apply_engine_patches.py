@@ -19,7 +19,7 @@ def apply_engine_patches() -> None:
             if name in patched_paths:
                 raise ValueError(f"Multiple patches target {name}; combine them into one patch.")
             relative = Path(name)
-            if relative.is_absolute() or ".." in relative.parts or relative.parts[0] not in {"src", "include"} or relative.suffix not in {".c", ".h"}:
+            if relative.is_absolute() or ".." in relative.parts or relative.parts[0] not in {"src", "include"} or (relative.suffix not in {".c", ".h"} and name != "src/port/rom_import.cpp"):
                 raise ValueError(f"Unsupported engine patch path {name}.")
             target = engine / relative
             existing = target.read_bytes()

@@ -1,0 +1,147 @@
+diff --git a/src/overlay017/ov17_0223DAD0.c b/src/overlay017/ov17_0223DAD0.c
+index ef3861ae3e2a5211a098b6cb4bb9ac1da14e0c62..ee899a8f34b3d3095b4268d31dab4dc7ad700d57 100644
+--- a/src/overlay017/ov17_0223DAD0.c
++++ b/src/overlay017/ov17_0223DAD0.c
+@@ -1,6 +1,10 @@
+ #include "overlay017/ov17_0223DAD0.h"
+ 
+ #include <nitro.h>
++
++#ifdef SDK_BUILD_VITA
++#include "../../../runtime/platform/dance_view.h"
++#endif
+ #include <string.h>
+ 
+ #include "overlay011/particle_helper.h"
+@@ -240,6 +244,9 @@ int DanceCompetition_Init(ApplicationManager *appMan, int *param1)
+     v0->unk_00->unk_154 = 1;
+     v0->unk_14.unk_00 = &v0->unk_00->unk_00;
+ 
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetDanceActive(TRUE);
++#endif
+     ov17_0223E458(v0);
+     v0->unk_14.unk_90 = PaletteData_New(HEAP_ID_23);
+ 
+@@ -309,7 +316,14 @@ int DanceCompetition_Init(ApplicationManager *appMan, int *param1)
+     ov17_0224B59C(v0);
+ 
+     NetworkIcon_Init();
+-    StartScreenFade(FADE_MAIN_THEN_SUB, FADE_TYPE_CIRCLE_IN, FADE_TYPE_UNK_37, COLOR_BLACK, 6, 1, HEAP_ID_23);
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_DanceActive()) {
++        StartScreenFade(FADE_BOTH_SCREENS, FADE_TYPE_BRIGHTNESS_IN, FADE_TYPE_BRIGHTNESS_IN, COLOR_BLACK, 6, 1, HEAP_ID_23);
++    } else
++#endif
++    {
++        StartScreenFade(FADE_MAIN_THEN_SUB, FADE_TYPE_CIRCLE_IN, FADE_TYPE_UNK_37, COLOR_BLACK, 6, 1, HEAP_ID_23);
++    }
+ 
+     v0->unk_04 = SysTask_Start(ov17_0223E1FC, v0, 80000);
+     v0->unk_1098 = 1;
+@@ -328,6 +342,17 @@ int DanceCompetition_Init(ApplicationManager *appMan, int *param1)
+     return 1;
+ }
+ 
++static void DanceCompetition_StartExitFade(void)
++{
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_DanceActive()) {
++        StartScreenFade(FADE_BOTH_SCREENS, FADE_TYPE_BRIGHTNESS_OUT, FADE_TYPE_BRIGHTNESS_OUT, COLOR_BLACK, 6, 1, HEAP_ID_23);
++        return;
++    }
++#endif
++    StartScreenFade(FADE_SUB_THEN_MAIN, FADE_TYPE_UNK_30, FADE_TYPE_UNK_30, COLOR_BLACK, 6, 1, HEAP_ID_23);
++}
++
+ int DanceCompetition_Main(ApplicationManager *appMan, int *param1)
+ {
+     UnkStruct_ov17_0224DF54 *v0 = ApplicationManager_Data(appMan);
+@@ -356,7 +381,7 @@ int DanceCompetition_Main(ApplicationManager *appMan, int *param1)
+             } else if ((v1 == 3) && (v0->unk_1B24 == 1)) {
+                 *param1 = 2;
+                 MI_CpuClear8(&v0->unk_1B1C, sizeof(UnkStruct_ov17_0223E838));
+-                StartScreenFade(FADE_SUB_THEN_MAIN, FADE_TYPE_UNK_30, FADE_TYPE_UNK_30, COLOR_BLACK, 6, 1, HEAP_ID_23);
++                DanceCompetition_StartExitFade();
+                 break;
+             }
+         }
+@@ -367,7 +392,7 @@ int DanceCompetition_Main(ApplicationManager *appMan, int *param1)
+         if ((v0->unk_1B24 == 1) && (ov17_0224F3D0(&v0->unk_109C) == 0) && (sub_02094EDC(v0->unk_00) == FALSE)) {
+             *param1 = 2;
+             MI_CpuClear8(&v0->unk_1B1C, sizeof(UnkStruct_ov17_0223E838));
+-            StartScreenFade(FADE_SUB_THEN_MAIN, FADE_TYPE_UNK_30, FADE_TYPE_UNK_30, COLOR_BLACK, 6, 1, HEAP_ID_23);
++            DanceCompetition_StartExitFade();
+         }
+         break;
+     case 2:
+@@ -384,6 +409,9 @@ int DanceCompetition_Main(ApplicationManager *appMan, int *param1)
+ 
+ int DanceCompetition_Exit(ApplicationManager *appMan, int *param1)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetDanceActive(FALSE);
++#endif
+     SetVBlankCallback(NULL, NULL);
+     DisableHBlank();
+ 
+diff --git a/src/overlay017/ov17_022492DC.c b/src/overlay017/ov17_022492DC.c
+index f06d8649c35447067fcd738ef7991fba8b8a16cf..1dae4c93e0548afa7df4e7ab39bfe5195e2b60d5 100644
+--- a/src/overlay017/ov17_022492DC.c
++++ b/src/overlay017/ov17_022492DC.c
+@@ -1,6 +1,10 @@
+ #include "overlay017/ov17_022492DC.h"
+ 
+ #include <nitro.h>
++
++#ifdef SDK_BUILD_VITA
++#include "../../../runtime/platform/dance_view.h"
++#endif
+ #include <string.h>
+ 
+ #include "struct_decls/font_oam.h"
+@@ -441,6 +445,9 @@ void ov17_02249640(UnkStruct_ov17_022492DC *param0, int param1, int param2, void
+     }
+ 
+     param0->unk_8A = param1;
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetDanceControls(v0->unk_14 != NULL);
++#endif
+ 
+     ov17_02249D3C(param0, 0);
+ 
+diff --git a/src/overlay017/ov17_0224A0FC.c b/src/overlay017/ov17_0224A0FC.c
+index 30bd9e69505fdc54109b07dff432365dedaaffc4..e42a484341db2acf09c950f60ef879cb50e73ac2 100644
+--- a/src/overlay017/ov17_0224A0FC.c
++++ b/src/overlay017/ov17_0224A0FC.c
+@@ -6,6 +6,10 @@
+ #include <stdlib.h>
+ #endif
+ #include <nitro.h>
++
++#ifdef SDK_BUILD_VITA
++#include "../../../runtime/platform/dance_view.h"
++#endif
+ #include <string.h>
+ 
+ #include "overlay017/ov17_0223DAD0.h"
+@@ -2046,6 +2050,9 @@ void ov17_0224C49C(UnkStruct_ov17_0224C384 *param0, u32 param1, u32 param2, int
+     v4 = (0x12 * 8);
+     v4 -= CalcSineDegrees(v5) * 10 / FX32_ONE;
+ 
++#ifdef SDK_BUILD_VITA
++    v3 = Vitanum_DanceMarkerX(v3);
++#endif
+     ManagedSprite_SetPositionXYWithSubscreenOffset(param0->unk_04, v3, v4, (256 * FX32_ONE));
+     ManagedSprite_SetDrawFlag(param0->unk_04, 1);
+ }
+@@ -2061,6 +2068,9 @@ void ov17_0224C54C(UnkStruct_ov17_0224C384 *param0, int param1)
+     int v1 = (256 - v0) / 2;
+ 
+     ManagedSprite_SetDrawFlag(param0->unk_04, 1);
++#ifdef SDK_BUILD_VITA
++    v1 = Vitanum_DanceMarkerX(v1);
++#endif
+     ManagedSprite_SetPositionXYWithSubscreenOffset(param0->unk_04, v1, (0x12 * 8), (256 * FX32_ONE));
+ }
+ 

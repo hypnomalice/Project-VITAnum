@@ -1,0 +1,886 @@
+diff --git a/src/battle/battle_lib.c b/src/battle/battle_lib.c
+index ba5c08abc67bdb8df43af06ca98165da08401d9c..f7348a3faffcc1c51684bbdbd6b937005ce3e660 100644
+--- a/src/battle/battle_lib.c
++++ b/src/battle/battle_lib.c
+@@ -7920,6 +7920,10 @@ static int CalcMoveType(BattleSystem *battleSys, BattleContext *battleCtx, int i
+     return type;
+ }
+ 
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_CustomBattle_IsZero(void);
++#endif
++
+ int BattleAI_PostKOSwitchIn(BattleSystem *battleSys, int battler)
+ {
+     // Must keep C89-style declaration to match
+@@ -7950,6 +7954,30 @@ int BattleAI_PostKOSwitchIn(BattleSystem *battleSys, int battler)
+     partySize = BattleSystem_GetPartyCount(battleSys, battler);
+     battlersDisregarded = 0;
+ 
++#ifdef SDK_BUILD_VITA
++    int reserveAceSlot = -1;
++    if (Vitanum_CustomBattle_IsZero()
++        && BattleSystem_GetBattlerSide(battleSys, battler) == BATTLE_SIDE_ENEMY
++        && partySize > 1) {
++        int ace = partySize - 1;
++        for (i = 0; i < ace; i++) {
++            mon = BattleSystem_GetPartyPokemon(battleSys, battler, i);
++            monSpecies = Pokemon_GetValue(mon, MON_DATA_SPECIES_OR_EGG, NULL);
++            if (monSpecies != SPECIES_NONE
++                && monSpecies != SPECIES_EGG
++                && Pokemon_GetValue(mon, MON_DATA_HP, NULL)
++                && battleCtx->selectedPartySlot[slot1] != i
++                && battleCtx->selectedPartySlot[slot2] != i
++                && i != battleCtx->aiSwitchedPartySlot[slot1]
++                && i != battleCtx->aiSwitchedPartySlot[slot2]) {
++                reserveAceSlot = ace;
++                battlersDisregarded |= FlagIndex(ace);
++                break;
++            }
++        }
++    }
++#endif
++
+     // Stage 1: Loop through all the party slots and find the one with the most favorable
+     // offensive type-matchup against the chosen defender which also has a super-effective
+     // move against that defender. Choose the Pokemon with the highest such score, breaking
+@@ -8036,6 +8064,11 @@ int BattleAI_PostKOSwitchIn(BattleSystem *battleSys, int battler)
+     // which just fainted. Choose the Pokemon with the highest such score, breaking ties by
+     // party-order.
+     for (i = 0; i < partySize; i++) {
++#ifdef SDK_BUILD_VITA
++        if (i == reserveAceSlot) {
++            continue;
++        }
++#endif
+         mon = BattleSystem_GetPartyPokemon(battleSys, battler, i);
+         monSpecies = Pokemon_GetValue(mon, MON_DATA_SPECIES_OR_EGG, NULL);
+ 
+diff --git a/src/battle/trainer_ai/trainer_ai.c b/src/battle/trainer_ai/trainer_ai.c
+index 8a00538bc5e7540c7ef7fbd7ad2afb5aadb2b0a2..476ecf49121bfcbcc8079de9d6bc8fd759f87f3e 100644
+--- a/src/battle/trainer_ai/trainer_ai.c
++++ b/src/battle/trainer_ai/trainer_ai.c
+@@ -3986,6 +3986,10 @@ static BOOL TrainerAI_ShouldSwitch(BattleSystem *battleSys, BattleContext *battl
+     return FALSE;
+ }
+ 
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_CustomBattle_IsZero(void);
++#endif
++
+ int TrainerAI_PickCommand(BattleSystem *battleSys, int battler)
+ {
+     // must declare C89-style to match
+@@ -3999,6 +4003,28 @@ int TrainerAI_PickCommand(BattleSystem *battleSys, int battler)
+ 
+     if ((battleType & BATTLE_TYPE_TRAINER) || BattleSystem_GetBattlerSide(battleSys, battler) == BATTLE_SIDE_PLAYER) {
+         if (TrainerAI_ShouldSwitch(battleSys, battleCtx, battler)) {
++#ifdef SDK_BUILD_VITA
++            /* Custom bosses (Zero / Kaine) always reserve their final ace slot until
++             * all other non-ace party members have fainted. */
++            if (Vitanum_CustomBattle_IsZero()
++                && BattleSystem_GetBattlerSide(battleSys, battler) == BATTLE_SIDE_ENEMY) {
++                int aceSlot = BattleSystem_GetPartyCount(battleSys, battler) - 1;
++                if (aceSlot > 0 && battleCtx->aiSwitchedPartySlot[battler] == aceSlot) {
++                    int hasNonAce = 0;
++                    for (i = 0; i < aceSlot; i++) {
++                        mon = BattleSystem_GetPartyPokemon(battleSys, battler, i);
++                        if (Pokemon_GetValue(mon, MON_DATA_HP, NULL) != 0
++                            && i != battleCtx->selectedPartySlot[battler]) {
++                            hasNonAce = 1;
++                            break;
++                        }
++                    }
++                    if (hasNonAce) {
++                        battleCtx->aiSwitchedPartySlot[battler] = 6;
++                    }
++                }
++            }
++#endif
+             // If this is a switch which should use the post-KO switch logic, then do so.
+             // If there is no valid battler, pick the first one in party order.
+             if (battleCtx->aiSwitchedPartySlot[battler] == 6) {
+diff --git a/src/clear_game.c b/src/clear_game.c
+index 1bce3a9d62ae48221a317815dc1edc04978b9b48..6815a060977ecc39ad8b83bc5f74d0e5e58b1798 100644
+--- a/src/clear_game.c
++++ b/src/clear_game.c
+@@ -160,6 +160,12 @@ static BOOL FieldTask_DoClearGameSequence(FieldTask *task)
+         if (!FieldSystem_IsRunningApplication(fieldSystem)) {
+             Heap_Free(clearGameStruct);
+             Heap_Destroy(HEAP_ID_FIELD1);
++#ifdef SDK_BUILD_VITA
++            extern int Vitanum_TryStartAccordPostCredits(FieldTask *task, int fromRunningField);
++            if (Vitanum_TryStartAccordPostCredits(task, 0)) {
++                return FALSE;
++            }
++#endif
+             OS_ResetSystem(RESET_CLEAN);
+             return TRUE;
+         }
+diff --git a/src/cutscenes/hall_of_fame.c b/src/cutscenes/hall_of_fame.c
+index 2f4a7ec7386f1b36aef25df417cc16302645168f..580cc6c2a050102b76058c937bc7ca3a73e48d7f 100644
+--- a/src/cutscenes/hall_of_fame.c
++++ b/src/cutscenes/hall_of_fame.c
+@@ -1906,7 +1906,15 @@ static int HallOfFame_GetMetStringIndex(HallOfFameMan *hallOfFameMan, Pokemon *m
+             break;
+         }
+ 
+-        if (Pokemon_GetValue(mon, MON_DATA_MET_LOCATION, NULL) >= 2000) {
++        u32 metLoc = Pokemon_GetValue(mon, MON_DATA_MET_LOCATION, NULL);
++        BOOL isCustomLoc = FALSE;
++#ifdef SDK_BUILD_VITA
++        {
++            extern int Vitanum_IsCustomMetLocation(u32 location);
++            isCustomLoc = Vitanum_IsCustomMetLocation(metLoc) != 0;
++        }
++#endif
++        if (metLoc >= 2000 && !isCustomLoc) {
+             metStringIndex = HallOfFame_Text_ObtainedInFatefulEncounter - HallOfFame_Text_MetAt;
+             ;
+         } else {
+diff --git a/src/encounter.c b/src/encounter.c
+index b96adb3f309e9c1c960d754602f6536179e237f0..038c608e0db32c0ffed3c45ae64ba37fa09b7fbc 100644
+--- a/src/encounter.c
++++ b/src/encounter.c
+@@ -217,6 +217,12 @@ static BOOL FieldTask_Encounter(FieldTask *task)
+         break;
+ 
+     case 4:
++#ifdef SDK_BUILD_VITA
++        {
++            extern void Vitanum_OnBattleReturnBeforeFadeIn(void *fieldPtr, int resultMask);
++            Vitanum_OnBattleReturnBeforeFadeIn(fieldSystem, encounter->dto->resultMask);
++        }
++#endif
+         MapObjectMan_UnpauseAllMovement(fieldSystem->mapObjMan);
+         FieldTransition_FadeIn(task);
+         (*state)++;
+@@ -237,6 +243,13 @@ static void StartEncounter(FieldTask *task, FieldBattleDTO *dto, int introEffect
+     FieldTask_InitCall(task, FieldTask_Encounter, encounter);
+ }
+ 
++#ifdef SDK_BUILD_VITA
++void Encounter_NewCustom(FieldTask *task, FieldBattleDTO *dto, int introEffectID, int battleBGM, int *resultMaskPtr)
++{
++    StartEncounter(task, dto, introEffectID, battleBGM, resultMaskPtr);
++}
++#endif
++
+ static void SetLinkBattleResult(int resultMask, FieldSystem *fieldSystem)
+ {
+     switch (resultMask & 0xF) {
+@@ -599,6 +612,31 @@ void Encounter_NewFatefulVsSpeciesAtLevel(FieldTask *taskMan, u16 species, u8 le
+     StartEncounter(taskMan, dto, EncEffects_CutInEffect(dto), EncEffects_BGM(dto), resultMaskPtr);
+ }
+ 
++#ifdef SDK_BUILD_VITA
++void Encounter_NewFatefulVsSpeciesWithBGM(FieldTask *taskMan, u16 species, u8 level, int *resultMaskPtr, BOOL isLegendary, int battleBGM)
++{
++    FieldBattleDTO *dto;
++    FieldSystem *fieldSystem = FieldTask_GetFieldSystem(taskMan);
++    RadarChain_Clear(fieldSystem->chain);
++
++    dto = FieldBattleDTO_New(HEAP_ID_FIELD2, BATTLE_TYPE_WILD_MON);
++    FieldBattleDTO_Init(dto, fieldSystem);
++
++    CreateWildMon_Scripted(fieldSystem, species, level, dto);
++
++    BOOL tmp = TRUE;
++    Pokemon *wildMon = Party_GetPokemonBySlotIndex(dto->parties[BATTLER_ENEMY_1], 0);
++    Pokemon_SetValue(wildMon, MON_DATA_FATEFUL_ENCOUNTER, &tmp);
++
++    if (isLegendary) {
++        dto->battleStatusMask |= BATTLE_STATUS_LEGENDARY;
++    }
++
++    GameRecords_IncrementRecordValue(SaveData_GetGameRecords(fieldSystem->saveData), RECORD_WILD_BATTLES_FOUGHT);
++    StartEncounter(taskMan, dto, EncEffects_CutInEffect(dto), battleBGM > 0 ? battleBGM : EncEffects_BGM(dto), resultMaskPtr);
++}
++#endif
++
+ static BOOL FieldTask_PalParkEncounter(FieldTask *task)
+ {
+     FieldSystem *fieldSystem = FieldTask_GetFieldSystem(task);
+@@ -915,6 +953,15 @@ static void UpdateGameRecords(FieldSystem *fieldSystem, FieldBattleDTO *dto)
+                 GameRecords_IncrementTrainerScore(SaveData_GetGameRecords(fieldSystem->saveData), TRAINER_SCORE_EVENT_CAPTURED_NATIONAL_MON);
+             }
+         }
++#ifdef SDK_BUILD_VITA
++        if (resultMask == BATTLE_RESULT_WIN || resultMask == BATTLE_RESULT_CAPTURED_MON) {
++            Pokemon *wildMon = Party_GetPokemonBySlotIndex(dto->parties[BATTLER_ENEMY_1], 0);
++            if (wildMon && Pokemon_GetValue(wildMon, MON_DATA_SPECIES, NULL) == SPECIES_ARCEUS) {
++                extern void Vitanum_CustomEnc_NotifyArceusCleared(void *saveData);
++                Vitanum_CustomEnc_NotifyArceusCleared(fieldSystem->saveData);
++            }
++        }
++#endif
+     } else if ((battleType & BATTLE_TYPE_TRAINER) || (battleType & BATTLE_TYPE_TAG)) {
+         if (resultMask == BATTLE_RESULT_WIN) {
+             GameRecords_IncrementTrainerScore(SaveData_GetGameRecords(fieldSystem->saveData), TRAINER_SCORE_EVENT_WON_TRAINER_BATTLE);
+diff --git a/src/field_bgm.c b/src/field_bgm.c
+index 38a8c2007eb87c9df184bcbf7dddf4b4ee8b523c..3ef462d6ab2965424c7930a247e25f6d1654baff 100644
+--- a/src/field_bgm.c
++++ b/src/field_bgm.c
+@@ -173,6 +173,15 @@ u16 FieldBGM_GetEffective(FieldSystem *fieldSystem, enum MapHeaderID mapHeaderID
+ 
+ u16 FieldBGM_GetForMapHeader(FieldSystem *fieldSystem, enum MapHeaderID mapHeaderID)
+ {
++#ifdef SDK_BUILD_VITA
++    {
++        extern u16 Vitanum_CustomFieldBGM(int mapHeaderID);
++        u16 customBgm = Vitanum_CustomFieldBGM((int)mapHeaderID);
++        if (customBgm != 0) {
++            return customBgm;
++        }
++    }
++#endif
+     u16 sdatID;
+ 
+     if (IsNight() == FALSE) {
+diff --git a/src/field_message.c b/src/field_message.c
+index 04973c9faca1048730bd8b957b69bade85875154..f1384512f070f3def047eae87a48d90a6bf1aed6 100644
+--- a/src/field_message.c
++++ b/src/field_message.c
+@@ -38,6 +38,12 @@ void FieldMessage_DrawWindow(Window *window, const Options *options)
+     LoadMessageBoxGraphics(window->bgConfig, Window_GetBgLayer(window), 1024 - (18 + 12), 10, Options_Frame(options), HEAP_ID_FIELD1);
+     FieldMessage_ClearWindow(window);
+     Window_DrawMessageBoxWithScrollCursor(window, FALSE, 1024 - (18 + 12), 10);
++#ifdef SDK_BUILD_VITA
++    if (Window_GetBgLayer(window) == BG_LAYER_MAIN_3) {
++        extern void Vitanum_DialoguePortrait_SetMessageOpen(int open);
++        Vitanum_DialoguePortrait_SetMessageOpen(1);
++    }
++#endif
+ }
+ 
+ void FieldMessage_ClearWindow(Window *window)
+diff --git a/src/map_header.c b/src/map_header.c
+index dfc794b19f9fc77ac960a3150a70a6b92b384994..d464132d67e9113b060a53bafa4aa9c2dd24f9d7 100644
+--- a/src/map_header.c
++++ b/src/map_header.c
+@@ -90,6 +90,15 @@ u32 MapHeader_GetEventsArchiveID(enum MapHeaderID mapHeaderID)
+ u32 MapHeader_GetMapLabelTextID(enum MapHeaderID mapHeaderID)
+ {
+     mapHeaderID = MapHeader_IDBoundsCheck(mapHeaderID);
++#ifdef SDK_BUILD_VITA
++    {
++        extern u32 Vitanum_CustomMapLabelTextID(int mapHeaderID);
++        u32 customID = Vitanum_CustomMapLabelTextID((int)mapHeaderID);
++        if (customID != 0) {
++            return customID;
++        }
++    }
++#endif
+     return sMapHeaders[mapHeaderID].mapLabelTextID;
+ }
+ 
+@@ -102,7 +111,12 @@ u8 MapHeader_GetMapLabelWindowID(enum MapHeaderID mapHeaderID)
+ u32 MapHeader_GetWeatherType(enum MapHeaderID mapHeaderID)
+ {
+     mapHeaderID = MapHeader_IDBoundsCheck(mapHeaderID);
+-    return sMapHeaders[mapHeaderID].weather;
++    u32 weather = sMapHeaders[mapHeaderID].weather;
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_CustomWeatherOverride(int weather);
++    weather = (u32)Vitanum_CustomWeatherOverride((int)weather);
++#endif
++    return weather;
+ }
+ 
+ u32 MapHeader_GetCameraType(enum MapHeaderID mapHeaderID)
+diff --git a/src/overlay005/area_data.c b/src/overlay005/area_data.c
+index 364d9876cd1d4b9e84245b03eace2b55ea89851f..b169566084a6f6057d74203800696759c62f11e1 100644
+--- a/src/overlay005/area_data.c
++++ b/src/overlay005/area_data.c
+@@ -107,13 +107,25 @@ void AreaDataManager_Load(AreaDataManager *areaDataManager)
+         GF_ASSERT(areaDataManager->mapPropModelFiles[mapPropModelID] == NULL);
+         areaDataManager->mapPropModelFiles[mapPropModelID] = NARC_AllocAndReadWholeMember(narc, mapPropModelID, HEAP_ID_FIELD1);
+ 
+-        if (mapPropModelID < mapPropModelAnimeListNARCFileCount) {
+-            NNSG3dResMdl *mapPropModel = NNS_G3dGetMdlByIdx(NNS_G3dGetMdlSet(areaDataManager->mapPropModelFiles[mapPropModelID]), 0);
+-            MapPropAnimationManager_LoadPropAnimations(mapPropModelID, mapPropModel, areaDataManager->mapPropTexture, loadData->mapPropAnimMan);
++        NNSG3dResMdlSet *mdlSet = NNS_G3dGetMdlSet(areaDataManager->mapPropModelFiles[mapPropModelID]);
++        NNSG3dResTex *boundTex = areaDataManager->mapPropTexture;
++        BOOL textureBound = (boundTex != NULL) ? NNS_G3dBindMdlSet(mdlSet, boundTex) : FALSE;
++        if (!textureBound) {
++            NNSG3dResTex *embeddedTex = NNS_G3dGetTex(areaDataManager->mapPropModelFiles[mapPropModelID]);
++            if (embeddedTex != NULL) {
++                if (!Easy3D_IsTextureUploadedToVRAM(embeddedTex)) {
++                    Easy3D_UploadTextureToVRAM(embeddedTex);
++                }
++                textureBound = NNS_G3dBindMdlSet(mdlSet, embeddedTex);
++                boundTex = embeddedTex;
++            }
+         }
+-
+-        BOOL textureBound = Easy3D_BindTextureToResource(areaDataManager->mapPropModelFiles[mapPropModelID], areaDataManager->mapPropTexture);
+         GF_ASSERT(textureBound);
++
++        if (mapPropModelID < mapPropModelAnimeListNARCFileCount) {
++            NNSG3dResMdl *mapPropModel = NNS_G3dGetMdlByIdx(mdlSet, 0);
++            MapPropAnimationManager_LoadPropAnimations(mapPropModelID, mapPropModel, boundTex, loadData->mapPropAnimMan);
++        }
+     }
+ 
+     // Make sure the dummy box ("dmybox00") model is always loaded
+diff --git a/src/overlay005/encounter_effect.c b/src/overlay005/encounter_effect.c
+index 3576b58c08eb361fb621bff5c23e9b1334d7d661..b25e25f006dfb338726a85eb1527e437a02af345 100644
+--- a/src/overlay005/encounter_effect.c
++++ b/src/overlay005/encounter_effect.c
+@@ -772,6 +772,12 @@ void EncounterEffect_BlendTrainerSpritePltt(Sprite *mugshotSprite, enum HeapID h
+ 
+     SpriteSystem_SetTrainerClassGraphicsIndex(trainerClass, FACE_FRONT, &classIndex);
+     objPltt = Heap_Alloc(heapID, PALETTE_SIZE_BYTES);
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_CustomBattle_IsZero(void);
++    if (Vitanum_CustomBattle_IsZero() && trainerClass == TRAINER_CLASS_CHAMPION_CYNTHIA) {
++        nclrBuffer = Graphics_GetPlttData(NARC_INDEX_GRAPHIC__FIELD_ENCOUNTEFFECT, 103, &paletteData, heapID);
++    } else
++#endif
+     nclrBuffer = Graphics_GetPlttData(classIndex.narcID, classIndex.palette, &paletteData, heapID);
+     BlendPalette(paletteData->pRawData, objPltt, SLOTS_PER_PALETTE, fraction, target);
+ 
+diff --git a/src/player_move.c b/src/player_move.c
+index c4f10980aa5149bdbb7a739cffd50f80c341c018..e2bf4548021c1763a7075def5e6ff9f49083bee8 100644
+--- a/src/player_move.c
++++ b/src/player_move.c
+@@ -1873,8 +1873,17 @@ static void PlayerAvatar_SetMovement(PlayerAvatar *playerAvatar, MapObject *mapO
+  *
+  * @return Collision mask as specified by PLAYER_COLLISION_ flags
+  */
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_DevToolsWalkThroughWalls(void);
++#endif
++
+ u32 PlayerAvatar_CheckCollision(PlayerAvatar *playerAvatar, MapObject *mapObj, int direction)
+ {
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_DevToolsWalkThroughWalls()) {
++        return PlayerAvatar_WillWarp(playerAvatar, mapObj, direction) ? PLAYER_COLLISION_WARP : PLAYER_COLLISION_NONE;
++    }
++#endif
+     u32 collisionFlag = PLAYER_COLLISION_NONE;
+     u32 objCollision = PlayerAvatar_CheckMapObjCollision(playerAvatar, mapObj, direction);
+ 
+diff --git a/src/pokemon_icon.c b/src/pokemon_icon.c
+index e6eb5d350c505c63550823b502fb91e18d3c8187..48a1e29f188ea95883d3b262142c2b03236232d8 100644
+--- a/src/pokemon_icon.c
++++ b/src/pokemon_icon.c
+@@ -82,6 +82,20 @@ u32 PokeIconSpriteIndex(u32 species, u32 isEgg, u32 form)
+         if (species == SPECIES_ROTOM) {
+             return IconTilesIndex(ICON_ROTOM_HEAT) + form - 1;
+         }
++#ifdef SDK_BUILD_VITA
++        if (species == SPECIES_CELEBI && form == 1) {
++            return 904;
++        }
++        if (species == SPECIES_BAGON && form == 1) {
++            return 906;
++        }
++        if (species == SPECIES_SHELGON && form == 1) {
++            return 907;
++        }
++        if (species == SPECIES_SALAMENCE && form == 1) {
++            return 908;
++        }
++#endif
+     }
+ 
+     if (species > NATIONAL_DEX_COUNT) {
+@@ -106,6 +120,12 @@ u16 BoxPokemon_IconFormOffset(const BoxPokemon *boxMon)
+     case SPECIES_GIRATINA:
+     case SPECIES_SHAYMIN:
+     case SPECIES_ROTOM:
++#ifdef SDK_BUILD_VITA
++    case SPECIES_CELEBI:
++    case SPECIES_BAGON:
++    case SPECIES_SHELGON:
++    case SPECIES_SALAMENCE:
++#endif
+         return BoxPokemon_GetValue((BoxPokemon *)boxMon, MON_DATA_FORM, NULL);
+     }
+ 
+@@ -142,6 +162,11 @@ const u8 PokeIconPaletteIndex(u32 species, u32 form, u32 isEgg)
+         } else if (species == SPECIES_ROTOM) {
+             species = ICON_ROTOM_HEAT + form - 1;
+         }
++#ifdef SDK_BUILD_VITA
++        else if ((species == SPECIES_CELEBI || species == SPECIES_BAGON || species == SPECIES_SHELGON || species == SPECIES_SALAMENCE) && form == 1) {
++            return 0;
++        }
++#endif
+     }
+ 
+     return sPokemonIconPaletteIndex[species];
+diff --git a/src/render_window.c b/src/render_window.c
+index cdeccc63d6e3f82022b26eb9fad2661d987825d8..d3dbb2f684487794564847813f58d113bd8d14c1 100644
+--- a/src/render_window.c
++++ b/src/render_window.c
+@@ -328,6 +328,12 @@ void Window_DrawMessageBoxWithScrollCursor(Window *window, u8 skipTransfer, u16
+ 
+ void Window_EraseMessageBox(Window *window, u8 skipTransfer)
+ {
++#ifdef SDK_BUILD_VITA
++    if (Window_GetBgLayer(window) == BG_LAYER_MAIN_3) {
++        extern void Vitanum_DialoguePortrait_SetMessageOpen(int open);
++        Vitanum_DialoguePortrait_SetMessageOpen(0);
++    }
++#endif
+     Bg_FillTilemapRect(window->bgConfig,
+         Window_GetBgLayer(window),
+         0,
+diff --git a/src/screen_fade.c b/src/screen_fade.c
+index 3f7636354deef8898a0fcd21366ef801815eb9b2..963b4d6cc3968e481b6df314d58b2473fdac564a 100644
+--- a/src/screen_fade.c
++++ b/src/screen_fade.c
+@@ -123,6 +123,9 @@ static const ScreenFadeFunc sScreenFadeFuncs[FADE_TYPE_MAX] = {
+ };
+ 
+ static ScreenFadeManager sScreenFadeManager;
++#ifdef SDK_BUILD_VITA
++static int sVitanumMainFadeTick;
++#endif
+ 
+ void StartScreenFade(enum FadeMode mode, enum FadeType typeMain, enum FadeType typeSub, u16 color, int steps, int framesPerStep, enum HeapID heapID)
+ {
+@@ -132,6 +135,9 @@ void StartScreenFade(enum FadeMode mode, enum FadeType typeMain, enum FadeType t
+ 
+     ScreenFadeManager *manager = &sScreenFadeManager;
+     ZeroScreenFadeManager(manager);
++#ifdef SDK_BUILD_VITA
++    sVitanumMainFadeTick = 0;
++#endif
+     SetupScreenFadeParams(mode, &manager->screen);
+     ClearHBlanks(&manager->hblanks);
+ 
+@@ -188,6 +194,9 @@ void FinishScreenFade(void)
+     sScreenFadeManager.dummy_14F = 0;
+ 
+     ZeroScreenFadeManager(&sScreenFadeManager);
++#ifdef SDK_BUILD_VITA
++    sVitanumMainFadeTick = 0;
++#endif
+ }
+ 
+ void ResetVisibleHardwareWindows(enum DSScreen screen)
+@@ -287,6 +296,9 @@ static void ResetScreenFadeManager(ScreenFadeManager *manager)
+     }
+ 
+     ZeroScreenFadeManager(manager);
++#ifdef SDK_BUILD_VITA
++    sVitanumMainFadeTick = 0;
++#endif
+ }
+ 
+ static BOOL TryScreenFade(ScreenFadeParams *screen, ScreenFade *fadeMain, ScreenFade *fadeSub)
+@@ -323,10 +335,60 @@ static BOOL TryScreenFade(ScreenFadeParams *screen, ScreenFade *fadeMain, Screen
+ 
+ static void TryScreenFadeFunc(BOOL *running, ScreenFade *fade)
+ {
+-    if (*running && CallScreenFadeFunc(fade) == TRUE) {
+-        *running = FALSE;
++    if (*running) {
++#ifdef SDK_BUILD_VITA
++        if (fade == &sScreenFadeManager.mainScreenFade && fade->state != FADE_IDLE) {
++            ++sVitanumMainFadeTick;
++        }
++#endif
++        if (CallScreenFadeFunc(fade) == TRUE) {
++            *running = FALSE;
++        }
++    }
++}
++
++#ifdef SDK_BUILD_VITA
++int Vitanum_GetWindowFade(float *outColor, float *outAlpha)
++{
++    ScreenFadeManager *m = &sScreenFadeManager;
++    if (!m->active) {
++        return 0;
++    }
++    ScreenFade *f = &m->mainScreenFade;
++    if (!m->screen.existsMain || f->method != FADE_BY_WINDOW) {
++        return 0;
++    }
++    const float color = (f->color == COLOR_WHITE) ? 1.0f : 0.0f;
++    float alpha = 0.0f;
++    if (m->screen.order == ORDER_SUB_FIRST && m->screen.activeSub && !m->screen.activeMain) {
++        alpha = (f->direction == FADE_IN) ? 1.0f : 0.0f;
++    } else if (m->screen.order == ORDER_MAIN_FIRST && !m->screen.activeMain && m->screen.activeSub) {
++        alpha = (f->direction == FADE_IN) ? 0.0f : 1.0f;
++    } else {
++        int total = f->steps * f->framesPerStep;
++        if (total < 1) {
++            total = 1;
++        }
++        float t = (float)sVitanumMainFadeTick / (float)total;
++        if (t < 0.0f) {
++            t = 0.0f;
++        } else if (t > 1.0f) {
++            t = 1.0f;
++        }
++        alpha = (f->direction == FADE_IN) ? (1.0f - t) : t;
++    }
++    if (alpha <= 0.001f) {
++        return 0;
++    }
++    if (outColor) {
++        *outColor = color;
++    }
++    if (outAlpha) {
++        *outAlpha = alpha;
+     }
++    return 1;
+ }
++#endif
+ 
+ static BOOL CallScreenFadeFunc(ScreenFade *fade)
+ {
+diff --git a/src/sound_playback.c b/src/sound_playback.c
+index caea0bbb3d90b77f3f68cc55c00a800d23eaea18..882b01adaa2df7cecd48105365e2743df0f30c5c 100644
+--- a/src/sound_playback.c
++++ b/src/sound_playback.c
+@@ -18,6 +18,15 @@
+ 
+ #include "res/sound/pl_sound_data.naix"
+ 
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_CustomBGM_TryPlay(uint16_t seqID);
++extern void Vitanum_CustomBGM_Stop(int fadeOutFrames);
++extern void Vitanum_CustomBGM_Fade(int targetVolume, int frames, int fromZero);
++extern void Vitanum_CustomBGM_SetPaused(int paused);
++extern int Vitanum_CustomBGM_IsActive(void);
++extern uint16_t Vitanum_CustomBGM_CurrentID(void);
++#endif
++
+ #define WAVE_OUT_SPEED_HYPERVOICE_1 (WAVE_OUT_SPEED(1.046875))
+ #define WAVE_OUT_SPEED_UPROAR_1     (WAVE_OUT_SPEED(0.8125))
+ 
+@@ -50,6 +59,16 @@ static void Sound_Impl_SetFanfareDelay(u16 param0);
+ // "Basic" BGM refers to BGM stored in BANK_BASIC
+ BOOL Sound_PlayBasicBGM(u16 seqID)
+ {
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_CustomBGM_TryPlay(seqID)) {
++        NNS_SndPlayerStopSeq(SoundSystem_GetSoundHandle(SOUND_HANDLE_TYPE_BGM), 0);
++        NNS_SndPlayerStopSeq(SoundSystem_GetSoundHandle(SOUND_HANDLE_TYPE_FIELD_BGM), 0);
++        Sound_SetCurrentBGM(seqID);
++        SoundSystem_SetState(SOUND_SYSTEM_STATE_PLAY);
++        return TRUE;
++    }
++    Vitanum_CustomBGM_Stop(0);
++#endif
+     u8 playerID = Sound_GetPlayerForSequence(seqID);
+     enum SoundHandleType handleType = SoundSystem_GetSoundHandleTypeFromPlayerID(playerID);
+ 
+@@ -61,6 +80,17 @@ BOOL Sound_PlayBasicBGM(u16 seqID)
+ 
+ BOOL Sound_PlayBGM(u16 bgmID)
+ {
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_CustomBGM_TryPlay(bgmID)) {
++        NNS_SndPlayerStopSeq(SoundSystem_GetSoundHandle(SOUND_HANDLE_TYPE_BGM), 0);
++        NNS_SndPlayerStopSeq(SoundSystem_GetSoundHandle(SOUND_HANDLE_TYPE_FIELD_BGM), 0);
++        Sound_SetFieldBGMBankState(FIELD_BGM_BANK_STATE_IDLE);
++        Sound_SetCurrentBGM(bgmID);
++        SoundSystem_SetState(SOUND_SYSTEM_STATE_PLAY);
++        return TRUE;
++    }
++    Vitanum_CustomBGM_Stop(0);
++#endif
+     BOOL result;
+     u8 player = Sound_GetPlayerForSequence(bgmID);
+     enum SoundHandleType handleType = SoundSystem_GetSoundHandleTypeFromPlayerID(player);
+@@ -115,6 +145,16 @@ static BOOL Sound_Impl_PlayFieldBGM(u16 seqID, u8 playerID, enum SoundHandleType
+ 
+ BOOL Sound_SetBGM(u8 scene, u16 seqID)
+ {
++#ifdef SDK_BUILD_VITA
++    if (scene == SOUND_SCENE_FIELD && Vitanum_CustomBGM_TryPlay(seqID)) {
++        NNS_SndPlayerStopSeq(SoundSystem_GetSoundHandle(SOUND_HANDLE_TYPE_BGM), 0);
++        NNS_SndPlayerStopSeq(SoundSystem_GetSoundHandle(SOUND_HANDLE_TYPE_FIELD_BGM), 0);
++        Sound_SetCurrentBGM(seqID);
++        SoundSystem_SetState(SOUND_SYSTEM_STATE_PLAY);
++        return TRUE;
++    }
++    Vitanum_CustomBGM_Stop(0);
++#endif
+     if (scene != SOUND_SCENE_FIELD) {
+         GF_ASSERT(FALSE);
+         return FALSE;
+@@ -136,6 +176,13 @@ BOOL Sound_SetBGM(u8 scene, u16 seqID)
+ 
+ void Sound_StopBGM(u16 bgmID, int fadeOutFrames)
+ {
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_CustomBGM_IsActive() && (bgmID == Vitanum_CustomBGM_CurrentID() || bgmID >= 0x8000)) {
++        Vitanum_CustomBGM_Stop(fadeOutFrames);
++        Sound_Impl_ResetBGM();
++        return;
++    }
++#endif
+     NNS_SndPlayerStopSeqBySeqNo(bgmID, fadeOutFrames);
+ 
+     u8 playerID = Sound_GetPlayerForSequence(bgmID);
+@@ -157,6 +204,14 @@ static void Sound_Impl_ResetBGM(void)
+ 
+ void Sound_FadeInBGM(int targetVolume, int frames, enum BGMFadeInType fadeInType)
+ {
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_CustomBGM_IsActive()) {
++        Vitanum_CustomBGM_Fade(targetVolume, frames, fadeInType == BGM_FADE_IN_TYPE_FROM_ZERO);
++        Sound_SetFadeCounter(frames);
++        SoundSystem_SetState(SOUND_SYSTEM_STATE_FADE_IN);
++        return;
++    }
++#endif
+     u16 currentBGM = Sound_GetCurrentBGM();
+     u8 playerID = Sound_GetPlayerForSequence(currentBGM);
+     if (playerID == SOUND_PLAYER_INVALID) {
+@@ -176,6 +231,16 @@ void Sound_FadeInBGM(int targetVolume, int frames, enum BGMFadeInType fadeInType
+ 
+ void Sound_FadeOutBGM(int targetVolume, int frames)
+ {
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_CustomBGM_IsActive()) {
++        if (Sound_IsFadeActive() == FALSE) {
++            Vitanum_CustomBGM_Fade(targetVolume, frames, 0);
++            Sound_SetFadeCounter(frames);
++        }
++        SoundSystem_SetState(SOUND_SYSTEM_STATE_FADE_OUT);
++        return;
++    }
++#endif
+     u16 currentBGM = Sound_GetCurrentBGM();
+     u8 playerID = Sound_GetPlayerForSequence(currentBGM);
+     if (playerID == SOUND_PLAYER_INVALID) {
+@@ -202,12 +267,20 @@ BOOL Sound_IsFadeActive()
+ // on the same player.
+ BOOL Sound_IsSequencePlaying(u16 seqID)
+ {
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_CustomBGM_IsActive() && Vitanum_CustomBGM_CurrentID() == seqID) {
++        return TRUE;
++    }
++#endif
+     u8 playerID = Sound_GetPlayerForSequence(seqID);
+     return Sound_GetNumberOfPlayingSequencesForPlayer(playerID);
+ }
+ 
+ void Sound_StopWaveOutAndSequences(void)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_CustomBGM_Stop(0);
++#endif
+     u8 *primaryAllocated = SoundSystem_GetParam(SOUND_SYSTEM_PARAM_WAVE_OUT_PRIMARY_ALLOCATED);
+     u8 *secondaryAllocated = SoundSystem_GetParam(SOUND_SYSTEM_PARAM_WAVE_OUT_SECONDARY_ALLOCATED);
+ 
+@@ -226,6 +299,9 @@ void Sound_StopWaveOutAndSequences(void)
+ 
+ void Sound_StopAll(void)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_CustomBGM_Stop(0);
++#endif
+     u8 *primaryAllocated = SoundSystem_GetParam(SOUND_SYSTEM_PARAM_WAVE_OUT_PRIMARY_ALLOCATED);
+     u8 *secondaryAllocated = SoundSystem_GetParam(SOUND_SYSTEM_PARAM_WAVE_OUT_SECONDARY_ALLOCATED);
+ 
+@@ -799,6 +875,11 @@ BOOL Sound_PlayFanfare(u16 seqID)
+     if (playerID != SOUND_PLAYER_INVALID) {
+         Sound_SetBGMPlayerPaused(playerID, TRUE);
+     }
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_CustomBGM_IsActive()) {
++        Vitanum_CustomBGM_SetPaused(1);
++    }
++#endif
+ 
+     SoundSystem_SaveHeapState(SoundSystem_GetParam(SOUND_SYSTEM_PARAM_HEAP_STATE_FANFARE));
+ 
+@@ -847,6 +928,11 @@ BOOL Sound_IsBGMPausedByFanfare(void)
+     if (playerID != SOUND_PLAYER_INVALID) {
+         Sound_SetBGMPlayerPaused(playerID, FALSE);
+     }
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_CustomBGM_IsActive()) {
++        Vitanum_CustomBGM_SetPaused(0);
++    }
++#endif
+ 
+     return FALSE;
+ }
+diff --git a/src/sound_system.c b/src/sound_system.c
+index 5d476c79551a8d346b94a0e8ab478e1f3f416b0f..bbc509f6aa429509f30c5d40f2660d8fede1d241 100644
+--- a/src/sound_system.c
++++ b/src/sound_system.c
+@@ -13,6 +13,9 @@
+ #include "sound_chatot.h"
+ #include "sound_playback.h"
+ #include "sys_task_manager.h"
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_CustomBGM_SetCryDuck(int duckActive);
++#endif
+ 
+ #include "res/sound/pl_sound_data.naix"
+ 
+@@ -85,6 +88,9 @@ void SoundSystem_Tick()
+     }
+ 
+     NNS_SndMain();
++#ifdef SDK_BUILD_VITA
++    Vitanum_CustomBGM_SetCryDuck(Sound_IsPokemonCryPlaying() ? 1 : 0);
++#endif
+ }
+ 
+ static void SoundSystem_UpdateState()
+diff --git a/src/string_template.c b/src/string_template.c
+index efcb23b2c4863cce5c898b1c780b7bb9afc12b2d..4d21dfb7e4ffa2579227c277c50731ad5615e9ce 100644
+--- a/src/string_template.c
++++ b/src/string_template.c
+@@ -172,8 +172,18 @@ void StringTemplate_SetCounterpartName(StringTemplate *template, u32 idx, const
+ 
+ void StringTemplate_SetSpeciesName(StringTemplate *template, u32 idx, BoxPokemon *boxMon)
+ {
+-    MessageLoader *loader = InitMessageLoader(TEXT_BANK_SPECIES_NAME, template->heapID);
+     u32 species = BoxPokemon_GetValue(boxMon, MON_DATA_SPECIES, NULL);
++#ifdef SDK_BUILD_VITA
++    {
++        extern int Vitanum_CustomMon_WriteName(String *dst, int species, int form, int withArticle);
++        u32 form = BoxPokemon_GetValue(boxMon, MON_DATA_FORM, NULL);
++        if (Vitanum_CustomMon_WriteName(template->templateBuf, (int)species, (int)form, 0)) {
++            SetStringTemplateArg(template, idx, template->templateBuf, NULL);
++            return;
++        }
++    }
++#endif
++    MessageLoader *loader = InitMessageLoader(TEXT_BANK_SPECIES_NAME, template->heapID);
+ 
+     MessageLoader_GetString(loader, species, template->templateBuf);
+     SetStringTemplateArg(template, idx, template->templateBuf, NULL);
+@@ -182,6 +192,17 @@ void StringTemplate_SetSpeciesName(StringTemplate *template, u32 idx, BoxPokemon
+ 
+ void StringTemplate_SetSpeciesNameWithArticle(StringTemplate *template, u32 idx, BoxPokemon *boxMon)
+ {
++#ifdef SDK_BUILD_VITA
++    {
++        extern int Vitanum_CustomMon_WriteName(String *dst, int species, int form, int withArticle);
++        u32 species = BoxPokemon_GetValue(boxMon, MON_DATA_SPECIES, NULL);
++        u32 form = BoxPokemon_GetValue(boxMon, MON_DATA_FORM, NULL);
++        if (Vitanum_CustomMon_WriteName(template->templateBuf, (int)species, (int)form, 1)) {
++            SetStringTemplateArg(template, idx, template->templateBuf, NULL);
++            return;
++        }
++    }
++#endif
+     StringTemplate_SetSpeciesNameWithArticleByID(template, idx, BoxPokemon_GetValue(boxMon, MON_DATA_SPECIES, NULL));
+ }
+ 
+@@ -289,6 +310,15 @@ void StringTemplate_SetFlavorName(StringTemplate *template, u32 idx, u32 flavor)
+ 
+ void StringTemplate_SetLocationName(StringTemplate *template, u32 idx, u32 location)
+ {
++#ifdef SDK_BUILD_VITA
++    {
++        extern int Vitanum_CustomMetLocation(u32 location, String *dst);
++        if (Vitanum_CustomMetLocation(location, template->templateBuf)) {
++            SetStringTemplateArg(template, idx, template->templateBuf, NULL);
++            return;
++        }
++    }
++#endif
+     MessageLoader *loader = InitMessageLoader(TEXT_BANK_LOCATION_NAMES, template->heapID);
+ 
+     if (loader) {
+@@ -321,6 +351,13 @@ void StringTemplate_SetTrainerClassNameWithArticle(StringTemplate *template, u32
+ 
+ void StringTemplate_SetTrainerClassNameBattle(StringTemplate *template, u32 idx, Trainer *trainer)
+ {
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_CustomBattle_ClassNameOverride(String *dst);
++    if (Vitanum_CustomBattle_ClassNameOverride(template->templateBuf)) {
++        SetStringTemplateArg(template, idx, template->templateBuf, NULL);
++        return;
++    }
++#endif
+     MessageLoader *loader = InitMessageLoader(TEXT_BANK_TRAINER_CLASS_NAMES, template->heapID);
+ 
+     if (loader) {
+@@ -332,6 +369,13 @@ void StringTemplate_SetTrainerClassNameBattle(StringTemplate *template, u32 idx,
+ 
+ void StringTemplate_SetTrainerName(StringTemplate *template, u32 idx, u32 trainerID)
+ {
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_CustomBattle_TrainerNameOverride(String *dst);
++    if (Vitanum_CustomBattle_TrainerNameOverride(template->templateBuf)) {
++        SetStringTemplateArg(template, idx, template->templateBuf, NULL);
++        return;
++    }
++#endif
+     SetArgFromArchive(template, idx, trainerID, TEXT_BANK_NPC_TRAINER_NAMES);
+ }
+ 
+@@ -342,6 +386,13 @@ void StringTemplate_SetFrontierTrainerName(StringTemplate *template, u32 idx, u3
+ 
+ void StringTemplate_SetTrainerNameBattle(StringTemplate *template, u32 idx, Trainer *trainer)
+ {
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_CustomBattle_TrainerNameOverride(String *dst);
++    if (Vitanum_CustomBattle_TrainerNameOverride(template->templateBuf)) {
++        SetStringTemplateArg(template, idx, template->templateBuf, NULL);
++        return;
++    }
++#endif
+     String_CopyChars(template->templateBuf, trainer->name);
+     SetStringTemplateArg(template, idx, template->templateBuf, NULL);
+ }
+@@ -469,6 +520,15 @@ void StringTemplate_SetBallSealNamePlural(StringTemplate *template, u32 idx, u32
+ 
+ void StringTemplate_SetMetLocationName(StringTemplate *template, u32 idx, u32 location)
+ {
++#ifdef SDK_BUILD_VITA
++    {
++        extern int Vitanum_CustomMetLocation(u32 location, String *dst);
++        if (Vitanum_CustomMetLocation(location, template->templateBuf)) {
++            SetStringTemplateArg(template, idx, template->templateBuf, NULL);
++            return;
++        }
++    }
++#endif
+     static const u16 sMetLocationBanks[] = {
+         TEXT_BANK_LOCATION_NAMES,
+         TEXT_BANK_SPECIAL_MET_LOCATION_NAMES,
+diff --git a/src/trainer_data.c b/src/trainer_data.c
+index 51ee0186c533f01210a201d9b7fb3b45a4ab3827..ce28257bdf068788cd028dd0131e2c5ba36839e3 100644
+--- a/src/trainer_data.c
++++ b/src/trainer_data.c
+@@ -97,6 +97,13 @@ u32 Trainer_LoadParam(int trainerID, enum TrainerDataParam paramID)
+ 
+ BOOL Trainer_HasMessageType(int trainerID, enum TrainerMessageType msgType, enum HeapID heapID)
+ {
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_CustomBattle_IsZero(void);
++    extern int Vitanum_CustomBattle_HasMessage(int trainerID, int msgType);
++    if (Vitanum_CustomBattle_IsZero()) {
++        return Vitanum_CustomBattle_HasMessage(trainerID, msgType) ? TRUE : FALSE;
++    }
++#endif
+     NARC *narc; // must declare up here to match
+     u16 offset, data[2];
+ 
+@@ -126,6 +133,16 @@ BOOL Trainer_HasMessageType(int trainerID, enum TrainerMessageType msgType, enum
+ 
+ void Trainer_LoadMessage(int trainerID, enum TrainerMessageType msgType, String *string, enum HeapID heapID)
+ {
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_CustomBattle_IsZero(void);
++    extern int Vitanum_CustomBattle_LoadMessage(int trainerID, int msgType, String *dst);
++    if (Vitanum_CustomBattle_IsZero()) {
++        if (!Vitanum_CustomBattle_LoadMessage(trainerID, msgType, string)) {
++            String_Clear(string);
++        }
++        return;
++    }
++#endif
+     NARC *narc; // must declare up here to match
+     u16 offset, data[2];
+ 

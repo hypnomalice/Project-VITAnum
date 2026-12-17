@@ -1,8 +1,51 @@
 diff --git a/src/applications/options_menu.c b/src/applications/options_menu.c
-index 75e76ad2f255487a07e5c67e221172918c76f64a..5899aeac3c00f4c3107f1027bcd6f12b0af55f89 100644
+index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c03443890 100644
 --- a/src/applications/options_menu.c
 +++ b/src/applications/options_menu.c
-@@ -264,7 +264,14 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
+@@ -90,6 +90,9 @@ enum OptionsMenuEntryID {
+     ENTRY_HIDE_POKEMON,
+     ENTRY_SCREEN_LAYOUT,
+     ENTRY_SWAP_SCREENS,
++#endif
++#ifdef SDK_BUILD_VITA
++    ENTRY_VS_PORTRAIT,
+ #endif
+     ENTRY_CLOSE,
+ 
+@@ -104,13 +107,22 @@ typedef struct OptionsMenuPage {
+ } OptionsMenuPage;
+ 
+ static const OptionsMenuPage sMainPages[] = {
++#ifdef SDK_BUILD_VITA
++    { "Gameplay", 7, { ENTRY_TEXT_SPEED, ENTRY_BATTLE_SCENE, ENTRY_BATTLE_STYLE, ENTRY_BUTTON_MODE, ENTRY_MESSAGE_BOX_FRAME, ENTRY_CAPTURE_EXP, ENTRY_VS_PORTRAIT } },
++#else
+     { "Gameplay", 6, { ENTRY_TEXT_SPEED, ENTRY_BATTLE_SCENE, ENTRY_BATTLE_STYLE, ENTRY_BUTTON_MODE, ENTRY_MESSAGE_BOX_FRAME, ENTRY_CAPTURE_EXP } },
++#endif
+     { "Gameplay 2", 4, { ENTRY_EXP_SHARE, ENTRY_MOVEMENT_SPEED, ENTRY_BATTLE_SPEED, ENTRY_HIDE_POKEMON } },
+     { "Sound", 1, { ENTRY_SOUND_MODE } },
+     { "Display", 7, { ENTRY_MONITOR, ENTRY_WINDOW_SIZE, ENTRY_RESOLUTION_SCALE, ENTRY_FPS, ENTRY_VSYNC, ENTRY_SCREEN_LAYOUT, ENTRY_SWAP_SCREENS } },
+     { "Other", 4, { ENTRY_SKIP_INTRO, ENTRY_FPS_COUNTER, ENTRY_CAMERA_DISTANCE, ENTRY_AUTOSAVE } },
+ };
+ 
++static u16 MainPageEntryCount(u32 pageIdx)
++{
++    return sMainPages[pageIdx].count;
++}
++
+ #define MAIN_PAGE_COUNT (sizeof(sMainPages) / sizeof(sMainPages[0]))
+ #endif
+ 
+@@ -187,6 +199,9 @@ typedef struct OptionsMenuData {
+             OptionsMenuEntry hidePokemon;
+             OptionsMenuEntry screenLayout;
+             OptionsMenuEntry swapScreens;
++#endif
++#ifdef SDK_BUILD_VITA
++            OptionsMenuEntry vsPortrait;
+ #endif
+             OptionsMenuEntry close;
+         };
+@@ -264,7 +279,14 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
      menuData->options.battleScene = Options_BattleScene(options);
      menuData->options.battleStyle = Options_BattleStyle(options);
      menuData->options.soundMode = Options_SoundMode(options);
@@ -17,7 +60,67 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5899aeac3c00f4c3107f1027bcd6f12b
      menuData->options.messageBoxStyle = Options_Frame(options);
  #ifdef SDK_PORT
      menuData->entries.resolutionScale.selected = SIM_GetInternalResolutionScale() - 1;
-@@ -1241,7 +1248,11 @@ static void ApplyModSelections(OptionsMenuData *menuData)
+@@ -283,6 +305,12 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
+     menuData->entries.battleSpeed.selected = SIM_GetConfigPtr()->battleSpeed;
+     menuData->entries.cameraDistance.selected = SIM_GetConfigPtr()->cameraDistance - 1;
+     menuData->entries.autosave.selected = FieldAutosave_IsEnabled() ? 0 : 1;
++#endif
++#ifdef SDK_BUILD_VITA
++    {
++        extern int Vitanum_DialoguePortraitMode(void);
++        menuData->entries.vsPortrait.selected = (u16)Vitanum_DialoguePortraitMode();
++    }
+ #endif
+     menuData->heapID = HEAP_ID_OPTIONS_MENU;
+     menuData->saveOptions = options;
+@@ -337,6 +365,12 @@ BOOL OptionsMenu_Exit(ApplicationManager *appMan, int *state)
+         CameraDistance_ApplySettings();
+         GameSpeed_ApplySettings();
+         SIM_Config_SaveGameConfigFile(SIM_GetConfigPtr());
++#endif
++#ifdef SDK_BUILD_VITA
++        {
++            extern void Vitanum_SetDialoguePortraitMode(int mode);
++            Vitanum_SetDialoguePortraitMode((int)menuData->entries.vsPortrait.selected);
++        }
+ #endif
+     }
+ 
+@@ -958,7 +992,8 @@ static void PrintTitleAndEntries(OptionsMenuData *menuData)
+ static u16 MainEntryRow(const OptionsMenuData *menuData, u16 entry)
+ {
+     const OptionsMenuPage *page = &sMainPages[menuData->mainPage];
+-    for (u16 row = 0; row < page->count; row++) {
++    u16 count = MainPageEntryCount(menuData->mainPage);
++    for (u16 row = 0; row < count; row++) {
+         if (page->entries[row] == entry) {
+             return row;
+         }
+@@ -989,10 +1024,11 @@ static BOOL ProcessMainPageInput(OptionsMenuData *menuData)
+ static void PrintMainEntries(OptionsMenuData *menuData)
+ {
+     const OptionsMenuPage *page = &sMainPages[menuData->mainPage];
++    u32 pageCount = MainPageEntryCount(menuData->mainPage);
+     TextColor whiteBg = TEXT_COLOR(1, 2, 15);
+     Window_FillTilemap(&menuData->windows.entries, PIXEL_FILL(15));
+ 
+-    for (u32 row = 0; row < page->count; row++) {
++    for (u32 row = 0; row < pageCount; row++) {
+         u32 entry = page->entries[row];
+ 
+         String *label;
+@@ -1028,6 +1064,10 @@ static void PrintMainEntries(OptionsMenuData *menuData)
+             label = Mods_StringFromUtf8("FPS COUNTER", menuData->heapID);
+         } else if (entry == ENTRY_AUTOSAVE) {
+             label = Mods_StringFromUtf8("AUTOSAVE", menuData->heapID);
++#ifdef SDK_BUILD_VITA
++        } else if (entry == ENTRY_VS_PORTRAIT) {
++            label = Mods_StringFromUtf8("VS PORTRAIT", menuData->heapID);
++#endif
+         } else {
+             label = MessageLoader_GetNewString(menuData->msgLoader, sEntryLabels[entry]);
+         }
+@@ -1241,7 +1281,11 @@ static void ApplyModSelections(OptionsMenuData *menuData)
  #endif
  
  static const int sNumChoicesPerEntry[MAX_ENTRIES] = {
@@ -29,7 +132,17 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5899aeac3c00f4c3107f1027bcd6f12b
      2,
      2,
      2,
-@@ -1305,10 +1316,23 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
+@@ -1264,6 +1308,9 @@ static const int sNumChoicesPerEntry[MAX_ENTRIES] = {
+     2,
+     3,
+     2,
++#endif
++#ifdef SDK_BUILD_VITA
++    3,
+ #endif
+     0,
+ };
+@@ -1305,10 +1352,23 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
              }
  
          }
@@ -54,7 +167,32 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5899aeac3c00f4c3107f1027bcd6f12b
                  char resolutionValue[24];
                  u32 scale = j + 1;
                  // Show each screen's render resolution as width x height.
-@@ -1398,7 +1422,16 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
+@@ -1360,6 +1420,13 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
+                     "TRUE", "FALSE",
+                 };
+                 menuData->entries.asArray[i].choices[j] = Mods_StringFromUtf8(fpsCounterValues[j], menuData->heapID);
++#ifdef SDK_BUILD_VITA
++            } else if (i == ENTRY_VS_PORTRAIT) {
++                static const char *const portraitValues[] = {
++                    "OFF", "LEFT", "RIGHT",
++                };
++                menuData->entries.asArray[i].choices[j] = Mods_StringFromUtf8(portraitValues[j], menuData->heapID);
++#endif
+             } else
+ #endif
+             {
+@@ -1392,13 +1459,27 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
+     if (entry == ENTRY_FPS) {
+         choiceSpacing = 36;
+     }
++#ifdef SDK_BUILD_VITA
++    if (entry == ENTRY_VS_PORTRAIT) {
++        choiceSpacing = 44;
++    }
++#endif
+ #endif
+ 
+     darkGray = TEXT_COLOR(1, 2, 15);
      red = TEXT_COLOR(3, 4, 15);
  
      Window_FillRectWithColor(&menuData->windows.entries, PIXEL_FILL(15), CHOICES_X + sEntryXOffsets[entry], row * SINGLE_ENTRY_HEIGHT, CHOICES_WIDTH, SINGLE_ENTRY_HEIGHT);
@@ -71,7 +209,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5899aeac3c00f4c3107f1027bcd6f12b
  #ifdef SDK_PORT
          || entry == ENTRY_RESOLUTION_SCALE
          || entry == ENTRY_WINDOW_SIZE
-@@ -1431,7 +1464,12 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
+@@ -1431,7 +1512,12 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
      if (entry == ENTRY_SOUND_MODE) {
          Sound_SetPlaybackMode(menuData->entries.asArray[entry].selected);
      } else if (entry == ENTRY_BUTTON_MODE) {
@@ -84,22 +222,124 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5899aeac3c00f4c3107f1027bcd6f12b
      } else if (entry == ENTRY_TEXT_SPEED) {
          Options_SetTextSpeed(menuData->saveOptions, menuData->entries.asArray[entry].selected);
          PrintEntryDescription(menuData, entry, FALSE);
+@@ -1540,7 +1626,7 @@ static void ProcessMainInput(OptionsMenuData *menuData)
+         u16 row;
+ #ifdef SDK_PORT
+         const OptionsMenuPage *page = &sMainPages[menuData->mainPage];
+-        u16 count = page->count;
++        u16 count = MainPageEntryCount(menuData->mainPage);
+         row = MainEntryRow(menuData, menuData->cursor);
+         row = (row + count + (JOY_NEW(PAD_KEY_UP) ? -1 : 1)) % count;
+         menuData->cursor = page->entries[row];
+@@ -1594,6 +1680,9 @@ static BOOL ChangesWereMade(OptionsMenuData *menuData)
+         || SIM_GetConfigPtr()->battleSpeed != menuData->entries.battleSpeed.selected
+         || SIM_GetConfigPtr()->cameraDistance - 1 != menuData->entries.cameraDistance.selected
+         || FieldAutosave_IsEnabled() != (menuData->entries.autosave.selected == 0)
++#endif
++#ifdef SDK_BUILD_VITA
++        || (({ extern int Vitanum_DialoguePortraitMode(void); Vitanum_DialoguePortraitMode() != (int)menuData->entries.vsPortrait.selected; }))
+ #endif
+         ;
+ }
 diff --git a/src/applications/title_screen.c b/src/applications/title_screen.c
-index e4e1e6a5bed18c42f87e2f01286aadbf0350d1b7..7bd1a914aef99cf5edfae3fa10621ded8233e4e5 100644
+index e4e1e6a5bed18c42f87e2f01286aadbf0350d1b7..6a96b6ab2e6555cd1f460ac2fcfa535127e17604 100644
 --- a/src/applications/title_screen.c
 +++ b/src/applications/title_screen.c
-@@ -38,6 +38,10 @@
+@@ -38,6 +38,11 @@
  
  #include "res/graphics/title_screen/titledemo.naix"
  
 +#ifdef SDK_BUILD_VITA
++#include "platform/press_start.h"
 +extern const ApplicationManagerTemplate *Vitanum_StartMenuTemplate(SaveData *save);
 +#endif
 +
  FS_EXTERN_OVERLAY(game_opening);
  FS_EXTERN_OVERLAY(main_menu);
  FS_EXTERN_OVERLAY(d_startmenu);
-@@ -466,7 +470,11 @@ static BOOL TitleScreen_Exit(ApplicationManager *appMan, int *state)
+@@ -210,6 +215,9 @@ typedef struct TitleScreenAppData {
+     int unused2;
+     int titleScreenTimer; // How long the title screen has been shown for
+     int exitFadeTimer;
++#ifdef SDK_BUILD_VITA
++    BOOL widePressStart;
++#endif
+ } TitleScreenAppData;
+ 
+ extern const ApplicationManagerTemplate Unk_020F8A48;
+@@ -326,6 +334,9 @@ static BOOL TitleScreen_Init(ApplicationManager *appMan, int *unused)
+     appData->heapID = HEAP_ID_DISTORTION_WORLD_WARP;
+     appData->nextApp = NEXT_APP_NONE;
+     appData->titleScreenTimer = 0;
++#ifdef SDK_BUILD_VITA
++    gSystem.showTitleScreenIntro = FALSE;
++#endif
+ 
+     TitleScreen_SetVRAMBanks();
+     TitleScreen_InitBgs(appData);
+@@ -345,6 +356,9 @@ static BOOL TitleScreen_Main(ApplicationManager *appMan, int *state)
+     case TITLE_SCREEN_APP_STATE_INIT_RESOURCES:
+         if (TitleScreen_LoadGfx(&appData->titleScreen, appData->bgConfig, appData->heapID) == TRUE) {
+             appData->titleScreen.state = INTRO_STATE_FADE_FROM_BLACK;
++#ifdef SDK_BUILD_VITA
++            appData->widePressStart = Vitanum_LoadPressStartArt(&appData->titleScreen.pressStartWindow);
++#endif
+ 
+             if (!gSystem.showTitleScreenIntro) {
+                 appData->inputEnableDelay = TITLE_SCREEN_INPUT_DISABLE_FRAMES;
+@@ -371,6 +385,11 @@ static BOOL TitleScreen_Main(ApplicationManager *appMan, int *state)
+         *state = TITLE_SCREEN_APP_STATE_MAIN;
+         break;
+     case TITLE_SCREEN_APP_STATE_MAIN:
++#ifdef SDK_BUILD_VITA
++        if (appData->widePressStart) {
++            Vitanum_ShowPressStart(TRUE, appData->inputEnableDelay == 0 && appData->titleScreen.blinkCounter < 16);
++        }
++#endif
+         if (appData->inputEnableDelay) {
+             appData->inputEnableDelay--;
+ 
+@@ -388,7 +407,11 @@ static BOOL TitleScreen_Main(ApplicationManager *appMan, int *state)
+             appData->nextApp = NEXT_APP_START_MENU;
+             Sound_FadeOutBGM(0, 60);
+             Sound_PlayPokemonCry(SPECIES_GIRATINA, 1);
+-            TitleScreen_ShowBlurEffect(appData->bgConfig, appData->heapID);
++#ifdef SDK_BUILD_VITA
++            if (appData->widePressStart) Vitanum_ShowPressStart(TRUE, FALSE);
++            else
++#endif
++                TitleScreen_ShowBlurEffect(appData->bgConfig, appData->heapID);
+             *state = TITLE_SCREEN_APP_STATE_EXIT_NORMAL;
+             break;
+         }
+@@ -400,6 +423,7 @@ static BOOL TitleScreen_Main(ApplicationManager *appMan, int *state)
+             break;
+         }
+ 
++#ifndef SDK_BUILD_VITA
+         if (appData->titleScreenTimer > TITLE_SCREEN_REPLAY_OPENING_FRAMES) {
+             appData->nextApp = NEXT_APP_REPLAY_OPENING;
+             gSystem.showTitleScreenIntro = TRUE;
+@@ -409,6 +433,7 @@ static BOOL TitleScreen_Main(ApplicationManager *appMan, int *state)
+             *state = TITLE_SCREEN_APP_STATE_EXIT_REPLAY_OPENING;
+             break;
+         }
++#endif
+         break;
+     case TITLE_SCREEN_APP_STATE_EXIT_NORMAL:
+         appData->titleScreen.enableInputs = FALSE;
+@@ -455,6 +480,10 @@ static BOOL TitleScreen_Exit(ApplicationManager *appMan, int *state)
+     enum HeapID heapID = appData->heapID;
+     enum TitleScreenNextApp nextApp = appData->nextApp;
+ 
++#ifdef SDK_BUILD_VITA
++    Vitanum_ShowPressStart(FALSE, FALSE);
++    Vitanum_ClearPressStartArt();
++#endif
+     SetVBlankCallback(NULL, NULL);
+ 
+     TitleScreen_Free3DPipelineBuffers(appData);
+@@ -466,7 +495,11 @@ static BOOL TitleScreen_Exit(ApplicationManager *appMan, int *state)
      switch (nextApp) {
      default:
      case NEXT_APP_START_MENU:
@@ -111,6 +351,18 @@ index e4e1e6a5bed18c42f87e2f01286aadbf0350d1b7..7bd1a914aef99cf5edfae3fa10621ded
          break;
      case NEXT_APP_CLEAR_SAVE_FILE:
          EnqueueApplication(FS_OVERLAY_ID_NONE, &Unk_020F8A48);
+@@ -940,7 +973,11 @@ static BOOL TitleScreen_LoadGfx(TitleScreen *titleScreen, BgConfig *bgConfig, en
+     Camera_InitWithTargetAndPosition(
+         &titleScreen->titleCamTarget,
+         &titleScreen->titleCamPos,
++#ifdef SDK_BUILD_VITA
++        FX_DEG_TO_IDX(FX32_CONST(20.0)),
++#else
+         FX_DEG_TO_IDX(FX32_CONST(15.996)),
++#endif
+         CAMERA_PROJECTION_PERSPECTIVE,
+         FALSE,
+         titleScreen->graphics.titleCamera);
 diff --git a/src/game_options.c b/src/game_options.c
 index 856fd92f5d3ef652d2194ccfb490d7d0bc0f3097..09b5a76ccf0a97f2cc9abb91016908ae2b636db9 100644
 --- a/src/game_options.c
@@ -169,3 +421,209 @@ index 9e568478095e6ac115d8791606d64df3aaeec076..34a69982e74f58884d6115fc7bdf84bf
      InitPlayerStartLocation(saveData);
      TrainerInfo_SetMoney(SaveData_GetTrainerInfo(saveData), 3000);
      SystemFlag_SetBagAcquired(SaveData_GetVarsFlags(saveData));
+diff --git a/src/main_menu/main_menu.c b/src/main_menu/main_menu.c
+index 8d90afcbd73701f9fc34e802a6c8bc5eda3f6381..92a1fb8cf6b2d2cf5cc9f9cc915e2dd891193a0e 100644
+--- a/src/main_menu/main_menu.c
++++ b/src/main_menu/main_menu.c
+@@ -54,6 +54,12 @@
+ #include "res/text/bank/main_menu_options.h"
+ #include "res/text/bank/unk_0695.h"
+ 
++#ifdef SDK_BUILD_VITA
++#include "mods/runtime.h"
++extern const ApplicationManagerTemplate *Vitanum_OptionsMenuTemplate(void);
++extern int Vitanum_AutoTestEnabled(void);
++#endif
++
+ FS_EXTERN_OVERLAY(game_start);
+ FS_EXTERN_OVERLAY(game_opening);
+ FS_EXTERN_OVERLAY(main_menu);
+@@ -98,12 +104,18 @@ enum MainMenuNextApp {
+     NEXT_APP_GBA_MIGRATION,
+     NEXT_APP_WII_CONNECTION,
+     NEXT_APP_WFC_SETTINGS,
+-    NEXT_APP_WII_MSG_SETTINGS
++    NEXT_APP_WII_MSG_SETTINGS,
++#ifdef SDK_BUILD_VITA
++    NEXT_APP_VITANUM_OPTIONS,
++#endif
+ };
+ 
+ enum MainMenuOption {
+     MAIN_MENU_OPTION_CONTINUE = 0,
+     MAIN_MENU_OPTION_NEW_GAME,
++#ifdef SDK_BUILD_VITA
++    MAIN_MENU_OPTION_VITANUM_OPTIONS,
++#endif
+     MAIN_MENU_OPTION_MYSTERY_GIFT,
+     MAIN_MENU_OPTION_RANGER_LINK,
+     MAIN_MENU_OPTION_GBA_MIGRATION,
+@@ -240,6 +252,9 @@ typedef struct MainMenuOptionTemplate {
+ } MainMenuOptionTemplate;
+ 
+ static BOOL RenderContinueOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *param2, int yPos);
++#ifdef SDK_BUILD_VITA
++static BOOL RenderVitanumOptionsOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *param2, int yPos);
++#endif
+ static BOOL RenderMysteryGiftOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *param2, int yPos);
+ static BOOL RenderRangerLinkOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *param2, int yPos);
+ static BOOL RenderGBAMigrationOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *param2, int yPos);
+@@ -264,6 +279,14 @@ static MainMenuOptionTemplate sOptions[NUM_MAIN_MENU_OPTIONS] = {
+         .textEntryID = MainMenuOptions_Text_NewGame,
+         .renderFunc = NULL,
+     },
++#ifdef SDK_BUILD_VITA
++    [MAIN_MENU_OPTION_VITANUM_OPTIONS] = {
++        .appToLoad = NEXT_APP_VITANUM_OPTIONS,
++        .height = TEXT_LINES_TILES(1),
++        .textEntryID = -1,
++        .renderFunc = RenderVitanumOptionsOption,
++    },
++#endif
+     [MAIN_MENU_OPTION_MYSTERY_GIFT] = {
+         .appToLoad = NEXT_APP_MYSTERY_GIFT,
+         .height = TEXT_LINES_TILES(1),
+@@ -714,6 +737,11 @@ static void SetTemplateNumberCustomFormatting(StringTemplate *strTemplate, int n
+ 
+ static BOOL RenderContinueOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *window, int yPos)
+ {
++#ifdef SDK_BUILD_VITA
++    if (appData->isNewGame == TRUE) {
++        return FALSE;
++    }
++#endif
+     StringTemplate *strTemplate; // Forward-declaration required to match.
+ 
+     MessageLoader *msgLoader = MessageLoader_Init(MSG_LOADER_LOAD_ON_DEMAND, NARC_INDEX_MSGDATA__PL_MSG, TEXT_BANK_MAIN_MENU_OPTIONS, HEAP_ID_MAIN_MENU);
+@@ -764,6 +792,28 @@ static BOOL RenderContinueOption(MainMenuAppData *appData, enum MainMenuOption o
+     return TRUE;
+ }
+ 
++#ifdef SDK_BUILD_VITA
++static BOOL RenderVitanumOptionsOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *window, int yPos)
++{
++    if (window->window->bgConfig == NULL) {
++        Window_Add(appData->bgConfig, window->window, window->bgLayer, 3, yPos, window->width, window->height, window->textPltt, window->baseTile);
++        Window_FillTilemap(window->window, window->backgroundColorIdx);
++        String *label = Mods_StringFromUtf8("VITANUM OPTIONS", HEAP_ID_MAIN_MENU);
++        Text_AddPrinterWithParamsAndColor(window->window, FONT_SYSTEM, label, 0, 0, TEXT_SPEED_NO_TRANSFER, TEXT_COLOR(1, 2, 15), NULL);
++        String_Free(label);
++    } else {
++        Window_SetXPos(window->window, 3);
++        Window_SetYPos(window->window, yPos);
++    }
++
++    Window_DrawStandardFrame(window->window, FALSE, window->frameBaseTile, window->framePltt);
++    ClearWirelessIcon(appData, OPTION_WINDOW_WIDTH, yPos);
++    appData->optionApps[option] = sOptions[option].appToLoad;
++
++    return TRUE;
++}
++#endif
++
+ static BOOL RenderGBAMigrationOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *window, int yPos)
+ {
+     if (appData->agbGameType == 0) {
+@@ -868,6 +918,13 @@ static BOOL RenderWiiConnectionOption(MainMenuAppData *appData, enum MainMenuOpt
+ 
+ static BOOL RenderWFCSettingsOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *window, int yPos)
+ {
++#ifdef SDK_BUILD_VITA
++    (void)appData;
++    (void)option;
++    (void)window;
++    (void)yPos;
++    return FALSE;
++#endif
+     MainMenuUtil_ShowWindowAtPos(appData->bgConfig, window, 3, yPos, sOptions[option].textEntryID);
+     appData->optionWirelessIconTypes[option] = WIRELESS_ICON_WIFI;
+ 
+@@ -879,6 +936,13 @@ static BOOL RenderWFCSettingsOption(MainMenuAppData *appData, enum MainMenuOptio
+ 
+ static BOOL RenderWiiMsgSettingsOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *window, int yPos)
+ {
++#ifdef SDK_BUILD_VITA
++    (void)appData;
++    (void)option;
++    (void)window;
++    (void)yPos;
++    return FALSE;
++#endif
+     MainMenuUtil_ShowWindowAtPos(appData->bgConfig, window, 3, yPos, sOptions[option].textEntryID);
+     appData->optionWirelessIconTypes[option] = WIRELESS_ICON_NONE;
+ 
+@@ -962,12 +1026,20 @@ static void FocusNextOption(MainMenuAppData *appData, int direction)
+ 
+         // Top of the list
+         if (nextFocused == -1) {
++#ifdef SDK_BUILD_VITA
++            return;
++#else
+             nextFocused = 0;
++#endif
+         }
+ 
+         // Bottom of the list
+         if (nextFocused == NELEMS(sOptions)) {
++#ifdef SDK_BUILD_VITA
++            return;
++#else
+             nextFocused = NELEMS(sOptions) - 1;
++#endif
+         }
+ 
+         // Reached either the top or the bottom of the list
+@@ -1135,6 +1207,9 @@ static BOOL MainMenu_Init(ApplicationManager *appMan, int *unused)
+ 
+     if (!SaveData_DataExists(appData->saveData)) {
+         appData->isNewGame = TRUE;
++#ifdef SDK_BUILD_VITA
++        appData->focusedOption = MAIN_MENU_OPTION_NEW_GAME;
++#endif
+     }
+ 
+     Sound_ConfigureBGMChannelsAndReverb(SOUND_CHANNEL_CONFIG_DEFAULT);
+@@ -1179,7 +1254,11 @@ static BOOL MainMenu_Main(ApplicationManager *appMan, int *state)
+     case MAIN_MENU_STATE_CHECK_NEW_GAME_AND_GBA:
+         appData->wirelessCheckState = MAIN_MENU_WIRELESS_CHECK_IDLE;
+ 
++#ifdef SDK_BUILD_VITA
++        if (appData->isNewGame == TRUE && Vitanum_AutoTestEnabled()) {
++#else
+         if (appData->isNewGame == TRUE) {
++#endif
+             appData->nextApplication = NEXT_APP_GAME_INTRO;
+             MainMenuUtil_StartScreenFadeToState(FADE_TYPE_BRIGHTNESS_OUT, MAIN_MENU_STATE_EXIT, state, MAIN_MENU_STATE_WAIT_SCREEN_TRANSITION);
+         } else {
+@@ -1222,9 +1301,19 @@ static BOOL MainMenu_Main(ApplicationManager *appMan, int *state)
+             }
+ 
+             if (appData->nextApplication == NEXT_APP_GAME_INTRO) {
++#ifdef SDK_BUILD_VITA
++                if (appData->isNewGame == TRUE) {
++                    MainMenuUtil_StartScreenFadeToState(FADE_TYPE_BRIGHTNESS_OUT, MAIN_MENU_STATE_EXIT, state, MAIN_MENU_STATE_WAIT_SCREEN_TRANSITION);
++                } else {
++                    appData->pendingAlerts |= NEW_GAME_WARN;
++                    appData->alertsPending = TRUE;
++                    *state = MAIN_MENU_STATE_CONFIRM_NEW_GAME;
++                }
++#else
+                 appData->pendingAlerts |= NEW_GAME_WARN;
+                 appData->alertsPending = TRUE;
+                 *state = MAIN_MENU_STATE_CONFIRM_NEW_GAME;
++#endif
+             } else {
+                 if ((appData->nextApplication == NEXT_APP_WII_CONNECTION) || (appData->nextApplication == NEXT_APP_WFC_SETTINGS)) {
+                     MainMenuUtil_SetFadeToWhite(TRUE);
+@@ -1327,6 +1416,11 @@ static void EnqueueNextApplication(MainMenuAppData *appData)
+     case NEXT_APP_TITLE_SCREEN:
+         EnqueueApplication(FS_OVERLAY_ID(game_opening), &gTitleScreenAppTemplate);
+         break;
++#ifdef SDK_BUILD_VITA
++    case NEXT_APP_VITANUM_OPTIONS:
++        EnqueueApplication(FS_OVERLAY_ID_NONE, Vitanum_OptionsMenuTemplate());
++        break;
++#endif
+     }
+ }
+ 

@@ -227,9 +227,12 @@ static BOOL Exit(ApplicationManager *app, int *state)
     DevMenu *menu = ApplicationManager_Data(app);
     const ApplicationManagerTemplate *next = menu->next;
     SetVBlankCallback(NULL, NULL);
+    Window_ClearAndCopyToVRAM(&menu->window);
     Window_Remove(&menu->window);
+    Bg_ClearTilemap(menu->bg, BG_LAYER_MAIN_0);
     Bg_ToggleLayer(BG_LAYER_MAIN_0, FALSE);
     Bg_FreeTilemapBuffer(menu->bg, BG_LAYER_MAIN_0);
+    MI_CpuClear32((void *)(uintptr_t)HW_BG_VRAM, 0x20000);
     Heap_Free(menu->bg);
     gSystem.whichScreenIs3D = menu->previousScreen;
     GXLayers_SwapDisplay();

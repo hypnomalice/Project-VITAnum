@@ -1,8 +1,29 @@
 diff --git a/src/port/autosave.c b/src/port/autosave.c
-index 411e6a330bb385c11efbc7f2a36b7108496f7899..3e6780b5b9155a053cc8983bf4ad8c7be746b25f 100644
+index 411e6a330bb385c11efbc7f2a36b7108496f7899..7c1e5eaaeeff2445ea11faecbd9142b159752553 100644
 --- a/src/port/autosave.c
 +++ b/src/port/autosave.c
-@@ -72,6 +72,11 @@ void FieldAutosave_Update(FieldSystem *fieldSystem)
+@@ -53,9 +53,19 @@
+     sRetryFrames = 0;
+ }
+ 
++static BOOL FieldAutosave_Allowed(void)
++{
++#ifdef SDK_BUILD_VITA
++    extern int Vitanum_DevTestPausesAutosave(void);
++    extern int Vitanum_AutoTestEnabled(void);
++    if (Vitanum_AutoTestEnabled() || Vitanum_DevTestPausesAutosave()) return FALSE;
++#endif
++    return FieldAutosave_IsEnabled();
++}
++
+ void FieldAutosave_Request(FieldSystem *fieldSystem, enum FieldAutosaveReason reason)
+ {
+-    if (fieldSystem != NULL && fieldSystem == sFieldSystem && FieldAutosave_IsEnabled()) {
++    if (fieldSystem != NULL && fieldSystem == sFieldSystem && FieldAutosave_Allowed()) {
+         // Coalesce an encounter, recovery and warp into one complete save.
+         sPendingReasons |= reason;
+     }
+@@ -72,6 +82,11 @@
          return;
      }
  
@@ -14,3 +35,12 @@ index 411e6a330bb385c11efbc7f2a36b7108496f7899..3e6780b5b9155a053cc8983bf4ad8c7b
      int mapHeaderID = fieldSystem->location->mapHeaderID;
      if (sMapKnown && mapHeaderID != sMapHeaderID) {
          sPendingReasons |= FIELD_AUTOSAVE_ZONE;
+@@ -80,7 +95,7 @@
+     sMapKnown = TRUE;
+     sMapHeaderID = mapHeaderID;
+ 
+-    if (!FieldAutosave_IsEnabled()) {
++    if (!FieldAutosave_Allowed()) {
+         sPendingReasons = 0;
+         sRetryFrames = 0;
+         return;

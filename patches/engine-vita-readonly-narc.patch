@@ -1,5 +1,5 @@
 diff --git a/src/narc.c b/src/narc.c
-index 1f571357b09f116f8b292e5cdcb588393ec620db..a1b4cf4a3ea5889548052f915fc792819c8999e5 100644
+index 1f571357b09f116f8b292e5cdcb588393ec620db..930cecf5d9d9bfc1d02bb3863a5a7356d2a93a01 100644
 --- a/src/narc.c
 +++ b/src/narc.c
 @@ -4,6 +4,11 @@
@@ -14,7 +14,7 @@ index 1f571357b09f116f8b292e5cdcb588393ec620db..a1b4cf4a3ea5889548052f915fc79281
  
  // Mapping of NARC indices to filesystem paths.
  static const char *sNarcPaths[] = {
-@@ -204,10 +209,62 @@ static const char *sNarcPaths[] = {
+@@ -204,10 +209,123 @@ static const char *sNarcPaths[] = {
      [NARC_INDEX_APPLICATION__ZUKANLIST__ZKN_DATA__ZUKAN_DATA_GIRA] = "application/zukanlist/zkn_data/zukan_data_gira.narc",
  };
  
@@ -66,36 +66,223 @@ index 1f571357b09f116f8b292e5cdcb588393ec620db..a1b4cf4a3ea5889548052f915fc79281
 +
 +#endif
 +
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_CustomNarcOverride(int narcID, int memberIndex, const u8 **outData, u32 *outSize);
++static int VitaNarcCustomByPath(const char *path, int memberIndex, const u8 **outData, u32 *outSize)
++{
++    for (int i = 0; i < (int)(sizeof(sNarcPaths) / sizeof(sNarcPaths[0])); ++i) {
++        if (sNarcPaths[i] && strcmp(path, sNarcPaths[i]) == 0) {
++            return Vitanum_CustomNarcOverride(i, memberIndex, outData, outSize);
++        }
++    }
++    return 0;
++}
++static struct {
++    NARC *ptr;
++    enum NarcID id;
++    const u8 *customData;
++    u32 customSize;
++    u32 customPos;
++} sVitaOpenNarcs[32];
++static void VitaOpenNarcRegister(NARC *n, enum NarcID id)
++{
++    for (int i = 0; i < 32; ++i) {
++        if (sVitaOpenNarcs[i].ptr == NULL || sVitaOpenNarcs[i].ptr == n) {
++            sVitaOpenNarcs[i].ptr = n;
++            sVitaOpenNarcs[i].id = id;
++            sVitaOpenNarcs[i].customData = NULL;
++            sVitaOpenNarcs[i].customSize = 0;
++            sVitaOpenNarcs[i].customPos = 0;
++            return;
++        }
++    }
++}
++static void VitaOpenNarcUnregister(NARC *n)
++{
++    for (int i = 0; i < 32; ++i) {
++        if (sVitaOpenNarcs[i].ptr == n) {
++            sVitaOpenNarcs[i].ptr = NULL;
++            sVitaOpenNarcs[i].customData = NULL;
++            sVitaOpenNarcs[i].customSize = 0;
++            sVitaOpenNarcs[i].customPos = 0;
++        }
++    }
++}
++static int VitaOpenNarcLookupIndex(NARC *n)
++{
++    for (int i = 0; i < 32; ++i) {
++        if (sVitaOpenNarcs[i].ptr == n) return i;
++    }
++    return -1;
++}
++static int VitaOpenNarcLookup(NARC *n)
++{
++    int idx = VitaOpenNarcLookupIndex(n);
++    return (idx >= 0) ? (int)sVitaOpenNarcs[idx].id : -1;
++}
++#endif
++
  static void ReadFromNarcMemberByPathAndIndex(void *dest, const char *path, int memberIndex, int offset, int bytesToRead);
  
  static void ReadFromNarcMemberByPathAndIndex(void *dest, const char *path, int memberIndex, int offset, int bytesToRead)
  {
 +#ifdef SDK_BUILD_VITA
++    const u8 *customData; u32 customSize;
++    if (VitaNarcCustomByPath(path, memberIndex, &customData, &customSize)) {
++        u32 n = bytesToRead ? (u32)bytesToRead : (customSize - (u32)offset);
++        if ((u32)offset + n <= customSize) { memcpy(dest, customData + offset, n); return; }
++    }
 +    const u8 *cached;u32 cachedSize;
 +    if (VitaNarcSpan(path,memberIndex,offset,bytesToRead,&cached,&cachedSize)){memcpy(dest,cached,cachedSize);return;}
 +#endif
      FSFile file;
      u32 btafStart = 0;
      u32 btnfStart = 0;
-@@ -256,6 +313,10 @@ static void ReadFromNarcMemberByPathAndIndex(void *dest, const char *path, int m
+@@ -256,6 +374,19 @@ static void ReadFromNarcMemberByPathAndIndex(void *dest, const char *path, int m
  
  static void *AllocAndReadFromNarcMemberByPathAndIndex(const char *path, int memberIndex, enum HeapID heapID, int offset, int bytesToRead, BOOL allocAtEnd)
  {
 +#ifdef SDK_BUILD_VITA
++    const u8 *customData; u32 customSize;
++    if (VitaNarcCustomByPath(path, memberIndex, &customData, &customSize)) {
++        u32 n = bytesToRead ? (u32)bytesToRead : (customSize - (u32)offset);
++        if ((u32)offset + n <= customSize) {
++            void *p = allocAtEnd ? Heap_AllocAtEnd(heapID, n) : Heap_Alloc(heapID, n);
++            if (p) memcpy(p, customData + offset, n);
++            return p;
++        }
++    }
 +    const u8 *cached;u32 cachedSize;
 +    if(VitaNarcSpan(path,memberIndex,offset,bytesToRead,&cached,&cachedSize)){void *p=allocAtEnd?Heap_AllocAtEnd(heapID,cachedSize):Heap_Alloc(heapID,cachedSize);if(p)memcpy(p,cached,cachedSize);return p;}
 +#endif
      FSFile file;
      u32 btafStart = 0;
      u32 btnfStart = 0;
-@@ -343,6 +404,10 @@ void *NARC_AllocAtEndAndReadFromMemberByIndexPair(enum NarcID narcID, int member
+@@ -343,6 +474,12 @@ void *NARC_AllocAtEndAndReadFromMemberByIndexPair(enum NarcID narcID, int member
  
  u32 NARC_GetMemberSizeByIndexPair(enum NarcID narcID, int memberIndex)
  {
 +#ifdef SDK_BUILD_VITA
++    const u8 *customData; u32 customSize;
++    if (Vitanum_CustomNarcOverride(narcID, memberIndex, &customData, &customSize)) return customSize;
 +    const u8 *cached;u32 cachedSize;
 +    if(VitaNarcSpan(sNarcPaths[narcID],memberIndex,0,0,&cached,&cachedSize))return cachedSize;
 +#endif
      FSFile file;
      u32 chunkSize = 0;
      u32 btafStart = 0;
+@@ -397,6 +534,9 @@ NARC *NARC_ctor(enum NarcID narcID, enum HeapID heapID)
+         u32 chunkSize;
+ 
+         narc->fatbStart = 0;
++#ifdef SDK_BUILD_VITA
++        VitaOpenNarcRegister(narc, narcID);
++#endif
+ 
+         FS_InitFile(&narc->file);
+         FS_OpenFile(&narc->file, sNarcPaths[narcID]);
+@@ -419,12 +559,24 @@ NARC *NARC_ctor(enum NarcID narcID, enum HeapID heapID)
+ 
+ void NARC_dtor(NARC *param0)
+ {
++#ifdef SDK_BUILD_VITA
++    VitaOpenNarcUnregister(param0);
++#endif
+     FS_CloseFile(&(param0->file));
+     Heap_Free(param0);
+ }
+ 
+ void *NARC_AllocAndReadWholeMember(NARC *narc, u32 memberIndex, enum HeapID heapID)
+ {
++#ifdef SDK_BUILD_VITA
++    const u8 *customData; u32 customSize;
++    int nid = VitaOpenNarcLookup(narc);
++    if (nid >= 0 && Vitanum_CustomNarcOverride(nid, (int)memberIndex, &customData, &customSize)) {
++        void *p = Heap_Alloc(heapID, customSize);
++        if (p) memcpy(p, customData, customSize);
++        return p;
++    }
++#endif
+     u32 fileStart;
+     u32 fileEnd;
+     void *dest;
+@@ -447,6 +599,14 @@ void *NARC_AllocAndReadWholeMember(NARC *narc, u32 memberIndex, enum HeapID heap
+ 
+ void NARC_ReadWholeMember(NARC *narc, u32 memberIndex, void *dest)
+ {
++#ifdef SDK_BUILD_VITA
++    const u8 *customData; u32 customSize;
++    int nid = VitaOpenNarcLookup(narc);
++    if (nid >= 0 && Vitanum_CustomNarcOverride(nid, (int)memberIndex, &customData, &customSize)) {
++        memcpy(dest, customData, customSize);
++        return;
++    }
++#endif
+     u32 fileStart;
+     u32 fileEnd;
+ 
+@@ -461,6 +621,13 @@ void NARC_ReadWholeMember(NARC *narc, u32 memberIndex, void *dest)
+ 
+ u32 NARC_GetMemberSize(NARC *narc, u32 memberIndex)
+ {
++#ifdef SDK_BUILD_VITA
++    const u8 *customData; u32 customSize;
++    int nid = VitaOpenNarcLookup(narc);
++    if (nid >= 0 && Vitanum_CustomNarcOverride(nid, (int)memberIndex, &customData, &customSize)) {
++        return customSize;
++    }
++#endif
+     u32 fileStart;
+     u32 fileEnd;
+ 
+@@ -475,6 +642,22 @@ u32 NARC_GetMemberSize(NARC *narc, u32 memberIndex)
+ 
+ void NARC_ReadFromMember(NARC *narc, u32 memberIndex, u32 offset, u32 bytesToRead, void *dest)
+ {
++#ifdef SDK_BUILD_VITA
++    const u8 *customData; u32 customSize;
++    int slot = VitaOpenNarcLookupIndex(narc);
++    if (slot >= 0) {
++        if (Vitanum_CustomNarcOverride((int)sVitaOpenNarcs[slot].id, (int)memberIndex, &customData, &customSize) && offset + bytesToRead <= customSize) {
++            memcpy(dest, customData + offset, bytesToRead);
++            sVitaOpenNarcs[slot].customData = customData;
++            sVitaOpenNarcs[slot].customSize = customSize;
++            sVitaOpenNarcs[slot].customPos = offset + bytesToRead;
++            return;
++        }
++        sVitaOpenNarcs[slot].customData = NULL;
++        sVitaOpenNarcs[slot].customSize = 0;
++        sVitaOpenNarcs[slot].customPos = 0;
++    }
++#endif
+     u32 fileStart;
+ 
+     GF_ASSERT(narc->numFiles > memberIndex);
+@@ -487,11 +670,27 @@ void NARC_ReadFromMember(NARC *narc, u32 memberIndex, u32 offset, u32 bytesToRea
+ 
+ void NARC_ReadFile(NARC *narc, u32 bytesToRead, void *dest)
+ {
++#ifdef SDK_BUILD_VITA
++    int slot = VitaOpenNarcLookupIndex(narc);
++    if (slot >= 0 && sVitaOpenNarcs[slot].customData != NULL
++        && sVitaOpenNarcs[slot].customPos + bytesToRead <= sVitaOpenNarcs[slot].customSize) {
++        memcpy(dest, sVitaOpenNarcs[slot].customData + sVitaOpenNarcs[slot].customPos, bytesToRead);
++        sVitaOpenNarcs[slot].customPos += bytesToRead;
++        return;
++    }
++#endif
+     FS_ReadFile(&narc->file, dest, bytesToRead);
+ }
+ 
+ void NARC_Seek(NARC *narc, u32 offset)
+ {
++#ifdef SDK_BUILD_VITA
++    int slot = VitaOpenNarcLookupIndex(narc);
++    if (slot >= 0 && sVitaOpenNarcs[slot].customData != NULL) {
++        sVitaOpenNarcs[slot].customPos += offset;
++        return;
++    }
++#endif
+     FS_SeekFile(&narc->file, offset, FS_SEEK_CUR);
+ }
+ 

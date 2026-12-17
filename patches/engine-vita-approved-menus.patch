@@ -1,5 +1,5 @@
 diff --git a/src/applications/pokedex/ov21_021D5AEC.c b/src/applications/pokedex/ov21_021D5AEC.c
-index edcaeaf67f387e6b5f3c1f088bf24b0fd6e03262..72e155c1f652c508a355ce3c10015fd35165161b 100644
+index edcaeaf67f387e6b5f3c1f088bf24b0fd6e03262..b58744514082b9146c6f9fc9bebf99aeb2dd88ea 100644
 --- a/src/applications/pokedex/ov21_021D5AEC.c
 +++ b/src/applications/pokedex/ov21_021D5AEC.c
 @@ -34,6 +34,11 @@
@@ -7,7 +7,7 @@ index edcaeaf67f387e6b5f3c1f088bf24b0fd6e03262..72e155c1f652c508a355ce3c10015fd3
  #include "res/graphics/pokedex/zukan.naix"
  #include "res/text/bank/pokedex.h"
 +#ifdef SDK_BUILD_VITA
-+extern void Vitanum_WideMenuClear(uintptr_t owner);
++extern void Vitanum_WideDexLeaveList(void *owner);
 +extern void Vitanum_WideDexText(void *owner,unsigned slot,const void *window);
 +extern void Vitanum_WideDexFrame(void *graphics,void *sort,void **cards,void **balls,void *arrow,unsigned base);
 +#endif
@@ -19,7 +19,7 @@ index edcaeaf67f387e6b5f3c1f088bf24b0fd6e03262..72e155c1f652c508a355ce3c10015fd3
  static void ov21_021D61D8(UnkStruct_ov21_021D71A8 *param0, PokedexGraphicData *param1)
  {
 +#ifdef SDK_BUILD_VITA
-+    Vitanum_WideMenuClear((uintptr_t)param1);
++    Vitanum_WideDexLeaveList(param1);
 +#endif
      ov21_021D695C(param0);
      ov21_021D6580(param0);

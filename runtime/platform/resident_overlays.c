@@ -4,20 +4,17 @@
 #include "game_opening/const_ov77_021D742C.h"
 #include <stdio.h>
 
-extern const ApplicationManagerTemplate gOpeningCutsceneAppTemplate;
 extern const ApplicationManagerTemplate gVitanumDevMenuTemplate;
 
-/* Development flag only. Both choices use the original application lifecycle. */
+/* Retail boots directly into the Vita title. Dev profiles can still open their own launcher. */
 const ApplicationManagerTemplate *Vitanum_OpeningTemplate(void)
 {
+    if (Vitanum_AutoTestEnabled()) return &gVitanumDevMenuTemplate;
     FILE *dev = fopen("dev-menu.enabled", "rb");
     if (dev) {
         fclose(dev);
         return &gVitanumDevMenuTemplate;
     }
-    FILE *flag = fopen("skip-opening.enabled", "rb");
-    if (!flag) return &gOpeningCutsceneAppTemplate;
-    fclose(flag);
     Vitanum_Log("opening movie skipped; entering original title screen");
     return &gTitleScreenAppTemplate;
 }
@@ -57,3 +54,5 @@ void Overlay_UnloadByID(const FSOverlayID overlayID)
     // Code/data remain resident. Original application exit callbacks own
     // teardown of their heaps, tasks, and resources; no DS RAM is overwritten.
 }
+
+#include "ds_focus_apps.inc"

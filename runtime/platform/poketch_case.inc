@@ -19,9 +19,25 @@ static void PaintPoketchCase(bool transparent){
   PoketchCaseRect(247,48,32,64,8,0xff303030u);PoketchCaseRect(247,112,32,64,8,0xff303030u);
  }
  memcpy(sPoketchCasePixels,sPoketchCaseBase,280*216*4);
- for(int y=0;y<160;++y)for(int x=0;x<192;++x)if(PoketchRound(x,y,0,0,192,160,18)){
-  u32 c=sPoketchNativePixels[(y+16)*256+x+16];if(transparent){int a=520-(int)(((c&255)+((c>>8)&255)+((c>>16)&255))*110/100);if(a<0)a=0;if(a>255)a=255;c=(c&0xffffff)|((u32)a<<24);}sPoketchCasePixels[(y+30)*280+x+28]=c;
+ static u8 sLcdInset[160];static bool sLcdInsetReady=false;
+ if(!sLcdInsetReady){
+  for(int y=0;y<160;++y){int x0=0;while(x0<96&&!PoketchRound(x0,y,0,0,192,160,18))++x0;sLcdInset[y]=(u8)x0;}
+  sLcdInsetReady=true;
  }
- for(int y=0;y<128;++y)for(int x=0;x<32;++x){u32 c=sPoketchNativePixels[(y+32)*256+x+224];unsigned r=c&255,g=(c>>8)&255,b=(c>>16)&255;bool lightFrame=r>160&&g>160&&b>160&&abs((int)r-(int)g)<8&&abs((int)g-(int)b)<8;if(!lightFrame)sPoketchCasePixels[(y+46)*280+x+246]=c;}
+ if(!transparent){
+  for(int y=0;y<160;++y){int x0=sLcdInset[y],w=192-2*x0;if(w>0)memcpy(&sPoketchCasePixels[(y+30)*280+28+x0],&sPoketchNativePixels[(y+16)*256+16+x0],(size_t)w*4u);}
+ } else {
+  for(int y=0;y<160;++y){
+   int x0=sLcdInset[y],x1=192-x0;
+   u32 *dst=&sPoketchCasePixels[(y+30)*280+28];
+   const u32 *src=&sPoketchNativePixels[(y+16)*256+16];
+   for(int x=x0;x<x1;++x){u32 c=src[x];int a=520-(int)(((c&255u)+((c>>8)&255u)+((c>>16)&255u))*110u/100u);if(a<0)a=0;else if(a>255)a=255;dst[x]=(c&0xffffffu)|((u32)a<<24);}
+  }
+ }
+ for(int y=0;y<128;++y){
+  u32 *dst=&sPoketchCasePixels[(y+46)*280+246];
+  const u32 *src=&sPoketchNativePixels[(y+32)*256+224];
+  for(int x=0;x<32;++x){u32 c=src[x];unsigned r=c&255u,g=(c>>8)&255u,b=(c>>16)&255u;if(!(r>160&&g>160&&b>160&&abs((int)r-(int)g)<8&&abs((int)g-(int)b)<8))dst[x]=c;}
+ }
  sPoketchGlassPainted=transparent;
 }

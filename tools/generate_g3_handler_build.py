@@ -138,8 +138,11 @@ def main():
             }
         }
     }'''
+    scale_old_sp = scale_old.replace('\n        }\n    }', '\n        }   \n    }')
     if text.count(scale_old) == 1:
         text = text.replace(scale_old, scale_new)
+    elif text.count(scale_old_sp) == 1:
+        text = text.replace(scale_old_sp, scale_new)
     else:
         raise ValueError('Review G3SIM_MtxScale patch boundary')
     # DS specular uses half-vector shininess, not unconditional full specular addition.

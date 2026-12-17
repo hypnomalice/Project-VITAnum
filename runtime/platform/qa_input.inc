@@ -18,6 +18,7 @@ int Vitanum_QAEnabled(void)
 
 int Vitanum_QAStartChoice(void)
 {
+    if (Vitanum_AutoTestEnabled()) return 1;
     if (!Vitanum_QAEnabled()) return -1;
     FILE *file=fopen("qa-start.txt","r");
     int choice=-1;
@@ -25,9 +26,27 @@ int Vitanum_QAStartChoice(void)
     return choice>=0 && choice<4 ? choice : -1;
 }
 
+#ifdef __cplusplus
+extern "C" int Vitanum_ZeroDemoEnabled(void);
+extern "C" unsigned Vitanum_ZeroDemoButtons(unsigned physical);
+#else
+extern int Vitanum_ZeroDemoEnabled(void);
+extern unsigned Vitanum_ZeroDemoButtons(unsigned physical);
+#endif
+
 static unsigned QAButtons(unsigned physical)
 {
     sQATouchActive=sQAOwnsInput=0;
+    if (Vitanum_ZeroDemoEnabled()) {
+        sQAOwnsInput = 1;
+        return Vitanum_ZeroDemoButtons(physical);
+    }
+    if (Vitanum_AutoTestEnabled()) {
+        unsigned mask = Vitanum_AutoTestInput(&sQAX, &sQAY);
+        sQAOwnsInput = sQADisplayTouch = 1;
+        sQATouchActive = sQAX >= 0;
+        return mask;
+    }
     if (!Vitanum_QAEnabled()) return physical;
     if (!(sQAPolls++%6)) {
         FILE *file=fopen("qa-input.request","r");

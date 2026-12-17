@@ -1,0 +1,230 @@
+diff --git a/libraries/fx/src/fx_mtx22.c b/libraries/fx/src/fx_mtx22.c
+index 126464cfd851b39bc98762ad5158d3746d180958..7b59243c39038d12898f5c8e236b9d408125562b 100644
+--- a/libraries/fx/src/fx_mtx22.c
++++ b/libraries/fx/src/fx_mtx22.c
+@@ -34,7 +34,10 @@ void MTX_Transpose22_(const MtxFx22* pSrc, MtxFx22* pDst)
+ 
+ void MTX_Scale22_(MtxFx22* pDst, fx32 x, fx32 y)
+ {
+-    //TODO
++    pDst->_00 = x;
++    pDst->_01 = 0;
++    pDst->_10 = 0;
++    pDst->_11 = y;
+ }
+ 
+ void MTX_Rot22_(MtxFx22 * pDst, fx32 sinVal, fx32 cosVal)
+diff --git a/libraries/fx/src/fx_mtx43.c b/libraries/fx/src/fx_mtx43.c
+index 78692de05916da8c24ac8e4c4adab988372bca4c..6c883d17b4bf5339ff2d8d94d57504f6d92089c6 100644
+--- a/libraries/fx/src/fx_mtx43.c
++++ b/libraries/fx/src/fx_mtx43.c
+@@ -182,6 +182,9 @@ void MTX_RotX43_(MtxFx43 * pDst, fx32 sinVal, fx32 cosVal) {
+     pDst->a[6] = 0;
+     pDst->a[7] = -sinVal;
+     pDst->a[8] = cosVal;
++    pDst->a[9] = 0;
++    pDst->a[10] = 0;
++    pDst->a[11] = 0;
+ }
+ 
+ void MTX_RotY43_(MtxFx43 * pDst, fx32 sinVal, fx32 cosVal) {
+@@ -194,6 +197,9 @@ void MTX_RotY43_(MtxFx43 * pDst, fx32 sinVal, fx32 cosVal) {
+     pDst->a[6] = sinVal;
+     pDst->a[7] = 0;
+     pDst->a[8] = cosVal;
++    pDst->a[9] = 0;
++    pDst->a[10] = 0;
++    pDst->a[11] = 0;
+ }
+ 
+ void MTX_RotZ43_(MtxFx43 * pDst, fx32 sinVal, fx32 cosVal) {
+@@ -206,6 +212,9 @@ void MTX_RotZ43_(MtxFx43 * pDst, fx32 sinVal, fx32 cosVal) {
+     pDst->a[6] = 0;
+     pDst->a[7] = 0;
+     pDst->a[8] = FX32_ONE;
++    pDst->a[9] = 0;
++    pDst->a[10] = 0;
++    pDst->a[11] = 0;
+ }
+ #else
+ #include <nitro/code16.h>
+diff --git a/libraries/fx/src/fx_mtx44.c b/libraries/fx/src/fx_mtx44.c
+index 83a189f7c31e1dc8a68e0bc77c22158282bdf8e2..9c638e563d4dd299166da91254ea9ad8bf5363e7 100644
+--- a/libraries/fx/src/fx_mtx44.c
++++ b/libraries/fx/src/fx_mtx44.c
+@@ -246,24 +246,36 @@ void MTX_ScaleApply44 (const MtxFx44 *pSrc, MtxFx44 *pDst, fx32 x, fx32 y, fx32
+ 
+ #ifdef SDK_PORT
+ void MTX_RotX44_(MtxFx44 * pDst, fx32 sinVal, fx32 cosVal) {
+-    pDst->a[5] = cosVal;
+-    pDst->a[10] = cosVal;
+-    pDst->a[6] = -sinVal;
+-    pDst->a[9] = sinVal;
++    MtxFx44 result = {0};
++    result._00 = FX32_ONE;
++    result._11 = cosVal;
++    result._12 = sinVal;
++    result._21 = -sinVal;
++    result._22 = cosVal;
++    result._33 = FX32_ONE;
++    *pDst = result;
+ }
+ 
+ void MTX_RotY44_(MtxFx44 * pDst, fx32 sinVal, fx32 cosVal) {
+-    pDst->a[0] = cosVal;
+-    pDst->a[10] = cosVal;
+-    pDst->a[2] = sinVal;
+-    pDst->a[8] = -sinVal;
++    MtxFx44 result = {0};
++    result._00 = cosVal;
++    result._02 = -sinVal;
++    result._11 = FX32_ONE;
++    result._20 = sinVal;
++    result._22 = cosVal;
++    result._33 = FX32_ONE;
++    *pDst = result;
+ }
+ 
+ void MTX_RotZ44_(MtxFx44 * pDst, fx32 sinVal, fx32 cosVal) {
+-    pDst->a[0] = cosVal;
+-    pDst->a[5] = cosVal;
+-    pDst->a[4] = sinVal;
+-    pDst->a[1] = -sinVal;
++    MtxFx44 result = {0};
++    result._00 = cosVal;
++    result._01 = sinVal;
++    result._10 = -sinVal;
++    result._11 = cosVal;
++    result._22 = FX32_ONE;
++    result._33 = FX32_ONE;
++    *pDst = result;
+ }
+ #else
+ #include <nitro/code16.h>
+diff --git a/libraries/os/src/os_arena.c b/libraries/os/src/os_arena.c
+index c0a5bd7ef90c0843c5ead0fdec07621ac7c9efde..9ffb1c81f92ba4d6792439cd53db13c63487f83d 100644
+--- a/libraries/os/src/os_arena.c
++++ b/libraries/os/src/os_arena.c
+@@ -417,11 +417,12 @@ void * OS_AllocFromArenaLo (OSArenaId id, u32 size, u32 align)
+         return NULL;
+     }
+ 
+-    #ifdef SDK_PORT
++    #if defined(SDK_PORT) && !defined(__vita__)
+     arenaLo = ptr = (void *)(ptr);
+     arenaLo += size;
+     arenaLo = (u8 *)(arenaLo);
+     #else
++    if (align < 8) align = 8;
+     arenaLo = ptr = (void *)OSi_ROUND(ptr, align);
+     arenaLo += size;
+     arenaLo = (u8 *)OSi_ROUND(arenaLo, align);
+diff --git a/libraries/sim/src/sim_audio.cpp b/libraries/sim/src/sim_audio.cpp
+index fd76477a0380e1877e5b2779eec6662d999cea60..7edac1144d45b5957cc1ad66eddd95f0c8993596 100644
+--- a/libraries/sim/src/sim_audio.cpp
++++ b/libraries/sim/src/sim_audio.cpp
+@@ -5,6 +5,9 @@
+ #include <SDL2/SDL.h>
+ 
+ #include "blip_buf.h"
++#ifdef SDK_BUILD_VITA
++#include "custom_bgm.h"
++#endif
+ 
+ #ifdef SDK_TRACY_ENABLE
+ #include "tracy/TracyC.h"
+@@ -102,6 +105,9 @@ void SIM_Audio_Init(int aAudioFrequency)
+ static u8 GetNextADPCMByte(int chNo);
+ static void PanOutput(s32 in, s32 * left, s32 * right, int chNo);
+ 
++#ifdef SDK_BUILD_VITA
++extern "C" void Vitanum_ZeroDemoRecordAudio(const int16_t *stereoInterleaved, int numFrames);
++#endif
+ void SIM_Audio_Callback(void *userdata, Uint8 *stream, int len)
+ {
+     #ifdef SDK_TRACY_ENABLE
+@@ -171,6 +177,10 @@ void SIM_Audio_Callback(void *userdata, Uint8 *stream, int len)
+     s16 * tempbuf = (s16*)stream;
+     blip_read_samples(s_BlipLeft, tempbuf, avail, TRUE);
+     blip_read_samples(s_BlipRight, tempbuf+1, avail, TRUE);
++    #ifdef SDK_BUILD_VITA
++    Vitanum_CustomBGM_Mix(tempbuf, len / 4, s_requestedAudioSpec.freq);
++    Vitanum_ZeroDemoRecordAudio(tempbuf, len / 4);
++    #endif
+     #ifdef SDK_TRACY_ENABLE
+     TracyCZoneEnd(ctx);
+     #endif
+diff --git a/libraries/sim7/src/pxi.c b/libraries/sim7/src/pxi.c
+index 4c298d882163ce7c0efda894eeadde2973a04b31..bfdc2c23a3c08587e99cf9a32137aacc544302b7 100644
+--- a/libraries/sim7/src/pxi.c
++++ b/libraries/sim7/src/pxi.c
+@@ -81,6 +81,7 @@ void SIM_procPXI(void)
+ 					{
+ 						break;
+ 					}
++					SDL_LockAudio();
+ 					while( sndCommandList != NULL ){
+ 						switch( sndCommandList->id )
+ 						{
+@@ -311,6 +312,7 @@ void SIM_procPXI(void)
+ 						}
+ 						sndCommandList = sndCommandList->next;
+ 					} 
++					SDL_UnlockAudio();
+ 						if( win_SNDi_SharedWork )
+ 						{
+ 							win_SNDi_SharedWork->finishCommandTag++;
+diff --git a/libraries/sim7/src/snd/snd_exchannel.c b/libraries/sim7/src/snd/snd_exchannel.c
+index 6f43a29fa925e81f120142bc8a625a2247c131da..759e699f17d258b71b5c9bf44bc4008838ccefcb 100644
+--- a/libraries/sim7/src/snd/snd_exchannel.c
++++ b/libraries/sim7/src/snd/snd_exchannel.c
+@@ -489,9 +489,13 @@ SNDExChannel *SND_AllocExChannel(u32 chBitMask,
+     if (prio < ch_p->prio)
+         return NULL;
+ 
+-    if (ch_p->callback != NULL)
+     {
+-        ch_p->callback(ch_p, SND_EX_CHANNEL_CALLBACK_DROP, ch_p->callback_data);
++        SNDExChannelCallback cb = ch_p->callback;
++        void *cbData = ch_p->callback_data;
++        if (cb != NULL)
++        {
++            cb(ch_p, SND_EX_CHANNEL_CALLBACK_DROP, cbData);
++        }
+     }
+     ch_p->sync_flag = SND_EX_CHANNEL_UPDATE_STOP;
+     ch_p->active_flag = FALSE;
+@@ -507,6 +511,7 @@ void SND_FreeExChannel(SNDExChannel *ch_p)
+         return;
+ 
+     ch_p->callback = NULL;
++    __sync_synchronize();
+     ch_p->callback_data = NULL;
+ }
+ 
+diff --git a/libraries/sim7/src/snd/snd_seq.c b/libraries/sim7/src/snd/snd_seq.c
+index 3adda94d4946d9c7d294ee9167c27b9502b66824..380ca7335b0b929b9859b14bf8c213fc11fcc1c2 100644
+--- a/libraries/sim7/src/snd/snd_seq.c
++++ b/libraries/sim7/src/snd/snd_seq.c
+@@ -870,6 +870,10 @@ static void ChannelCallback(SNDExChannel *drop_p, SNDExChannelCallbackStatus sta
+ 
+     SDK_NULL_ASSERT(drop_p);
+     SDK_NULL_ASSERT(track_p);
++    if (drop_p == NULL || track_p == NULL)
++    {
++        return;
++    }
+ 
+     if (status == SND_EX_CHANNEL_CALLBACK_FINISH)
+     {
+@@ -885,6 +889,10 @@ static void ChannelCallback(SNDExChannel *drop_p, SNDExChannelCallbackStatus sta
+ 
+     ch_p = track_p->channel_list;
+     SDK_NULL_ASSERT(ch_p);
++    if (ch_p == NULL)
++    {
++        return;
++    }
+ 
+     while (ch_p->nextLink != NULL)
+     {

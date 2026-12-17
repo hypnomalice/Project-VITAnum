@@ -626,6 +626,22 @@ static void updatePartyBar(BattleSubscreen *b,VitanumBattleControls *v) {
     ++v->partyRevision;
 }
 
+static void drawDockPartyBalls(uint32_t *buf, const VitanumBattleControls *v) {
+    /* Reuse the same status icons as the battle side overlay, in two rows of three. */
+    const int size = 24;
+    for (int slot = 0; slot < 6; ++slot) {
+        const int srcX = (VITANUM_PARTY_BAR_W - size) / 2;
+        const int srcY = 14 + slot * 27 - size / 2;
+        const int dstX = 828 + (slot % 3) * 39;
+        const int dstY = 4 + (slot / 3) * 27;
+        for (int y = 0; y < size; ++y) {
+            const uint32_t *src = v->partyPixels + (srcY + y) * VITANUM_PARTY_BAR_W + srcX;
+            uint32_t *dst = buf + (dstY + y) * VITANUM_DOCK_WIDTH + dstX;
+            memcpy(dst, src, size * sizeof(*dst));
+        }
+    }
+}
+
 static void paintDock(BattleSubscreen *b,VitanumBattleControls *v) {
     uint32_t *buf=v->dockPixels;
     memset(buf,0,VITANUM_DOCK_WIDTH*VITANUM_DOCK_HEIGHT*sizeof(uint32_t));
@@ -653,9 +669,8 @@ static void paintDock(BattleSubscreen *b,VitanumBattleControls *v) {
     if (v->mode==VITANUM_BATTLE_ACTIONS) {
         /* Refresh live BG1 battle window border cache while BG1 is visible so Moves/Targets always use real BG1 art! */
         drawRealPlatinumBg1Window(b,NULL,0,0,0,0);
-        /* Left side (x=0..535) stays transparent so Platinum's REAL live BG1 "What will X do?" box shows through!
-         * Right side (x=536..948): Classic Emerald 2x2 Action Grid using BAG's complete 4-sided 78x47 button art
-         * with each button's own live map 42 palette slot (FIGHT red, BAG orange, POKEMON green, RUN blue) so all 4 are 100% even! */
+        /* The live dialogue stays on the left. The original Platinum buttons and
+         * party status icons share the right side of the dock. */
         static const int palSampleTile[4]={
             (6 * 32) + 4,   /* FIGHT red (x=32, y=48) */
             (19 * 32) + 2,  /* BAG orange (x=16, y=152) */
@@ -665,8 +680,8 @@ static void paintDock(BattleSubscreen *b,VitanumBattleControls *v) {
         const char *lbls[4]={"FIGHT","BAG","POKEMON","RUN"};
         int isSafari=(BattleSystem_GetBattleType(b->battleSys)&BATTLE_TYPE_SAFARI)!=0;
         for (int cell=0;cell<4;++cell) {
-            int col=cell&1, row=cell>>1;
-            int bx=532+col*213, by=2+row*63, bw=207, bh=57;
+            const VitanumBattleDockRect box=Vitanum_BattleDockCell(v->mode,cell);
+            int bx=box.x, by=box.y, bw=box.w, bh=box.h;
             int idx=Vitanum_BattleCellIndex(v->mode,cell);
             int en=(v->allowed>>idx)&1;
             int focused=((int)v->focus==cell && en);
@@ -686,23 +701,29 @@ static void paintDock(BattleSubscreen *b,VitanumBattleControls *v) {
                 lbl="BACK";
             }
             String *str=Mods_StringFromUtf8(lbl,HEAP_ID_BATTLE);
-            int tw=measureCharsFont(FONT_SUBSCREEN,String_GetData(str),String_Length(str),2);
+            int scale=2;
+            int tw=measureCharsFont(FONT_SUBSCREEN,String_GetData(str),String_Length(str),scale);
+            if (tw>bw-16) {
+                scale=1;
+                tw=measureCharsFont(FONT_SUBSCREEN,String_GetData(str),String_Length(str),scale);
+            }
             drawCharsFontBuf(buf,VITANUM_DOCK_WIDTH,VITANUM_DOCK_HEIGHT,FONT_SUBSCREEN,
-                String_GetData(str),String_Length(str),bx+(bw-tw)/2,by+14,bx+bw-8,2,
+                String_GetData(str),String_Length(str),bx+(bw-tw)/2,by+(scale==2?14:21),bx+bw-8,scale,
                 en?white:inkDim,darkShadow,1);
             String_Free(str);
             if (focused) {
                 drawCornerBrackets(buf,bx-2,by-2,bw+4,bh+4,abgr(0xF8,0xD0,0x30),white);
             }
         }
+        if (!isSafari) drawDockPartyBalls(buf,v);
     } else if (v->mode==VITANUM_BATTLE_MOVES) {
         MoveSelectData *m=&b->activeMenuData.moveData;
-        /* Left side (x=8..604): Bigger Emerald 2x2 Move Grid (295x57 each, trimmed below white top lip!) */
+        /* Keep the interactive panel on the same side as the commands. */
         static const int mSrcX[4]={2,130,2,130};
         static const int mSrcY[4]={28,28,92,92};
         for (int cell=0;cell<4;++cell) {
-            int col=cell&1, row=cell>>1;
-            int bx=8+col*301, by=2+row*63, bw=295, bh=57;
+            const VitanumBattleDockRect box=Vitanum_BattleDockCell(v->mode,cell);
+            int bx=box.x, by=box.y, bw=box.w, bh=box.h;
             u16 moveID=m->moveIDs[cell];
             int idx=Vitanum_BattleCellIndex(v->mode,cell);
             int en=moveID && ((v->allowed>>idx)&1);
@@ -725,8 +746,8 @@ static void paintDock(BattleSubscreen *b,VitanumBattleControls *v) {
                 drawCornerBrackets(buf,bx-2,by-2,bw+4,bh+4,abgr(0xF8,0xD0,0x30),white);
             }
         }
-        /* Right side (x=612..952): Classic Emerald Move Info Box in Platinum's REAL live BG1 window frame! */
-        drawRealPlatinumBg1Window(b,buf,612,2,340,120);
+        /* Match the live dialogue box's position and frame across both panels. */
+        drawRealPlatinumBg1Window(b,buf,12,14,512,96);
         int sel=(v->focus<4) ? (int)v->focus : 0;
         u16 selMove=m->moveIDs[sel];
         if (selMove) {
@@ -735,9 +756,9 @@ static void paintDock(BattleSubscreen *b,VitanumBattleControls *v) {
             u32 mPower=MoveTable_LoadParam(selMove,MOVEATTRIBUTE_POWER);
             u32 mAcc=MoveTable_LoadParam(selMove,MOVEATTRIBUTE_ACCURACY);
             drawTypeOrCatIcon(buf,TypeIcon_GetNARC(),TypeIcon_GetChar(mType),
-                TypeIcon_GetPlttSrc(),TypeIcon_GetPltt(mType),642,22,2);
+                TypeIcon_GetPlttSrc(),TypeIcon_GetPltt(mType),42,29,2);
             drawTypeOrCatIcon(buf,CategoryIcon_GetNARC(),CategoryIcon_GetChar(mClass),
-                TypeIcon_GetPlttSrc(),CategoryIcon_GetPltt(mClass),714,22,2);
+                TypeIcon_GetPlttSrc(),CategoryIcon_GetPltt(mClass),114,29,2);
             char pp[24];
             snprintf(pp,sizeof(pp),"PP %u/%u",m->currPP[sel],m->maxPP[sel]);
             uint32_t ppCol=(m->currPP[sel]==0) ? abgr(0xD8,0x28,0x28)
@@ -745,7 +766,7 @@ static void paintDock(BattleSubscreen *b,VitanumBattleControls *v) {
             String *ppStr=Mods_StringFromUtf8(pp,HEAP_ID_BATTLE);
             int pw=measureCharsFont(FONT_SYSTEM,String_GetData(ppStr),String_Length(ppStr),2);
             drawCharsFontBuf(buf,VITANUM_DOCK_WIDTH,VITANUM_DOCK_HEIGHT,FONT_SYSTEM,
-                String_GetData(ppStr),String_Length(ppStr),914-pw,24,920,2,ppCol,inkShadow,1);
+                String_GetData(ppStr),String_Length(ppStr),478-pw,29,482,2,ppCol,inkShadow,1);
             String_Free(ppStr);
 
             char stats[40];
@@ -755,7 +776,7 @@ static void paintDock(BattleSubscreen *b,VitanumBattleControls *v) {
             else snprintf(stats,sizeof(stats),"PWR --   ACC --");
             String *stStr=Mods_StringFromUtf8(stats,HEAP_ID_BATTLE);
             drawCharsFontBuf(buf,VITANUM_DOCK_WIDTH,VITANUM_DOCK_HEIGHT,FONT_SYSTEM,
-                String_GetData(stStr),String_Length(stStr),642,72,920,2,ink,inkShadow,1);
+                String_GetData(stStr),String_Length(stStr),42,70,482,2,ink,inkShadow,1);
             String_Free(stStr);
         }
     } else if (v->mode==VITANUM_BATTLE_CHOICES) {
@@ -770,7 +791,8 @@ static void paintDock(BattleSubscreen *b,VitanumBattleControls *v) {
         };
         const char *fallbackLbl[2]={"YES","NO"};
         for (int cell=0;cell<2;++cell) {
-            int bx=556, by=4+cell*62, bw=376, bh=54;
+            const VitanumBattleDockRect box=Vitanum_BattleDockCell(v->mode,cell);
+            int bx=box.x, by=box.y, bw=box.w, bh=box.h;
             int idx=Vitanum_BattleCellIndex(v->mode,cell);
             int en=(v->allowed>>idx)&1;
             int focused=((int)v->focus==cell && en);
@@ -810,21 +832,25 @@ static void paintDock(BattleSubscreen *b,VitanumBattleControls *v) {
             drawAsciiRight(buf,FONT_SYSTEM,backLbl,912,20,1,ink,inkShadow);
         }
         int count=Vitanum_BattleCellCount(v->mode);
-        int gap=12, w=(840-gap*(count-1))/count;
         for (int cell=0;cell<count;++cell) {
-            int bx=58+cell*(w+gap), by=48;
+            const VitanumBattleDockRect box=Vitanum_BattleDockCell(v->mode,cell);
+            int bx=box.x, by=box.y, w=box.w;
             int index=Vitanum_BattleCellIndex(v->mode,cell);
             int enabled=(v->allowed>>index)&1;
-            int focused=((int)v->focus==cell && enabled);
+            int focused=enabled && ((int)v->focus==cell ||
+                (v->mode==VITANUM_BATTLE_TARGETS && v->focus<4 &&
+                 (v->groupMask & (1u<<index)) && (v->groupMask & (1u<<Vitanum_BattleCellIndex(v->mode,v->focus)))));
             blitOfficialButton9Slice(buf,subTiles,subTileBytes,moveMap,palBuf,
-                0,28,128,48,12,8,bx,by,w,52,-1,!enabled);
+                0,28,128,48,12,8,bx,by,w,box.h,-1,!enabled);
             int lblIdx=(v->mode==VITANUM_BATTLE_PAL_PARK)?(index?3:0):index;
             if (sLabelOwner==b && sLabelLengths[lblIdx]) {
                 drawCentered(buf,FONT_SYSTEM,sLabels[lblIdx],sLabelLengths[lblIdx],
                     bx+8,by+18,w-16,1,enabled?ink:inkDim,inkShadow);
+            } else if (v->mode==VITANUM_BATTLE_STOP) {
+                drawAsciiLeft(buf,FONT_SYSTEM,"STOP",bx+w/2-16,by+18,64,1,ink,inkShadow);
             }
             if (focused) {
-                drawCornerBrackets(buf,bx-2,by-2,w+4,56,abgr(0xF8,0xD0,0x30),white);
+                drawCornerBrackets(buf,bx-2,by-2,w+4,box.h+4,abgr(0xF8,0xD0,0x30),white);
             }
         }
     }
@@ -853,6 +879,28 @@ int Vitanum_BattleMenuInput(BattleSubscreen *b,int mode,unsigned allowed,int ini
         || (mode==VITANUM_BATTLE_TARGETS && memcmp(&sPaintTargets,&b->activeMenuData.targetSelectData,sizeof(sPaintTargets)))) {
         ++v->revision;paintDock(b,v);
     }
+    if (Vitanum_AutoTestEnabled()) {
+        unsigned moves = 0;
+        int withdrawSlot = -1, withdrawPP = -1;
+        const BattleContext *ctx = BattleSystem_GetBattleContext(b->battleSys);
+        if (mode == VITANUM_BATTLE_MOVES) {
+            for (int i = 0; i < 4; ++i) {
+                if (b->activeMenuData.moveData.moveIDs[i]) ++moves;
+                if (b->activeMenuData.moveData.moveIDs[i] == MOVE_WITHDRAW) {
+                    withdrawSlot = i;
+                    withdrawPP = ctx->battleMons[BATTLER_PLAYER_1].ppCur[i];
+                }
+            }
+        }
+        if (mode == VITANUM_BATTLE_MOVES && result >= 1 && result <= 4) {
+            extern void Vitanum_AutoTestMoveSelection(int);
+            Vitanum_AutoTestMoveSelection(b->activeMenuData.moveData.moveIDs[result - 1]);
+        }
+        extern void Vitanum_AutoSweepObserve(int, int, int);
+        Vitanum_AutoSweepObserve(mode, ctx->battleMons[BATTLER_ENEMY_1].species,
+            ctx->battleMons[BATTLER_ENEMY_1].level);
+        Vitanum_AutoTestBattle(mode, ctx->battleMons[BATTLER_PLAYER_1].species, moves, withdrawSlot, withdrawPP);
+    }
     if (result>=0) fprintf(stderr,"[battle dock] selected original index %d in menu %d\n",result,b->activeMenuConfigIndex);
     if (Vitanum_QAEnabled()) {
         FILE *request=fopen("qa-battle.request","rb");
@@ -873,8 +921,106 @@ int Vitanum_BattleMenuInput(BattleSubscreen *b,int mode,unsigned allowed,int ini
 
 #include "battle_submenu_view.inc"
 #include "field_ui.inc"
+
+const uint32_t *Vitanum_DressCountPixels(unsigned used, unsigned total)
+{
+    static uint32_t pixels[16 * 64];
+    char text[16];
+    snprintf(text, sizeof(text), "%u of %u", used, total);
+    memset(pixels, 0, sizeof(pixels));
+    Text_GenerateFontHalfRowLookupTable(1, 0, 2);
+    int width = 0;
+    for (const char *c = text; *c; ++c) {
+        const charcode_t code = *c >= '0' && *c <= '9' ? CHAR_0 + *c - '0'
+            : *c == 'o' ? CHAR_o : *c == 'f' ? CHAR_f : CHAR_SPACE;
+        const TextGlyph *glyph = Font_TryLoadGlyph(FONT_SYSTEM, code);
+        if (!glyph || width + glyph->width > 64) break;
+        for (int y = 0; y < glyph->height && y < 16; ++y) {
+            for (int x = 0; x < glyph->width; ++x) {
+                unsigned value = tiled(glyph->gfx, 2, x, y);
+                if (value) pixels[(15 - y) * 64 + width + x] = value == 1 ? 0xff302c30u : 0xff99939cu;
+            }
+        }
+        width += glyph->width;
+    }
+    return pixels;
+}
+
+const uint32_t *Vitanum_ScratchLabelPixels(void)
+{
+    static uint32_t data[128 * 96];
+    static int ready;
+    if (ready) return data;
+    const char *const labels[] = {
+        "Card 1 of 3", "Card 2 of 3", "Card 3 of 3", "Prizes", "Scratch three panels.", "Ditto is wild."
+    };
+    Text_GenerateFontHalfRowLookupTable(1, 0, 2);
+    for (unsigned row = 0; row < 6; ++row) {
+        charcode_t code[24];
+        unsigned n = 0;
+        for (const char *p = labels[row]; *p; ++p) {
+            const char c = *p;
+            if (c >= 'A' && c <= 'Z') code[n++] = CHAR_A + c - 'A';
+            else if (c >= 'a' && c <= 'z') code[n++] = CHAR_a + c - 'a';
+            else if (c >= '1' && c <= '3') code[n++] = CHAR_1 + c - '1';
+            else code[n++] = c == '.' ? CHAR_PERIOD : CHAR_SPACE;
+        }
+        FieldSurface label = {data + row * 128 * 16, 128, 16, {0,0,128,16}};
+        int x = (128 - measureCharsFont(FONT_SYSTEM, code, n, 1)) / 2;
+        for (unsigned k = 0; k < n; ++k) {
+            const TextGlyph *g = Font_TryLoadGlyph(FONT_SYSTEM, code[k]);
+            for (int y = 0; y < g->height; ++y) {
+                for (int col = 0; col < g->width; ++col) {
+                    const unsigned value = tiled(g->gfx, 2, col, y);
+                    if (value) fieldPut(label, x + col, 15 - y, value == 1 ? 0xfffafafau : 0xff603c18u, 255);
+                }
+            }
+            x += g->width;
+        }
+    }
+    ready = 1;
+    return data;
+}
+
+const uint32_t *Vitanum_PCLabelPixels(void)
+{
+    static uint32_t pixels[64 * 16 * 4];
+    static int ready;
+    if (!ready) {
+        static const charcode_t labels[][12] = {
+            {CHAR_B, CHAR_O, CHAR_X, CHAR_SPACE, CHAR_J, CHAR_U, CHAR_M, CHAR_P, CHAR_EOS},
+            {CHAR_F, CHAR_I, CHAR_L, CHAR_T, CHAR_E, CHAR_R, CHAR_EOS},
+            {CHAR_S, CHAR_E, CHAR_T, CHAR_SPACE, CHAR_L, CHAR_E, CHAR_F, CHAR_T, CHAR_EOS},
+            {CHAR_S, CHAR_E, CHAR_T, CHAR_SPACE, CHAR_R, CHAR_I, CHAR_G, CHAR_H, CHAR_T, CHAR_EOS}
+        };
+        Text_GenerateFontHalfRowLookupTable(1,0,2);
+        for (unsigned i = 0; i < 4; ++i) {
+            FieldSurface label = {pixels + i * 64 * 16, 64, 16, {0,0,64,16}};
+            int x = (64 - measureCharsFont(FONT_SYSTEM,labels[i],12,1)) / 2;
+            for (unsigned n = 0; labels[i][n] != CHAR_EOS; ++n) {
+                const TextGlyph *glyph = Font_TryLoadGlyph(FONT_SYSTEM, labels[i][n]);
+                for (int y = 0; y < glyph->height; ++y) {
+                    for (int col = 0; col < glyph->width; ++col) {
+                        const unsigned value = tiled(glyph->gfx,2,col,y);
+                        if (value)
+                            fieldPut(label,x+col,15-y,value == 1 ? 0xfff8f8f8u : 0xff443e26u,255);
+                    }
+                }
+                x += glyph->width;
+            }
+        }
+        ready = 1;
+    }
+    return pixels;
+}
+#include "mining_art.inc"
 #include "dev_tools.inc"
 
 #include "wide_menu_view.inc"
+#include "town_map_paint.inc"
+#include "trainer_case_art.inc"
+#include "arcade_label.inc"
 
 #include "dev_room.inc"
+
+#include "ds_focus_label.inc"

@@ -2,6 +2,7 @@
 #include "pch/global_pch.h"
 #include <stdio.h>
 #include <string.h>
+#include "constants/narc.h"
 #include "bg_window.h"
 #include "brightness_controller.h"
 #include "font.h"
@@ -10,71 +11,109 @@
 #include "heap.h"
 #include "main.h"
 #include "mods/runtime.h"
+#include "narc.h"
 #include "render_window.h"
 #include "save_player.h"
 #include "screen_fade.h"
+#include "sound_playback.h"
 #include "string_gf.h"
 #include "system.h"
 #include "text.h"
+#include "res/graphics/options_menu/config_gra.naix"
 #include "first_run_settings.h"
 #include "vita_platform.h"
 
 #define SETUP_PATH "first-run.cfg"
 #define SETUP_HEAP HEAP_ID_OPTIONS_MENU
-#define FRAME_TILE 700
+
+/* Exact tile layout from engine/src/applications/options_menu.c */
+#define OPT_TITLE_BASE_TILE       10
+#define OPT_TITLE_WIDTH           30
+#define OPT_TITLE_HEIGHT          2
+#define OPT_ENTRIES_BASE_TILE     (OPT_TITLE_BASE_TILE + OPT_TITLE_WIDTH * OPT_TITLE_HEIGHT)
+#define OPT_ENTRIES_WIDTH         30
+#define OPT_ENTRIES_HEIGHT        14
+#define OPT_DESC_BASE_TILE        (OPT_ENTRIES_BASE_TILE + OPT_ENTRIES_WIDTH * OPT_ENTRIES_HEIGHT)
+#define OPT_DESC_WIDTH            27
+#define OPT_DESC_HEIGHT           4
+#define OPT_STD_WINDOW_BASE_TILE  (OPT_DESC_BASE_TILE + OPT_DESC_WIDTH * OPT_DESC_HEIGHT)
+#define OPT_MSG_BOX_BASE_TILE     (OPT_STD_WINDOW_BASE_TILE + 9)
+
+#define OPT_ROW_HEIGHT            16
+#define OPT_FIRST_ROW_Y           24
+#define OPT_CHOICES_X             128
+#define OPT_CHOICE_STEP           48
 
 extern const ApplicationManagerTemplate Unk_020F8AB4;
 static const ApplicationManagerTemplate sFirstRunTemplate;
-static const char *const sTextSpeeds[] = {"Normal", "Slow", "Fast", "Instant"};
+
+/* Display order SLOW / MID / FAST / INST -> stored choices[0] index {1, 0, 2, 3} */
+static const char *const sTextSpeedLabels[4] = {"SLOW", "MID", "FAST", "INST"};
+static const u8 sSpeedDisplayToChoice[4] = {1, 0, 2, 3};
+static const u8 sSpeedChoiceToDisplay[4] = {1, 0, 2, 3};
 
 typedef struct {
     const char *label;
-    uint32_t flag; /* 0 = Text Speed dropdown */
+    const char *desc1;
+    const char *desc2;
+    uint32_t flag; /* 0 = Text Speed */
 } SetupItem;
 
+typedef struct {
+    const char *title;
+    u8 start;
+    u8 count;
+} SetupPage;
+
 static const SetupItem sSetupItems[] = {
-    {"Text Speed",          0},
-    {"Controls",            VITANUM_QOL_CLASSIC_CONTROLS},
-    {"16:9 Widescreen 3D",  VITANUM_QOL_WIDESCREEN},
-    {"Reusable TMs",        VITANUM_QOL_REUSABLE_TMS},
+    /* Page 1: Core & Battle (5) */
+    {"TEXT SPEED",     "Changes how fast text prints",    "in dialogue and battles.",           0},
+    {"CONTROLS",       "VITA: Cross=A, Circle=B.",        "CLASSIC: Circle=A, Cross=B.",        VITANUM_QOL_CLASSIC_CONTROLS},
+    {"REUSABLE TMs",   "Technical Machines stay in your", "Bag after teaching a move.",         VITANUM_QOL_REUSABLE_TMS},
+    {"2x HP BAR",      "Doubles the speed of battle HP",  "and EXP bar animations.",            VITANUM_QOL_FAST_HP_BAR},
+    {"DECAP NAMES",    "Shows Pokemon and move names",    "in natural Title Case.",             VITANUM_QOL_DECAP_BATTLE_NAMES},
 
-    {"2x HP Bar Speed",     VITANUM_QOL_FAST_HP_BAR},
-    {"Decap Battle Names",  VITANUM_QOL_DECAP_BATTLE_NAMES},
-    {"Nature Stat Hints",   VITANUM_QOL_NATURE_HINTS},
-    {"BW2 Repel Prompt",    VITANUM_QOL_BW2_REPEL},
+    /* Page 2: Adventure QoL (5) */
+    {"NATURE HINTS",   "Highlights boosted and lowered",  "stats on the Summary screen.",       VITANUM_QOL_NATURE_HINTS},
+    {"BW2 REPEL",      "Prompts to use another Repel",    "right when the last one wears off.", VITANUM_QOL_BW2_REPEL},
+    {"BAG+BADGE HMs",  "Use field HMs with the Badge",    "and HM in Bag, no slot needed.",     VITANUM_QOL_BAG_HMS},
+    {"NO-TRADE EVOS",  "Lets trade-only evolutions work", "solo by level-up or item.",          VITANUM_QOL_NO_TRADE_EVOS},
+    {"FAST EGGS",      "Reduces Egg hatch cycles to 256", "steps for faster breeding.",         VITANUM_QOL_FAST_EGGS_256},
 
-    {"Bag+Badge HMs",       VITANUM_QOL_BAG_HMS},
-    {"Instant Honey Trees", VITANUM_QOL_INSTANT_HONEY},
-    {"No-Trade Evolutions", VITANUM_QOL_NO_TRADE_EVOS},
-    {"Instant Spiritomb",   VITANUM_QOL_INSTANT_SPIRITOMB},
+    /* Page 3: Encounters (5) */
+    {"INSTANT HONEY",  "Honey Trees attract wild Pokemon","immediately without waiting.",       VITANUM_QOL_INSTANT_HONEY},
+    {"100% FISHING",   "Fishing rods always hook a wild", "Pokemon on the first bite.",         VITANUM_QOL_FISHING_100},
+    {"FAST SPIRITOMB", "Unlocks the Hallowed Tower event","without Underground visits.",        VITANUM_QOL_INSTANT_SPIRITOMB},
+    {"RT.218 DITTO",   "Adds wild Ditto encounters to",   "Route 218 before National Dex.",     VITANUM_QOL_ROUTE218_DITTO},
+    {"D/P EXCLUSIVES", "Restores Diamond and Pearl wild", "exclusives across Sinnoh.",          VITANUM_QOL_DP_EXCLUSIVES},
 
-    {"100% Fishing Rate",   VITANUM_QOL_FISHING_100},
-    {"256-Step Egg Cycle",  VITANUM_QOL_FAST_EGGS_256},
-    {"Route 218 Ditto",     VITANUM_QOL_ROUTE218_DITTO},
-    {"D/P Exclusives",      VITANUM_QOL_DP_EXCLUSIVES},
-
-    {"Pal Park Free+Start", VITANUM_QOL_PAL_PARK_FREE},
-    {"Rowan Lab Starters",  VITANUM_QOL_ROWAN_STARTERS},
-    {"Eterna Fossil Trade", VITANUM_QOL_FOSSIL_TRADER},
-    {"Event Legendaries",   VITANUM_QOL_EVENT_LEGENDARIES},
+    /* Page 4: Unlocks & Events (4) */
+    {"PAL PARK FREE",  "Removes the 6-Pokemon limit and", "wait timer for Pal Park.",           VITANUM_QOL_PAL_PARK_FREE},
+    {"ROWAN STARTERS", "Receive the remaining Sinnoh",    "starters from Professor Rowan.",     VITANUM_QOL_ROWAN_STARTERS},
+    {"ETERNA FOSSILS", "Trade shards for Sinnoh and",     "classic fossils in Eterna City.",    VITANUM_QOL_FOSSIL_TRADER},
+    {"EVENT LEGENDS",  "Enables key items for Darkrai,",  "Shaymin, and Arceus events.",        VITANUM_QOL_EVENT_LEGENDARIES},
 };
-#define SETUP_ITEM_COUNT ((int)(sizeof(sSetupItems) / sizeof(sSetupItems[0])))
-#define SETUP_PAGE_SIZE 4
-#define SETUP_PAGE_COUNT ((SETUP_ITEM_COUNT + SETUP_PAGE_SIZE - 1) / SETUP_PAGE_SIZE)
+
+static const SetupPage sSetupPages[] = {
+    {"VITAnum Options",  0, 5},
+    {"VITAnum Options",  5, 5},
+    {"VITAnum Options", 10, 5},
+    {"VITAnum Options", 15, 4},
+};
+
+#define SETUP_PAGE_COUNT ((int)(sizeof(sSetupPages) / sizeof(sSetupPages[0])))
 
 typedef struct FirstRun {
     BgConfig *bg;
-    Window window;
+    void *nscrBuffer;
+    NNSG2dScreenData *tilemapData;
+    Window winTitle;
+    Window winEntries;
+    Window winDesc;
     VitanumFirstRunSettings settings;
-    int page, cursor, dropdown, option, previousScreen;
+    int page, cursor, previousScreen;
     BOOL saveError;
 } FirstRun;
-
-static int PageItemCount(int page)
-{
-    int rem = SETUP_ITEM_COUNT - page * SETUP_PAGE_SIZE;
-    return rem > SETUP_PAGE_SIZE ? SETUP_PAGE_SIZE : (rem > 0 ? rem : 0);
-}
 
 void Vitanum_SetClassicControls(int enabled)
 {
@@ -100,62 +139,183 @@ void Vitanum_ApplyFirstRunOptions(SaveData *save)
     }
 }
 
+const ApplicationManagerTemplate *Vitanum_OptionsMenuTemplate(void)
+{
+    return &sFirstRunTemplate;
+}
+
 const ApplicationManagerTemplate *Vitanum_StartMenuTemplate(SaveData *save)
 {
+    (void)save;
+    if (Vitanum_AutoTestEnabled()) return &Unk_020F8AB4;
     VitanumFirstRunSettings settings;
     if (Vitanum_ReadFirstRunSettings(SETUP_PATH, &settings)) {
         Vitanum_SetActiveQoLMask(settings.qolMask);
-        return &Unk_020F8AB4;
     }
-    if (!SaveData_DataExists(save))
-        return &sFirstRunTemplate;
     return &Unk_020F8AB4;
 }
 
-static void Print(FirstRun *menu, const char *text, int x, int y, BOOL selected)
+static void PrintText(Window *win, u8 font, const char *text, int x, int y, TextColor color)
 {
-    String *string = Mods_StringFromUtf8(text, SETUP_HEAP);
-    Text_AddPrinterWithParamsAndColor(&menu->window, FONT_SYSTEM, string, x, y,
-        TEXT_SPEED_NO_TRANSFER, selected ? TEXT_COLOR(3, 4, 15) : TEXT_COLOR(1, 2, 15), NULL);
-    String_Free(string);
+    String *str = Mods_StringFromUtf8(text, SETUP_HEAP);
+    Text_AddPrinterWithParamsAndColor(win, font, str, x, y, TEXT_SPEED_NO_TRANSFER, color, NULL);
+    String_Free(str);
 }
 
-static void Draw(FirstRun *menu)
+static void UpdateHighlightBar(FirstRun *menu)
 {
-    Window_FillTilemap(&menu->window, PIXEL_FILL(15));
-    if (menu->dropdown) {
-        Print(menu, "Text Speed", 4, 0, FALSE);
-        for (int i = 0; i < 4; ++i)
-            Print(menu, sTextSpeeds[i], 12, 28 + i * 24, menu->option == i);
-        Print(menu, "Back", 12, 132, FALSE);
+    Bg_ScheduleScroll(menu->bg, BG_LAYER_MAIN_0, BG_OFFSET_UPDATE_SET_Y,
+        -(OPT_FIRST_ROW_Y + menu->cursor * OPT_ROW_HEIGHT));
+}
+
+static void DrawTitle(FirstRun *menu)
+{
+    const TextColor titleCol = TEXT_COLOR(1, 2, 0);
+    Window_FillTilemap(&menu->winTitle, PIXEL_FILL(0));
+    PrintText(&menu->winTitle, FONT_SYSTEM, sSetupPages[menu->page].title, 2, 2, titleCol);
+
+    char hint[32];
+    snprintf(hint, sizeof(hint), "L/R: Page %d/%d", menu->page + 1, SETUP_PAGE_COUNT);
+    String *hintStr = Mods_StringFromUtf8(hint, SETUP_HEAP);
+    int hintW = Font_CalcStringWidth(FONT_SYSTEM, hintStr, 0);
+    Text_AddPrinterWithParamsAndColor(&menu->winTitle, FONT_SYSTEM, hintStr,
+        OPT_TITLE_WIDTH * 8 - hintW - 2, 2, TEXT_SPEED_NO_TRANSFER, titleCol, NULL);
+    String_Free(hintStr);
+    Window_CopyToVRAM(&menu->winTitle);
+}
+
+static void DrawDescription(FirstRun *menu)
+{
+    const SetupPage *pg = &sSetupPages[menu->page];
+    const char *line1, *line2;
+    if (menu->saveError) {
+        line1 = "Could not save settings file.";
+        line2 = "Press A on CONFIRM to retry.";
+    } else if (menu->cursor < pg->count) {
+        line1 = sSetupItems[pg->start + menu->cursor].desc1;
+        line2 = sSetupItems[pg->start + menu->cursor].desc2;
     } else {
-        char header[48];
-        snprintf(header, sizeof(header), "Setup (%d/%d)  L/R:Page", menu->page + 1, SETUP_PAGE_COUNT);
-        Print(menu, header, 4, 0, FALSE);
-        int count = PageItemCount(menu->page);
-        for (int i = 0; i < count; ++i) {
-            const SetupItem *item = &sSetupItems[menu->page * SETUP_PAGE_SIZE + i];
-            Print(menu, item->label, 4, 28 + i * 24, menu->cursor == i);
-            const char *val = item->flag == 0
-                ? sTextSpeeds[menu->settings.choices[0]]
-                : (item->flag == VITANUM_QOL_CLASSIC_CONTROLS
-                    ? ((menu->settings.qolMask & item->flag) ? "Classic(O=A)" : "Vita (X=A)")
-                    : ((menu->settings.qolMask & item->flag) ? "ON" : "OFF"));
-            Print(menu, val, 146, 28 + i * 24, menu->cursor == i);
-        }
-        Print(menu, menu->saveError ? "Save failed - retry" : "Continue (START)", 4, 132, menu->cursor == count);
+        line1 = "Save all VITAnum Options and";
+        line2 = "return to the title menu.";
     }
-    Window_CopyToVRAM(&menu->window);
+    Window_FillTilemap(&menu->winDesc, PIXEL_FILL(15));
+    PrintText(&menu->winDesc, FONT_MESSAGE, line1, 4, 0, TEXT_COLOR(1, 2, 15));
+    PrintText(&menu->winDesc, FONT_MESSAGE, line2, 4, 16, TEXT_COLOR(1, 2, 15));
+    Window_ScheduleCopyToVRAM(&menu->winDesc);
 }
 
-static void VBlank(void *data) { Bg_RunScheduledUpdates(((FirstRun *)data)->bg); }
+static void DrawEntryRowChoices(FirstRun *menu, int row)
+{
+    const SetupPage *pg = &sSetupPages[menu->page];
+    if (row < 0 || row >= pg->count) return;
+    const SetupItem *item = &sSetupItems[pg->start + row];
+    const TextColor darkGray = TEXT_COLOR(1, 2, 15);
+    const TextColor red = TEXT_COLOR(3, 4, 15);
+    const int y = row * OPT_ROW_HEIGHT;
+
+    Window_FillRectWithColor(&menu->winEntries, PIXEL_FILL(15), 104, y, OPT_ENTRIES_WIDTH * 8 - 104, OPT_ROW_HEIGHT);
+
+    if (item->flag == 0) {
+        u32 disp = sSpeedChoiceToDisplay[menu->settings.choices[0] & 3u];
+        int x = 104;
+        for (u32 i = 0; i < 4; ++i) {
+            String *s = Mods_StringFromUtf8(sTextSpeedLabels[i], SETUP_HEAP);
+            Text_AddPrinterWithParamsAndColor(&menu->winEntries, FONT_SYSTEM, s,
+                x, y, TEXT_SPEED_NO_TRANSFER, (i == disp) ? red : darkGray, NULL);
+            x += Font_CalcStringWidth(FONT_SYSTEM, s, 0) + 9;
+            String_Free(s);
+        }
+    } else if (item->flag == VITANUM_QOL_CLASSIC_CONTROLS) {
+        BOOL classic = (menu->settings.qolMask & item->flag) != 0;
+        PrintText(&menu->winEntries, FONT_SYSTEM, "VITA", OPT_CHOICES_X, y, classic ? darkGray : red);
+        PrintText(&menu->winEntries, FONT_SYSTEM, "CLASSIC", OPT_CHOICES_X + OPT_CHOICE_STEP, y, classic ? red : darkGray);
+    } else {
+        BOOL on = (menu->settings.qolMask & item->flag) != 0;
+        PrintText(&menu->winEntries, FONT_SYSTEM, "ON", OPT_CHOICES_X, y, on ? red : darkGray);
+        PrintText(&menu->winEntries, FONT_SYSTEM, "OFF", OPT_CHOICES_X + OPT_CHOICE_STEP, y, on ? darkGray : red);
+    }
+}
+
+static void DrawAllEntries(FirstRun *menu)
+{
+    const SetupPage *pg = &sSetupPages[menu->page];
+    const TextColor darkGray = TEXT_COLOR(1, 2, 15);
+    Window_FillTilemap(&menu->winEntries, PIXEL_FILL(15));
+
+    for (int i = 0; i < pg->count; ++i) {
+        const SetupItem *item = &sSetupItems[pg->start + i];
+        PrintText(&menu->winEntries, FONT_SYSTEM, item->label, 4, i * OPT_ROW_HEIGHT, darkGray);
+        DrawEntryRowChoices(menu, i);
+    }
+    PrintText(&menu->winEntries, FONT_SYSTEM, "CONFIRM", 4, pg->count * OPT_ROW_HEIGHT, darkGray);
+    Window_CopyToVRAM(&menu->winEntries);
+}
+
+static void RedrawPage(FirstRun *menu)
+{
+    DrawTitle(menu);
+    DrawAllEntries(menu);
+    DrawDescription(menu);
+    UpdateHighlightBar(menu);
+}
+
+static void VBlank(void *data)
+{
+    Bg_RunScheduledUpdates(((FirstRun *)data)->bg);
+}
+
+static void LoadOptionsGraphics(FirstRun *menu)
+{
+    NNSG2dCharacterData *charData;
+    NNSG2dPaletteData *palData;
+
+    NARC *narc = NARC_ctor(NARC_INDEX_GRAPHIC__CONFIG_GRA, SETUP_HEAP);
+
+    u32 sz = NARC_GetMemberSize(narc, tiles_NCGR);
+    void *buf = Heap_AllocAtEnd(SETUP_HEAP, sz);
+    NARC_ReadWholeMember(narc, tiles_NCGR, buf);
+    NNS_G2dGetUnpackedCharacterData(buf, &charData);
+    Bg_LoadTiles(menu->bg, BG_LAYER_MAIN_0, charData->pRawData, charData->szByte, 0);
+    Bg_LoadTiles(menu->bg, BG_LAYER_SUB_0, charData->pRawData, charData->szByte, 0);
+    Heap_Free(buf);
+
+    sz = NARC_GetMemberSize(narc, tiles_NCLR);
+    buf = Heap_AllocAtEnd(SETUP_HEAP, sz);
+    NARC_ReadWholeMember(narc, tiles_NCLR, buf);
+    NNS_G2dGetUnpackedPaletteData(buf, &palData);
+    Bg_LoadPalette(BG_LAYER_MAIN_0, palData->pRawData, PALETTE_SIZE_BYTES, 0);
+    Bg_LoadPalette(BG_LAYER_SUB_0, palData->pRawData, PALETTE_SIZE_BYTES, 0);
+    Heap_Free(buf);
+
+    sz = NARC_GetMemberSize(narc, tilemap_bin);
+    menu->nscrBuffer = Heap_Alloc(SETUP_HEAP, sz);
+    NARC_ReadWholeMember(narc, tilemap_bin, menu->nscrBuffer);
+    NNS_G2dGetUnpackedScreenData(menu->nscrBuffer, &menu->tilemapData);
+
+    NARC_dtor(narc);
+
+    Bg_FillTilemapRect(menu->bg, BG_LAYER_MAIN_2, 1, 0, 0, 32, 32, TILEMAP_FILL_VAL_INCLUDES_PALETTE);
+    Bg_FillTilemapRect(menu->bg, BG_LAYER_SUB_0, 1, 0, 0, 32, 32, TILEMAP_FILL_VAL_INCLUDES_PALETTE);
+    Bg_CopyRectToTilemapRect(menu->bg, BG_LAYER_MAIN_0, 0, 0, 32, 2,
+        menu->tilemapData->rawData, 0, 0,
+        menu->tilemapData->screenWidth / 8, menu->tilemapData->screenHeight / 8);
+
+    Bg_SetOffset(menu->bg, BG_LAYER_MAIN_0, BG_OFFSET_UPDATE_SET_Y, -OPT_FIRST_ROW_Y);
+    Bg_ScheduleTilemapTransfer(menu->bg, BG_LAYER_MAIN_2);
+    Bg_ScheduleTilemapTransfer(menu->bg, BG_LAYER_MAIN_0);
+    Bg_ScheduleTilemapTransfer(menu->bg, BG_LAYER_SUB_0);
+}
 
 static BOOL Init(ApplicationManager *app, int *state)
 {
     Heap_Create(HEAP_ID_APPLICATION, SETUP_HEAP, 0x28000);
     FirstRun *menu = ApplicationManager_NewData(app, sizeof(*menu), SETUP_HEAP);
     memset(menu, 0, sizeof(*menu));
+    if (!Vitanum_ReadFirstRunSettings(SETUP_PATH, &menu->settings)) {
+        menu->settings.qolMask = Vitanum_GetActiveQoLMask();
+    }
     menu->previousScreen = gSystem.whichScreenIs3D;
+
     SetVBlankCallback(NULL, NULL);
     DisableHBlank();
     GXLayers_DisableEngineALayers();
@@ -166,28 +326,80 @@ static BOOL Init(ApplicationManager *app, int *state)
     GXS_SetVisibleWnd(GX_WNDMASK_NONE);
     G2_BlendNone();
     G2S_BlendNone();
-    const GXBanks banks = {GX_VRAM_BG_128_A, GX_VRAM_BGEXTPLTT_NONE,
-        GX_VRAM_SUB_BG_128_C, GX_VRAM_SUB_BGEXTPLTT_NONE, GX_VRAM_OBJ_NONE,
-        GX_VRAM_OBJEXTPLTT_NONE, GX_VRAM_SUB_OBJ_NONE, GX_VRAM_SUB_OBJEXTPLTT_NONE,
-        GX_VRAM_TEX_NONE, GX_VRAM_TEXPLTT_NONE};
+
+    const GXBanks banks = {
+        GX_VRAM_BG_128_A, GX_VRAM_BGEXTPLTT_NONE,
+        GX_VRAM_SUB_BG_128_C, GX_VRAM_SUB_BGEXTPLTT_NONE,
+        GX_VRAM_OBJ_NONE, GX_VRAM_OBJEXTPLTT_NONE,
+        GX_VRAM_SUB_OBJ_NONE, GX_VRAM_SUB_OBJEXTPLTT_NONE,
+        GX_VRAM_TEX_NONE, GX_VRAM_TEXPLTT_NONE,
+    };
     GXLayers_SetBanks(&banks);
+
     const GraphicsModes modes = {GX_DISPMODE_GRAPHICS, GX_BGMODE_0, GX_BGMODE_0, GX_BG0_AS_2D};
     SetAllGraphicsModes(&modes);
+
     menu->bg = BgConfig_New(SETUP_HEAP);
-    const BgTemplate bg = {.bufferSize=0x800, .screenSize=BG_SCREEN_SIZE_256x256,
-        .colorMode=GX_BG_COLORMODE_16, .screenBase=GX_BG_SCRBASE_0x0000,
-        .charBase=GX_BG_CHARBASE_0x10000, .bgExtPltt=GX_BG_EXTPLTT_01, .priority=1};
-    Bg_InitFromTemplate(menu->bg, BG_LAYER_MAIN_0, &bg, BG_TYPE_STATIC);
-    Bg_ClearTilemap(menu->bg, BG_LAYER_MAIN_0);
+    static const BgTemplate bgTemplates[4] = {
+        { /* BG_LAYER_MAIN_0: sliding highlight bar (priority 1) */
+            .bufferSize = 0x800, .screenSize = BG_SCREEN_SIZE_256x256,
+            .colorMode = GX_BG_COLORMODE_16, .screenBase = GX_BG_SCRBASE_0xf800,
+            .charBase = GX_BG_CHARBASE_0x00000, .bgExtPltt = GX_BG_EXTPLTT_01, .priority = 1,
+        },
+        { /* BG_LAYER_MAIN_1: title, entries, description windows (priority 2) */
+            .bufferSize = 0x800, .screenSize = BG_SCREEN_SIZE_256x256,
+            .colorMode = GX_BG_COLORMODE_16, .screenBase = GX_BG_SCRBASE_0xf000,
+            .charBase = GX_BG_CHARBASE_0x00000, .bgExtPltt = GX_BG_EXTPLTT_01, .priority = 2,
+        },
+        { /* BG_LAYER_MAIN_2: Platinum options tile-1 backdrop (priority 3) */
+            .bufferSize = 0x800, .screenSize = BG_SCREEN_SIZE_256x256,
+            .colorMode = GX_BG_COLORMODE_16, .screenBase = GX_BG_SCRBASE_0xe800,
+            .charBase = GX_BG_CHARBASE_0x00000, .bgExtPltt = GX_BG_EXTPLTT_01, .priority = 3,
+        },
+        { /* BG_LAYER_SUB_0: matching sub-screen backdrop (priority 0) */
+            .bufferSize = 0x800, .screenSize = BG_SCREEN_SIZE_256x256,
+            .colorMode = GX_BG_COLORMODE_16, .screenBase = GX_BG_SCRBASE_0xf800,
+            .charBase = GX_BG_CHARBASE_0x00000, .bgExtPltt = GX_BG_EXTPLTT_01, .priority = 0,
+        },
+    };
+    static const int sLayers[4] = {BG_LAYER_MAIN_0, BG_LAYER_MAIN_1, BG_LAYER_MAIN_2, BG_LAYER_SUB_0};
+    for (int i = 0; i < 4; ++i) {
+        Bg_InitFromTemplate(menu->bg, sLayers[i], &bgTemplates[i], BG_TYPE_STATIC);
+        Bg_ClearTilemap(menu->bg, sLayers[i]);
+    }
     Bg_ClearTilesRange(BG_LAYER_MAIN_0, 32, 0, SETUP_HEAP);
-    Bg_MaskPalette(BG_LAYER_MAIN_0, GX_RGB(12, 12, 31));
-    LoadStandardWindowGraphics(menu->bg, BG_LAYER_MAIN_0, FRAME_TILE, 14, STANDARD_WINDOW_SYSTEM, SETUP_HEAP);
+    Bg_ClearTilesRange(BG_LAYER_SUB_0, 32, 0, SETUP_HEAP);
+
+    LoadOptionsGraphics(menu);
+
+    Window_Add(menu->bg, &menu->winTitle, BG_LAYER_MAIN_1, 1, 0,
+        OPT_TITLE_WIDTH, OPT_TITLE_HEIGHT, 13, OPT_TITLE_BASE_TILE);
+    Window_Add(menu->bg, &menu->winEntries, BG_LAYER_MAIN_1, 1, 3,
+        OPT_ENTRIES_WIDTH, OPT_ENTRIES_HEIGHT, 13, OPT_ENTRIES_BASE_TILE);
+    Window_Add(menu->bg, &menu->winDesc, BG_LAYER_MAIN_1, 2, 19,
+        OPT_DESC_WIDTH, OPT_DESC_HEIGHT, 12, OPT_DESC_BASE_TILE);
+
+    LoadStandardWindowGraphics(menu->bg, BG_LAYER_MAIN_1, OPT_STD_WINDOW_BASE_TILE, 14, STANDARD_WINDOW_SYSTEM, SETUP_HEAP);
+    LoadMessageBoxGraphics(menu->bg, BG_LAYER_MAIN_1, OPT_MSG_BOX_BASE_TILE, 15, 0, SETUP_HEAP);
     Font_LoadTextPalette(PAL_LOAD_MAIN_BG, PLTT_OFFSET(13), SETUP_HEAP);
+    Font_LoadTextPalette(PAL_LOAD_SUB_BG, PLTT_OFFSET(13), SETUP_HEAP);
+    Font_LoadScreenIndicatorsPalette(PAL_LOAD_MAIN_BG, PLTT_OFFSET(12), SETUP_HEAP);
+    Font_LoadScreenIndicatorsPalette(PAL_LOAD_SUB_BG, PLTT_OFFSET(12), SETUP_HEAP);
+
     Text_ResetAllPrinters();
-    Window_Add(menu->bg, &menu->window, BG_LAYER_MAIN_0, 2, 2, 28, 20, 13, 1);
-    Window_DrawStandardFrame(&menu->window, TRUE, FRAME_TILE, 14);
-    Draw(menu);
+    Window_FillTilemap(&menu->winTitle, PIXEL_FILL(0));
+    Window_FillTilemap(&menu->winEntries, PIXEL_FILL(15));
+    Window_FillTilemap(&menu->winDesc, PIXEL_FILL(15));
+    Window_DrawStandardFrame(&menu->winEntries, TRUE, OPT_STD_WINDOW_BASE_TILE, 14);
+    Window_DrawMessageBoxWithScrollCursor(&menu->winDesc, TRUE, OPT_MSG_BOX_BASE_TILE, 15);
+
+    RedrawPage(menu);
+
     Bg_ToggleLayer(BG_LAYER_MAIN_0, TRUE);
+    Bg_ToggleLayer(BG_LAYER_MAIN_1, TRUE);
+    Bg_ToggleLayer(BG_LAYER_MAIN_2, TRUE);
+    Bg_ToggleLayer(BG_LAYER_SUB_0, TRUE);
+
     gSystem.whichScreenIs3D = DS_SCREEN_SUB;
     GXLayers_SwapDisplay();
     Vitanum_SetFirstRunScreen(TRUE);
@@ -200,9 +412,27 @@ static BOOL Init(ApplicationManager *app, int *state)
         | GX_BLEND_PLANEMASK_BG2 | GX_BLEND_PLANEMASK_BG3 | GX_BLEND_PLANEMASK_OBJ
         | GX_BLEND_PLANEMASK_BD, BRIGHTNESS_BOTH_SCREENS);
     StartScreenFade(FADE_BOTH_SCREENS, FADE_TYPE_BRIGHTNESS_IN, FADE_TYPE_BRIGHTNESS_IN, COLOR_BLACK, 6, 1, SETUP_HEAP);
-    Vitanum_Log("first-run setup opened: text speed and three placeholders");
+    Vitanum_Log("first-run setup opened: native Platinum options layout");
     *state = 0;
     return TRUE;
+}
+
+static void AdjustRowValue(FirstRun *menu, int row, int dir)
+{
+    const SetupPage *pg = &sSetupPages[menu->page];
+    if (row < 0 || row >= pg->count) return;
+    const SetupItem *item = &sSetupItems[pg->start + row];
+    if (item->flag == 0) {
+        u32 disp = sSpeedChoiceToDisplay[menu->settings.choices[0] & 3u];
+        disp = (disp + 4u + (u32)(dir < 0 ? 3 : 1)) & 3u;
+        menu->settings.choices[0] = sSpeedDisplayToChoice[disp];
+    } else {
+        menu->settings.qolMask ^= item->flag;
+    }
+    menu->saveError = FALSE;
+    DrawEntryRowChoices(menu, row);
+    Window_CopyToVRAM(&menu->winEntries);
+    Sound_PlayEffect(SE_CONFIRM_sseq_3);
 }
 
 static BOOL Main(ApplicationManager *app, int *state)
@@ -210,74 +440,81 @@ static BOOL Main(ApplicationManager *app, int *state)
     FirstRun *menu = ApplicationManager_Data(app);
     if (!IsScreenFadeDone()) return FALSE;
     if (*state == 1) return TRUE;
-    int count = PageItemCount(menu->page);
-    int move = JOY_NEW(PAD_KEY_DOWN) ? 1 : JOY_NEW(PAD_KEY_UP) ? -1 : 0;
+
+    const SetupPage *pg = &sSetupPages[menu->page];
+    const int count = pg->count;
     int pageMove = 0;
-    if (!menu->dropdown) {
-        if (JOY_NEW(PAD_KEY_RIGHT) || JOY_NEW(PAD_BUTTON_R)) pageMove = 1;
-        else if (JOY_NEW(PAD_KEY_LEFT) || JOY_NEW(PAD_BUTTON_L)) pageMove = -1;
-    }
+    if (gSystem.pressedKeysRaw & PAD_BUTTON_R) pageMove = 1;
+    else if (gSystem.pressedKeysRaw & PAD_BUTTON_L) pageMove = -1;
+
+    int move = JOY_NEW(PAD_KEY_DOWN) ? 1 : JOY_NEW(PAD_KEY_UP) ? -1 : 0;
+    int valueDir = JOY_NEW(PAD_KEY_RIGHT) ? 1 : JOY_NEW(PAD_KEY_LEFT) ? -1 : 0;
     BOOL accept = JOY_NEW(PAD_BUTTON_A);
-    BOOL finish = !menu->dropdown && JOY_NEW(PAD_BUTTON_START);
-    if (gSystem.touchPressed && gSystem.touchX >= 16 && gSystem.touchX < 240) {
-        int y = gSystem.touchY - 16;
-        if (!menu->dropdown && y >= 0 && y < 24) {
+    BOOL finish = JOY_NEW(PAD_BUTTON_START) || JOY_NEW(PAD_BUTTON_B);
+
+    if (gSystem.touchPressed) {
+        if (gSystem.touchY < 20) {
             pageMove = (gSystem.touchX < 128) ? -1 : 1;
-        } else if (y >= 28 && y < 28 + (menu->dropdown ? 4 : count) * 24) {
-            int row = (y - 28) / 24;
-            if (menu->dropdown) menu->option = row;
-            else menu->cursor = row;
-            accept = TRUE;
-        } else if (y >= 128 && y < 160) {
-            if (menu->dropdown) { menu->dropdown = FALSE; Draw(menu); return FALSE; }
-            menu->cursor = count;
-            accept = TRUE;
+        } else if (gSystem.touchX >= 8 && gSystem.touchX < 248 && gSystem.touchY >= OPT_FIRST_ROW_Y) {
+            int row = (gSystem.touchY - OPT_FIRST_ROW_Y) / OPT_ROW_HEIGHT;
+            if (row >= 0 && row <= count) {
+                BOOL sameRow = (menu->cursor == row);
+                menu->cursor = row;
+                UpdateHighlightBar(menu);
+                DrawDescription(menu);
+                if (row == count) {
+                    accept = TRUE;
+                } else if (sameRow || gSystem.touchX >= 112) {
+                    valueDir = 1;
+                } else {
+                    Sound_PlayEffect(SE_CONFIRM_sseq_3);
+                }
+            }
         }
     }
+
     if (pageMove) {
         menu->page = (menu->page + pageMove + SETUP_PAGE_COUNT) % SETUP_PAGE_COUNT;
-        count = PageItemCount(menu->page);
-        if (menu->cursor > count) menu->cursor = count;
-        Draw(menu);
+        menu->cursor = 0;
+        menu->saveError = FALSE;
+        RedrawPage(menu);
+        Sound_PlayEffect(SE_CONFIRM_sseq_3);
         return FALSE;
     }
-    if (!menu->dropdown && JOY_NEW(PAD_BUTTON_SELECT)) {
+
+    if (JOY_NEW(PAD_BUTTON_SELECT)) {
         uint32_t pageMask = 0;
-        for (int i = 0; i < count; ++i) pageMask |= sSetupItems[menu->page * SETUP_PAGE_SIZE + i].flag;
+        for (int i = 0; i < count; ++i) pageMask |= sSetupItems[pg->start + i].flag;
         if (pageMask) {
             if ((menu->settings.qolMask & pageMask) == pageMask) menu->settings.qolMask &= ~pageMask;
             else menu->settings.qolMask |= pageMask;
-            Draw(menu);
+            menu->saveError = FALSE;
+            DrawAllEntries(menu);
+            Sound_PlayEffect(SE_CONFIRM_sseq_3);
         }
         return FALSE;
     }
+
     if (move) {
-        if (menu->dropdown) menu->option = (menu->option + move + 4) % 4;
-        else menu->cursor = (menu->cursor + move + count + 1) % (count + 1);
-        Draw(menu);
+        menu->cursor = (menu->cursor + move + count + 1) % (count + 1);
+        menu->saveError = FALSE;
+        UpdateHighlightBar(menu);
+        DrawDescription(menu);
+        Sound_PlayEffect(SE_CONFIRM_sseq_3);
     }
-    if (menu->dropdown) {
-        if (accept) {
-            menu->settings.choices[0] = menu->option;
-            menu->dropdown = FALSE;
-            Draw(menu);
-        } else if (JOY_NEW(PAD_BUTTON_B)) { menu->dropdown = FALSE; Draw(menu); }
+
+    if (valueDir && menu->cursor < count) {
+        AdjustRowValue(menu, menu->cursor, valueDir);
     } else if (accept && menu->cursor < count) {
-        const SetupItem *item = &sSetupItems[menu->page * SETUP_PAGE_SIZE + menu->cursor];
-        if (item->flag == 0) {
-            menu->dropdown = TRUE;
-            menu->option = menu->settings.choices[0];
-        } else {
-            menu->settings.qolMask ^= item->flag;
-        }
-        Draw(menu);
+        AdjustRowValue(menu, menu->cursor, 1);
     } else if (finish || (accept && menu->cursor == count)) {
         if (!Vitanum_WriteFirstRunSettings(SETUP_PATH, &menu->settings)) {
             menu->saveError = TRUE;
-            Draw(menu);
+            DrawDescription(menu);
             return FALSE;
         }
         Vitanum_ApplyFirstRunOptions(((ApplicationArgs *)ApplicationManager_Args(app))->saveData);
+        Sound_PlayEffect(SEQ_SE_DP_SAVE_sseq);
         StartScreenFade(FADE_BOTH_SCREENS, FADE_TYPE_BRIGHTNESS_OUT, FADE_TYPE_BRIGHTNESS_OUT, COLOR_BLACK, 6, 1, SETUP_HEAP);
         *state = 1;
     }
@@ -286,11 +523,26 @@ static BOOL Main(ApplicationManager *app, int *state)
 
 static BOOL Exit(ApplicationManager *app, int *state)
 {
+    (void)state;
     FirstRun *menu = ApplicationManager_Data(app);
     SetVBlankCallback(NULL, NULL);
-    Window_Remove(&menu->window);
-    Bg_ToggleLayer(BG_LAYER_MAIN_0, FALSE);
-    Bg_FreeTilemapBuffer(menu->bg, BG_LAYER_MAIN_0);
+    Window_EraseStandardFrame(&menu->winEntries, FALSE);
+    Window_EraseMessageBox(&menu->winDesc, FALSE);
+    Window_ClearAndCopyToVRAM(&menu->winTitle);
+    Window_ClearAndCopyToVRAM(&menu->winEntries);
+    Window_ClearAndCopyToVRAM(&menu->winDesc);
+    Window_Remove(&menu->winDesc);
+    Window_Remove(&menu->winEntries);
+    Window_Remove(&menu->winTitle);
+
+    static const int sLayers[4] = {BG_LAYER_MAIN_0, BG_LAYER_MAIN_1, BG_LAYER_MAIN_2, BG_LAYER_SUB_0};
+    for (int i = 0; i < 4; ++i) {
+        Bg_ClearTilemap(menu->bg, sLayers[i]);
+        Bg_ToggleLayer(sLayers[i], FALSE);
+        Bg_FreeTilemapBuffer(menu->bg, sLayers[i]);
+    }
+    if (menu->nscrBuffer) Heap_Free(menu->nscrBuffer);
+    MI_CpuClear32((void *)(uintptr_t)HW_BG_VRAM, 0x20000);
     Heap_Free(menu->bg);
     gSystem.whichScreenIs3D = menu->previousScreen;
     GXLayers_SwapDisplay();

@@ -1,9 +1,52 @@
 diff --git a/libraries/sim/src/sim_g2.cpp b/libraries/sim/src/sim_g2.cpp
-index 081b23af31e712f1b33bd5d50bcb98a5a336bac2..a13208c7d7408362e77b3884c13c8bc47db41140 100644
+index 081b23af31e712f1b33bd5d50bcb98a5a336bac2..bc9527021eb824c0456cc427f84670330be72f87 100644
 --- a/libraries/sim/src/sim_g2.cpp
 +++ b/libraries/sim/src/sim_g2.cpp
-@@ -223,6 +223,15 @@
-   WriteRasterRegisters(rasterSaved);
+@@ -68,6 +68,15 @@ static s32 bgAffineY[4];
+ struct RasterRegisters { u32 values[62]; };
+ static RasterRegisters rasterLines[192], rasterSaved;
+ static bool rasterActive;
++static bool rasterUniform;
++static inline u32 G2_Rgb15ToRgba32(u16 c) {
++  const u32 r = (c & 0x1Fu) * 7u;
++  const u32 g = ((c >> 5) & 0x1Fu) * 7u;
++  const u32 b = ((c >> 10) & 0x1Fu) * 7u;
++  return r | (g << 8) | (b << 16) | 0xFF000000u;
++}
++static u32 s_g2BgPal32[256];
++static bool s_g2BgPalValid = false;
+ static void ReadRasterRegisters(RasterRegisters &r) {
+   r.values[0] = s_reg_GX_DISPCNT;
+   r.values[1] = s_reg_GXS_DB_DISPCNT;
+@@ -201,6 +210,7 @@ void G2SIM_BeginRaster(void) {
+   ReadRasterRegisters(rasterSaved);
+   const u16 savedCount = s_reg_GX_VCOUNT;
+   const u16 savedStatus = s_reg_GX_DISPSTAT;
++  bool anyDiff = false;
+   for (int line = 0; line < 192; ++line) {
+     // HBlank handlers prepare the following visible line. Prime line zero
+     // from line 191, just as the original callbacks' wraparound expects.
+@@ -210,19 +220,31 @@ void G2SIM_BeginRaster(void) {
+       OS_IRQTable[OS_IE_H_BLANK - 1]();
+     MIi_SIM_RunHBlankDMA(line);
+     ReadRasterRegisters(rasterLines[line]);
++    if (!anyDiff && memcmp(&rasterLines[line], &rasterSaved, sizeof(RasterRegisters)) != 0)
++      anyDiff = true;
+   }
+   s_reg_GX_VCOUNT = savedCount;
+   s_reg_GX_DISPSTAT = savedStatus;
+-  WriteRasterRegisters(rasterSaved);
++  if (anyDiff) WriteRasterRegisters(rasterSaved);
++  rasterUniform = !anyDiff;
+   rasterActive = true;
+ }
+ void G2SIM_ApplyRasterLine(u32 line) {
+-  if (rasterActive) WriteRasterRegisters(rasterLines[line]);
++  if (rasterActive && !rasterUniform) WriteRasterRegisters(rasterLines[line]);
+ }
+ void G2SIM_EndRaster(void) {
+-  WriteRasterRegisters(rasterSaved);
++  if (!rasterUniform) WriteRasterRegisters(rasterSaved);
    rasterActive = false;
  }
 +#ifdef SDK_BUILD_VITA
@@ -18,7 +61,474 @@ index 081b23af31e712f1b33bd5d50bcb98a5a336bac2..a13208c7d7408362e77b3884c13c8bc4
  static bool WindowContains(u16 bounds, int coordinate) {
    int start = bounds >> 8, end = bounds & 255;
    return start <= end ? coordinate >= start && coordinate < end
-@@ -2335,3 +2344,42 @@
+@@ -289,6 +311,12 @@ void G2SIM_DrawBG(u8 bgNum, u8 bgMode, u8 bg03D, u8 isSub) {
+     return;
+   }
+ 
++  {
++    const u16 *srcPal = isSub ? (const u16 *)&s_HW_DB_BG_PLTT[0] : (const u16 *)&s_HW_BG_PLTT[0];
++    for (int p = 0; p < 256; ++p) s_g2BgPal32[p] = G2_Rgb15ToRgba32(srcPal[p]);
++    s_g2BgPalValid = true;
++  }
++
+   switch (bgNum) {
+   case 0:
+     // BG0
+@@ -435,6 +463,7 @@ void G2SIM_DrawBG(u8 bgNum, u8 bgMode, u8 bg03D, u8 isSub) {
+     // Invalid bg
+     break;
+   }
++  s_g2BgPalValid = false;
+ 
+   u8 *bgTexBuf;
+   if (isSub) {
+@@ -530,24 +559,24 @@ void G2SIM_DrawOBJ(u32 line, u8 isSub, int bgnum) {
+ #ifdef SDK_TRACY_ENABLE
+   TracyCZone(ctx, 1);
+ #endif
++  u32 previousLine[330];
++  const int oamLineW = (s_vitanumWideOAMPass && !isSub) ? 330 : 256;
++  u32 *const curObjLine = (s_vitanumWideOAMPass && !isSub) ? s_vitanumWideOBJLine : OBJLine[isSub];
+   for (int sprnum = 127; sprnum >= 0; sprnum--) {
+     u16 *attrib = &oam[sprnum * 4];
+-
+-    if ((attrib[2] & 0x0C00) != bgnum) {
++    const u16 a0 = attrib[0];
++    if ((a0 & 0x0300u) == 0x0200u || (attrib[2] & 0x0C00) != bgnum) {
+       continue;
+     }
+     /* Hide Platinum's DS bottom-screen "look down" prompt arrow sprite at bottom-right (y>=132, x=200..255) during widescreen battles */
+     if (s_vitanumWideOAMPass && !isSub) {
+-      int aY = (int)(attrib[0] & 0xFFu);
++      int aY = (int)(a0 & 0xFFu);
+       int aX = (int)(attrib[1] & 0x1FFu);
+       if (aY >= 132 && aY < 160 && aX >= 200 && aX <= 255) continue;
+     }
+-    u8 iswin = (((attrib[0] >> 10) & 0x3) == 2);
++    u8 iswin = (((a0 >> 10) & 0x3) == 2);
+ 
+-    u32 previousLine[330];
+-    const int oamLineW = (s_vitanumWideOAMPass && !isSub) ? 330 : 256;
+-    u32 *curObjLine = (s_vitanumWideOAMPass && !isSub) ? s_vitanumWideOBJLine : OBJLine[isSub];
+-    bool mosaicEnabled = (attrib[0] & 0x1000) && !iswin;
++    bool mosaicEnabled = (a0 & 0x1000) && !iswin;
+     int mosaicLeft = 0, mosaicRight = 0;
+     u32 sprline = line;
+     if ((attrib[0] & 0x1000) && !iswin) {
+@@ -801,54 +830,61 @@ static void DrawBGLine_Text(u32 line, u32 bgnum, u8 mosaic, u8 isSub) {
+     tilemapaddr += ((yoff & 0xF8) << 3);
+   }
+ 
+-  u16 curtile;
++  u16 curtile = 0;
+ 
+-  u32 pixelsaddr;
++  u32 pixelsaddr = 0;
++  const BOOL topScreen = dispSel ? !isSub : isSub;
++  u32 *const dstRow = (u32 *)pixelBuf +
++      (size_t)(topScreen ? ((SIM_NDS_SCREEN_HEIGHT * 2) - 1 - line)
++                         : ((SIM_NDS_SCREEN_HEIGHT * 2) - 1 - (line + SIM_NDS_SCREEN_HEIGHT))) * SIM_NDS_SCREEN_WIDTH;
++  bool linePlotted = false;
+ 
+   if (bgcnt & 0x0080) {
+     // 256 color
+-    // preload shit as needed
+-    if ((xoff & 0x7) || mosaic) {
+-      curtile = *(u16 *)&bgvram[((tilemapaddr + ((xoff & 0xF8) >> 2) +
+-                                  ((xoff & widexmask) << 3))) &
+-                                bgvrammask];
+-      if (extpal) {
+-        const u32 PaletteSize = 256 * 2;
+-        const u32 SlotSize = PaletteSize * 16;
+-
+-        if (isSub) {
+-          curpal =
+-              (u16 *)(getBgExtPlttVramBank(isSub) + (extpalslot * SlotSize) +
+-                      ((curtile >> 12) * PaletteSize));
++    if (!mosaic && !extpal && s_g2BgPalValid) {
++      const u32 *const pal32 = s_g2BgPal32;
++      for (i = 0; i < 256;) {
++        const u32 tx0 = xoff & 7u;
++        curtile = *(u16 *)&bgvram[(tilemapaddr + ((xoff & 0xF8u) >> 2) +
++                                   ((xoff & widexmask) << 3)) & bgvrammask];
++        pixelsaddr = tilesetaddr + ((curtile & 0x03FFu) << 6) +
++            (((curtile & 0x0800u) ? (7u - (yoff & 7u)) : (yoff & 7u)) << 3);
++        const u32 a = pixelsaddr & bgvrammask;
++        const u32 span = (8u - tx0 < 256u - i) ? (8u - tx0) : (256u - i);
++        if (span == 8u && a + 7u <= bgvrammask) {
++          u32 w0, w1;
++          memcpy(&w0, &bgvram[a], 4);
++          memcpy(&w1, &bgvram[a + 4], 4);
++          if (w0 | w1) {
++            const u8 *trow = &bgvram[a];
++            if (curtile & 0x0400u) {
++              for (u32 k = 0; k < 8u; ++k) {
++                u8 c = trow[7u - k];
++                if (c) dstRow[i + k] = pal32[c];
++              }
++            } else {
++              for (u32 k = 0; k < 8u; ++k) {
++                u8 c = trow[k];
++                if (c) dstRow[i + k] = pal32[c];
++              }
++            }
++            linePlotted = true;
++          }
+         } else {
+-          curpal = (u16 *)getBgExtPlttVramBank(isSub);
++          for (u32 k = 0; k < span; ++k) {
++            u32 tx = (curtile & 0x0400u) ? (7u - (tx0 + k)) : (tx0 + k);
++            u8 c = bgvram[(pixelsaddr + tx) & bgvrammask];
++            if (c) { dstRow[i + k] = pal32[c]; linePlotted = true; }
++          }
+         }
+-      } else {
+-        curpal = pal;
++        i += span;
++        xoff += span;
+       }
+-      pixelsaddr =
+-          tilesetaddr + ((curtile & 0x03FF) << 6) +
+-          (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 3);
+-    }
+-
+-    if (mosaic) {
+-      lastxpos = xoff;
+-    }
+-
+-    for (i = 0; i < 256; i++) {
+-      u32 xpos;
+-      if (mosaic) {
+-        xpos = xoff - s_mosaicTable[7][i];
+-      } else {
+-        xpos = xoff;
+-      }
+-
+-      if ((!mosaic && (!(xpos & 0x7))) ||
+-          (mosaic && ((xpos >> 3) != (lastxpos >> 3)))) {
+-        curtile = *(u16 *)&bgvram[(tilemapaddr + ((xpos & 0xF8) >> 2) +
+-                                   ((xpos & widexmask) << 3)) &
++    } else {
++      if ((xoff & 0x7) || mosaic) {
++        curtile = *(u16 *)&bgvram[((tilemapaddr + ((xoff & 0xF8) >> 2) +
++                                    ((xoff & widexmask) << 3))) &
+                                   bgvrammask];
+-
+         if (extpal) {
+           const u32 PaletteSize = 256 * 2;
+           const u32 SlotSize = PaletteSize * 16;
+@@ -863,43 +899,149 @@ static void DrawBGLine_Text(u32 line, u32 bgnum, u8 mosaic, u8 isSub) {
+         } else {
+           curpal = pal;
+         }
+-
+         pixelsaddr =
+             tilesetaddr + ((curtile & 0x03FF) << 6) +
+             (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 3);
++      }
+ 
+-        if (!mosaic && i <= 248) {
+-          u32 a = pixelsaddr & bgvrammask;
+-          if (a + 7 <= bgvrammask &&
+-              *(const u32 *)&bgvram[a] == 0 && *(const u32 *)&bgvram[a + 4] == 0) {
+-            xoff += 8;
+-            i += 7;
+-            continue;
+-          }
+-        }
++      if (mosaic) {
++        lastxpos = xoff;
++      }
+ 
++      for (i = 0; i < 256; i++) {
++        u32 xpos;
+         if (mosaic) {
+-          lastxpos = xpos;
++          xpos = xoff - s_mosaicTable[7][i];
++        } else {
++          xpos = xoff;
+         }
+-      }
+ 
+-      {
+-        u32 tilexoff = (curtile & 0x0400) ? (7 - (xpos & 0x7)) : (xpos & 0x7);
+-        color = bgvram[(pixelsaddr + tilexoff) & bgvrammask];
+-        if (color) {
+-          u8 r;
+-          u8 g;
+-          u8 b;
+-          SIM_u16ToRGB(curpal[color], &r, &g, &b);
+-          G2SIM_PlotPixel(pixelBuf, r, g, b, i, line, isSub);
++        if ((!mosaic && (!(xpos & 0x7))) ||
++            (mosaic && ((xpos >> 3) != (lastxpos >> 3)))) {
++          curtile = *(u16 *)&bgvram[(tilemapaddr + ((xpos & 0xF8) >> 2) +
++                                     ((xpos & widexmask) << 3)) &
++                                    bgvrammask];
++
++          if (extpal) {
++            const u32 PaletteSize = 256 * 2;
++            const u32 SlotSize = PaletteSize * 16;
++
++            if (isSub) {
++              curpal =
++                  (u16 *)(getBgExtPlttVramBank(isSub) + (extpalslot * SlotSize) +
++                          ((curtile >> 12) * PaletteSize));
++            } else {
++              curpal = (u16 *)getBgExtPlttVramBank(isSub);
++            }
++          } else {
++            curpal = pal;
++          }
++
++          pixelsaddr =
++              tilesetaddr + ((curtile & 0x03FF) << 6) +
++              (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 3);
++
++          if (!mosaic && i <= 248) {
++            u32 a = pixelsaddr & bgvrammask;
++            if (a + 7 <= bgvrammask &&
++                *(const u32 *)&bgvram[a] == 0 && *(const u32 *)&bgvram[a + 4] == 0) {
++              xoff += 8;
++              i += 7;
++              continue;
++            }
++          }
++
++          if (mosaic) {
++            lastxpos = xpos;
++          }
+         }
+-      }
+ 
+-      xoff++;
++        {
++          u32 tilexoff = (curtile & 0x0400) ? (7 - (xpos & 0x7)) : (xpos & 0x7);
++          color = bgvram[(pixelsaddr + tilexoff) & bgvrammask];
++          if (color) {
++            dstRow[i] = G2_Rgb15ToRgba32(curpal[color]);
++            linePlotted = true;
++          }
++        }
++
++        xoff++;
++      }
+     }
+   } else {
+     // 16 color
+-    if ((xoff & 0x7) || mosaic) {
++    if (!mosaic) {
++      const u32 *const pal32 = s_g2BgPalValid ? s_g2BgPal32 : NULL;
++      for (i = 0; i < 256;) {
++        const u32 tx0 = xoff & 7u;
++        curtile = *(u16 *)&bgvram[(tilemapaddr + ((xoff & 0xF8u) >> 2) +
++                                   ((xoff & widexmask) << 3)) & bgvrammask];
++        pixelsaddr = tilesetaddr + ((curtile & 0x03FFu) << 5) +
++            (((curtile & 0x0800u) ? (7u - (yoff & 7u)) : (yoff & 7u)) << 2);
++        const u32 a = pixelsaddr & bgvrammask;
++        const u32 span = (8u - tx0 < 256u - i) ? (8u - tx0) : (256u - i);
++        if (span == 8u && a + 3u <= bgvrammask) {
++          u32 row4;
++          memcpy(&row4, &bgvram[a], 4);
++          if (row4) {
++            const u32 palOff = (curtile & 0xF000u) >> 8;
++            if (pal32) {
++              const u32 *p16 = pal32 + palOff;
++              if (curtile & 0x0400u) {
++                u32 c;
++                if ((c = (row4 >> 28) & 15u)) dstRow[i + 0] = p16[c];
++                if ((c = (row4 >> 24) & 15u)) dstRow[i + 1] = p16[c];
++                if ((c = (row4 >> 20) & 15u)) dstRow[i + 2] = p16[c];
++                if ((c = (row4 >> 16) & 15u)) dstRow[i + 3] = p16[c];
++                if ((c = (row4 >> 12) & 15u)) dstRow[i + 4] = p16[c];
++                if ((c = (row4 >>  8) & 15u)) dstRow[i + 5] = p16[c];
++                if ((c = (row4 >>  4) & 15u)) dstRow[i + 6] = p16[c];
++                if ((c = (row4      ) & 15u)) dstRow[i + 7] = p16[c];
++              } else {
++                u32 c;
++                if ((c = (row4      ) & 15u)) dstRow[i + 0] = p16[c];
++                if ((c = (row4 >>  4) & 15u)) dstRow[i + 1] = p16[c];
++                if ((c = (row4 >>  8) & 15u)) dstRow[i + 2] = p16[c];
++                if ((c = (row4 >> 12) & 15u)) dstRow[i + 3] = p16[c];
++                if ((c = (row4 >> 16) & 15u)) dstRow[i + 4] = p16[c];
++                if ((c = (row4 >> 20) & 15u)) dstRow[i + 5] = p16[c];
++                if ((c = (row4 >> 24) & 15u)) dstRow[i + 6] = p16[c];
++                if ((c = (row4 >> 28) & 15u)) dstRow[i + 7] = p16[c];
++              }
++            } else {
++              curpal = pal + palOff;
++              if (curtile & 0x0400u) {
++                for (u32 k = 0; k < 8u; ++k) {
++                  u32 c = (row4 >> ((7u - k) * 4u)) & 15u;
++                  if (c) dstRow[i + k] = G2_Rgb15ToRgba32(curpal[c]);
++                }
++              } else {
++                for (u32 k = 0; k < 8u; ++k) {
++                  u32 c = (row4 >> (k * 4u)) & 15u;
++                  if (c) dstRow[i + k] = G2_Rgb15ToRgba32(curpal[c]);
++                }
++              }
++            }
++            linePlotted = true;
++          }
++        } else {
++          const u32 palOff = (curtile & 0xF000u) >> 8;
++          const u32 *p16 = pal32 ? (pal32 + palOff) : NULL;
++          curpal = pal + palOff;
++          for (u32 k = 0; k < span; ++k) {
++            u32 tx = (curtile & 0x0400u) ? (7u - (tx0 + k)) : (tx0 + k);
++            u8 b = bgvram[(pixelsaddr + (tx >> 1)) & bgvrammask];
++            u8 c = (tx & 1u) ? (b >> 4) : (b & 0x0Fu);
++            if (c) {
++              dstRow[i + k] = p16 ? p16[c] : G2_Rgb15ToRgba32(curpal[c]);
++              linePlotted = true;
++            }
++          }
++        }
++        i += span;
++        xoff += span;
++      }
++    } else {
+       curtile = *(u16 *)&bgvram[((tilemapaddr + ((xoff & 0xF8) >> 2) +
+                                   ((xoff & widexmask) << 3))) &
+                                 bgvrammask];
+@@ -907,67 +1049,34 @@ static void DrawBGLine_Text(u32 line, u32 bgnum, u8 mosaic, u8 isSub) {
+       pixelsaddr =
+           tilesetaddr + ((curtile & 0x03FF) << 5) +
+           (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 2);
+-    }
+-
+-    if (mosaic) {
+       lastxpos = xoff;
+-    }
+-
+-    for (i = 0; i < 256; i++) {
+-      u32 xpos;
+-      if (mosaic) {
+-        xpos = xoff - s_mosaicTable[7][i];
+-      } else {
+-        xpos = xoff;
+-      }
+-
+-      if ((!mosaic && (!(xpos & 0x7))) ||
+-          (mosaic && ((xpos >> 3) != (lastxpos >> 3)))) {
+-        curtile = *(u16 *)&bgvram[(tilemapaddr + ((xpos & 0xF8) >> 2) +
+-                                   ((xpos & widexmask) << 3)) &
+-                                  bgvrammask];
+-        curpal = pal + ((curtile & 0xF000) >> 8);
+-        pixelsaddr =
+-            tilesetaddr + ((curtile & 0x03FF) << 5) +
+-            (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 2);
+-        if (!mosaic && i <= 248) {
+-          u32 a = pixelsaddr & bgvrammask;
+-          if (a + 3 <= bgvrammask && *(const u32 *)&bgvram[a] == 0) {
+-            xoff += 8;
+-            i += 7;
+-            continue;
+-          }
+-        }
+-        if (mosaic) {
++      for (i = 0; i < 256; i++) {
++        u32 xpos = xoff - s_mosaicTable[7][i];
++        if ((xpos >> 3) != (lastxpos >> 3)) {
++          curtile = *(u16 *)&bgvram[(tilemapaddr + ((xpos & 0xF8) >> 2) +
++                                     ((xpos & widexmask) << 3)) &
++                                    bgvrammask];
++          curpal = pal + ((curtile & 0xF000) >> 8);
++          pixelsaddr =
++              tilesetaddr + ((curtile & 0x03FF) << 5) +
++              (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 2);
+           lastxpos = xpos;
+         }
+-      }
+-
+-      if (curtile != 0) {
+-        u32 temp;
+-        temp = 1;
+-      }
+-
+-      u32 tilexoff = (curtile & 0x0400) ? (7 - (xpos & 0x7)) : (xpos & 0x7);
+-      if (tilexoff & 0x1) {
+-        color = bgvram[(pixelsaddr + (tilexoff >> 1)) & bgvrammask] >> 4;
+-      } else {
+-        color = bgvram[(pixelsaddr + (tilexoff >> 1)) & bgvrammask] & 0x0F;
+-      }
+-
+-      if (color) {
+-        u8 r;
+-        u8 g;
+-        u8 b;
+-        {
+-          SIM_u16ToRGB(curpal[color], &r, &g, &b);
+-          G2SIM_PlotPixel(pixelBuf, r, g, b, i, line, isSub);
++        u32 tilexoff = (curtile & 0x0400) ? (7 - (xpos & 0x7)) : (xpos & 0x7);
++        if (tilexoff & 0x1) {
++          color = bgvram[(pixelsaddr + (tilexoff >> 1)) & bgvrammask] >> 4;
++        } else {
++          color = bgvram[(pixelsaddr + (tilexoff >> 1)) & bgvrammask] & 0x0F;
++        }
++        if (color) {
++          dstRow[i] = G2_Rgb15ToRgba32(curpal[color]);
++          linePlotted = true;
+         }
++        xoff++;
+       }
+-
+-      xoff++;
+     }
+   }
++  if (linePlotted) s_bgPlotted = true;
+ 
+ #ifdef SDK_TRACY_ENABLE
+   TracyCZoneEnd(ctx);
+@@ -1164,11 +1273,10 @@ static void DrawBGLine_Affine(u32 line, u32 bgnum, u8 mosaic, u8 isSub) {
+                    bgvrammask];
+ 
+         if (color) {
+-          u8 r;
+-          u8 g;
+-          u8 b;
+-          SIM_u16ToRGB(pal[color], &r, &g, &b);
+-          G2SIM_PlotPixel(pixelBuf, r, g, b, i, line, isSub);
++          const BOOL ts = dispSel ? !isSub : isSub;
++          u32 *row = (u32 *)pixelBuf + (size_t)(ts ? (383u - line) : (191u - line)) * 256u;
++          row[i] = s_g2BgPalValid ? s_g2BgPal32[color] : G2_Rgb15ToRgba32(pal[color]);
++          s_bgPlotted = true;
+         }
+       }
+     }
+@@ -1422,11 +1530,10 @@ static void DrawBGLine_Extended(u32 line, u32 bgnum, u8 mosaic, u8 isSub) {
+                            bgvrammask];
+ 
+             if (color) {
+-              u8 r;
+-              u8 g;
+-              u8 b;
+-              SIM_u16ToRGB(pal[color], &r, &g, &b);
+-              G2SIM_PlotPixel(pixelBuf, r, g, b, i, line, isSub);
++              const BOOL ts = dispSel ? !isSub : isSub;
++              u32 *row = (u32 *)pixelBuf + (size_t)(ts ? (383u - line) : (191u - line)) * 256u;
++              row[i] = s_g2BgPalValid ? s_g2BgPal32[color] : G2_Rgb15ToRgba32(pal[color]);
++              s_bgPlotted = true;
+             }
+           }
+         }
+@@ -1531,11 +1638,10 @@ static void DrawBGLine_Extended(u32 line, u32 bgnum, u8 mosaic, u8 isSub) {
+                          bgvrammask];
+ 
+           if (color) {
+-            u8 r;
+-            u8 g;
+-            u8 b;
+-            SIM_u16ToRGB(curpal[color], &r, &g, &b);
+-            G2SIM_PlotPixel(pixelBuf, r, g, b, i, line, isSub);
++            const BOOL ts = dispSel ? !isSub : isSub;
++            u32 *row = (u32 *)pixelBuf + (size_t)(ts ? (383u - line) : (191u - line)) * 256u;
++            row[i] = (!extpal && s_g2BgPalValid) ? s_g2BgPal32[color] : G2_Rgb15ToRgba32(curpal[color]);
++            s_bgPlotted = true;
+           }
+         }
+       }
+@@ -2335,3 +2441,192 @@ extern "C" int G2SIM_RenderBattleWideBG2(u8 *dst330x144) {
    }
    return drawn;
  }
@@ -43,21 +553,171 @@ index 081b23af31e712f1b33bd5d50bcb98a5a336bac2..a13208c7d7408362e77b3884c13c8bc4
 + u8 lineMask[192]={0};const u16 *oam=(const u16 *)s_HW_DB_OAM;
 + static const u8 heights[16]={8,8,16,8,16,8,32,8,32,16,32,8,64,32,64,8};
 + for(unsigned i=0;i<128;++i){unsigned a=oam[i*4],b=oam[i*4+1];if((a&0x300)==0x200)continue;int y=a&255;if(y>=192)y-=256;unsigned h=heights[((a>>14)&3)|(((b>>14)&3)<<2)];if((a&0x300)==0x300)h*=2;unsigned bit=1u<<((oam[i*4+2]>>10)&3);for(int r=y<0?0:y;r<y+(int)h&&r<192;++r)lineMask[r]|=bit;}
++ const u16 *dbBgPltt=(const u16 *)s_HW_DB_BG_PLTT;
++ const u16 *dbObjPltt=(const u16 *)s_HW_DB_OBJ_PLTT;
++ u32 objPalRgb[256];
++ for(unsigned p=0;p<256;++p){s_g2BgPal32[p]=G2_Rgb15ToRgba32(dbBgPltt[p]);objPalRgb[p]=PoketchRGB(dbObjPltt[p])&0xffffffu;}
++ s_g2BgPalValid=true;
++ const u32 backdrop=PoketchRGB(dbBgPltt[0]);
 + for(unsigned y=0;y<192;++y){
-+  G2SIM_ApplyRasterLine(y);unsigned disp=s_reg_GXS_DB_DISPCNT;int row=(s_reg_GX_POWCNT&0x8000)?191-y:383-y;
++  G2SIM_ApplyRasterLine(y);unsigned disp=s_reg_GXS_DB_DISPCNT;
++  u32 *outRow=out+y*256u;
++  if(disp&0x80u){for(unsigned x=0;x<256;++x)outRow[x]=0xffffffffu;continue;}
++  int row=(s_reg_GX_POWCNT&0x8000)?191-y:383-y;
 +  u32 *bg[4];unsigned priority[4]={s_reg_G2S_DB_BG0CNT&3u,s_reg_G2S_DB_BG1CNT&3u,s_reg_G2S_DB_BG2CNT&3u,s_reg_G2S_DB_BG3CNT&3u};
-+  for(unsigned b=0;b<4;++b){bg[b]=(u32 *)(bgsTexTable[b]+row*256*4);memset(bg[b],0,256*4);if((disp&(0x100u<<b))&&s_SIM_DBG_BGSenable[b])DrawBGLine_Text(y,b,0,1);}
-+  G2SIM_ApplyRasterLine(y);u32 obj[256]={0};u8 op[256],ow[256]={0};memset(op,255,sizeof(op));
-+  if((disp&0x1000)&&s_SIM_DBG_OAMSenable)for(int pr=3;pr>=0;--pr){if(!(lineMask[y]&(1u<<pr)))continue;memset(OBJLine[1],0,sizeof(OBJLine[1]));memset(OBJWindow[1],0,sizeof(OBJWindow[1]));G2SIM_DrawOBJ(y,1,pr<<10);
-+   for(unsigned x=0;x<256;++x){ow[x]|=OBJWindow[1][x];u32 v=OBJLine[1][x];bool bitmap=(v&0x40000000)!=0;if(bitmap?!(v&0x8000):!(v&255))continue;u16 c=bitmap?v&0x7fff:((const u16 *)s_HW_DB_OBJ_PLTT)[v&255];unsigned alpha=bitmap?(v>>24)&31:(v&0x80000000)?254:255;obj[x]=(PoketchRGB(c)&0xffffff)|(alpha<<24);op[x]=pr;}
++  bool bgOn[4];
++  for(unsigned b=0;b<4;++b){
++   bg[b]=(u32 *)(bgsTexTable[b]+row*256*4);
++   bgOn[b]=((disp&(0x100u<<b))!=0)&&s_SIM_DBG_BGSenable[b];
++   if(bgOn[b]){memset(bg[b],0,256*4);DrawBGLine_Text(y,b,0,1);}
 +  }
-+  u32 backdrop=PoketchRGB(*(const u16 *)s_HW_DB_BG_PLTT);unsigned ctrl=s_reg_G2S_DB_BLDCNT,alpha=s_reg_G2S_DB_BLDALPHA,bright=s_reg_G2S_DB_BLDY,master=s_reg_GXS_DB_MASTER_BRIGHT;
-+  for(unsigned x=0;x<256;++x){unsigned mask=G2SIM_WindowMask(x,y,1,ow[x]!=0);u32 front=backdrop,back=backdrop;unsigned fl=5,bl=5,frank=99,brank=99;
-+   for(unsigned b=0;b<5;++b){u32 pixel=b<4?bg[b][x]:obj[x];if(!(mask&(1u<<b))||!(pixel>>24))continue;unsigned rank=b<4?priority[b]*8+b+1:op[x]*8;
-+    if(rank<frank){back=front;bl=fl;brank=frank;front=pixel;fl=b;frank=rank;}else if(rank<brank){back=pixel;bl=b;brank=rank;}
++  G2SIM_ApplyRasterLine(y);
++  u32 obj[256];u8 op[256],ow[256];
++  bool anyObj=false,anySpecialObj=false;
++  const bool objScan=((disp&0x1000u)!=0)&&s_SIM_DBG_OAMSenable&&(lineMask[y]!=0);
++  if(objScan){
++   memset(obj,0,sizeof(obj));memset(op,255,sizeof(op));memset(ow,0,sizeof(ow));
++   for(int pr=3;pr>=0;--pr){
++    if(!(lineMask[y]&(1u<<pr)))continue;
++    memset(OBJLine[1],0,sizeof(OBJLine[1]));memset(OBJWindow[1],0,sizeof(OBJWindow[1]));
++    G2SIM_DrawOBJ(y,1,pr<<10);
++    const u32 *srcO=OBJLine[1];const u8 *srcW=OBJWindow[1];
++    for(unsigned x=0;x<256;++x){
++     if(srcW[x])ow[x]=1;
++     u32 v=srcO[x];if(!v)continue;
++     if(!(v&0x40000000u)){
++      u32 idx=v&255u;if(!idx)continue;
++      u32 a=(v&0x80000000u)?254u:255u;
++      if(a!=255u)anySpecialObj=true;
++      obj[x]=objPalRgb[idx]|(a<<24);op[x]=(u8)pr;anyObj=true;
++     } else if(v&0x8000u){
++      u32 a=(v>>24)&31u;
++      if(a!=255u)anySpecialObj=true;
++      obj[x]=(PoketchRGB((u16)(v&0x7fffu))&0xffffffu)|(a<<24);op[x]=(u8)pr;anyObj=true;
++     }
++    }
 +   }
-+   out[y*256+x]=(disp&0x80)?0xffffffffu:PoketchEffect(front,back,fl,bl,ctrl,alpha,bright,master,(mask&32)!=0);
 +  }
-+ }G2SIM_ApplyRasterLine(0);return 1;
++  unsigned ctrl=s_reg_G2S_DB_BLDCNT,alpha=s_reg_G2S_DB_BLDALPHA,bright=s_reg_G2S_DB_BLDY,master=s_reg_GXS_DB_MASTER_BRIGHT;
++  const bool simpleLine=!(disp&0xE000u)&&!((ctrl>>6)&3u)&&!((master>>14)&3u)&&!anySpecialObj;
++  if(simpleLine){
++   for(unsigned x=0;x<256;++x)outRow[x]=backdrop;
++   for(int pr=3;pr>=0;--pr){
++    for(int b=3;b>=0;--b){
++     if(!bgOn[b]||priority[b]!=(unsigned)pr)continue;
++     const u32 *src=bg[b];
++     for(unsigned x=0;x<256;++x){u32 px=src[x];if(px)outRow[x]=px;}
++    }
++    if(anyObj){
++     for(unsigned x=0;x<256;++x){if(op[x]==(u8)pr)outRow[x]=obj[x];}
++    }
++   }
++  } else {
++   if(!objScan){memset(obj,0,sizeof(obj));memset(op,255,sizeof(op));memset(ow,0,sizeof(ow));}
++   for(unsigned x=0;x<256;++x){unsigned mask=G2SIM_WindowMask(x,y,1,ow[x]!=0);u32 front=backdrop,back=backdrop;unsigned fl=5,bl=5,frank=99,brank=99;
++    for(unsigned b=0;b<5;++b){
++     if(b<4&&!bgOn[b])continue;
++     u32 pixel=b<4?bg[b][x]:obj[x];if(!(mask&(1u<<b))||!(pixel>>24))continue;unsigned rank=b<4?priority[b]*8+b+1:op[x]*8;
++     if(rank<frank){back=front;bl=fl;brank=frank;front=pixel;fl=b;frank=rank;}else if(rank<brank){back=pixel;bl=b;brank=rank;}
++    }
++    outRow[x]=PoketchEffect(front,back,fl,bl,ctrl,alpha,bright,master,(mask&32)!=0);
++   }
++  }
++ }
++ s_g2BgPalValid=false;
++ G2SIM_ApplyRasterLine(0);return 1;
 +}
 +#endif
++
++namespace {
++constexpr int actingWingWidth = 48;
++constexpr int actingWingStride = actingWingWidth * 2;
++
++struct ActingTextRow {
++  u32 tiles, map, widthBit;
++  int x;
++  u32 y;
++  bool indexed256;
++
++  ActingTextRow(u32 disp, u16 control, u32 offset, int line) {
++    x = offset & 0x1ffu;
++    y = (line + (offset >> 16)) & 0x1ffu;
++    widthBit = (control & 0x4000u) ? 0x100u : 0u;
++    indexed256 = (control & 0x0080u) != 0;
++    tiles = ((disp & 0x07000000u) >> 8) + ((control & 0x003cu) << 12);
++    map = ((disp & 0x38000000u) >> 11) + ((control & 0x1f00u) << 3);
++    map += (y & ((control & 0x8000u) ? 0x1f8u : 0xf8u)) << 3;
++    if ((control & 0x8000u) && widthBit) map += (y & 0x100u) << 3;
++  }
++
++  u16 cell(int screenX) const {
++    const u32 column = x + screenX;
++    const u32 address = map + ((column & 0xf8u) >> 2) + ((column & widthBit) << 3);
++    return *(const u16 *)&((const u8 *)s_HW_BG_VRAM)[address & 0x7ffffu];
++  }
++
++  void drawWing(u32 *out, const u32 *palette, int start, bool extendPattern) const {
++    for (int i = 0; i < actingWingWidth;) {
++      int screenX = start + i;
++      u16 tile = cell(screenX);
++      int step = 1;
++      if (extendPattern && tile == 0) {
++        // A narrow effect can leave the second tilemap page empty. Continue its
++        // actual edge tiles at native scale using the same live scroll offset.
++        screenX = start < 0 ? -1 - screenX : 511 - screenX;
++        tile = cell(screenX);
++        step = -1;
++      }
++      const int localX = (x + screenX) & 7;
++      const int span = step > 0 ? 8 - localX : localX + 1;
++      const int run = i + span < actingWingWidth ? span : actingWingWidth - i;
++      const u32 localY = (tile & 0x0800u) ? 7u - (y & 7u) : (y & 7u);
++      const u32 address = indexed256 ? tiles + ((tile & 1023u) << 6) + (localY << 3)
++                                    : tiles + ((tile & 1023u) << 5) + (localY << 2);
++      const auto *texels = &((const u8 *)s_HW_BG_VRAM)[address & 0x7ffffu];
++      const auto *colors = palette + (indexed256 ? 0u : ((tile & 0xf000u) >> 8));
++      for (int j = 0; j < run; ++j) {
++        const int px = localX + j * step;
++        const int tx = (tile & 0x0400u) ? 7 - px : px;
++        const u8 color = indexed256 ? texels[tx] : (texels[tx >> 1] >> ((tx & 1) * 4)) & 15u;
++        if (color) out[i+j] = colors[color];
++      }
++      i += run;
++    }
++  }
++};
++}
++
++extern "C" int G2SIM_RenderActingWings(u32 *out) {
++  G2SIM_ApplyRasterLine(0);
++  const u32 first = s_reg_GX_DISPCNT;
++  if ((first & 7u) != 0 || (first & 0x40000000u)) return 0;
++  u32 palette[256];
++  const auto *rawPalette = (const u16 *)s_HW_BG_PLTT;
++  for (int i = 0; i < 256; ++i) {
++    u8 r, g, b;
++    SIM_u16ToRGB(rawPalette[i], &r, &g, &b);
++    palette[i] = 0xff000000u | (u32(b) << 16) | (u32(g) << 8) | r;
++  }
++  for (int y = 0; y < 192; ++y) {
++    G2SIM_ApplyRasterLine(y);
++    const u32 disp = s_reg_GX_DISPCNT;
++    const u16 control[] = {s_reg_G2_BG2CNT, s_reg_G2_BG3CNT};
++    const u32 offset[] = {s_reg_G2_BG2OFS, s_reg_G2_BG3OFS};
++    const int nearer = (control[0] & 3u) <= (control[1] & 3u) ? 0 : 1;
++    u32 *line = out + (191-y) * actingWingStride;
++    for (int i = 0; i < actingWingStride; ++i) line[i] = palette[0];
++    const int orderedLayers[] = {1-nearer, nearer};
++    for (const int layer : orderedLayers) {
++      if (!(disp & (1u << (10+layer)))) continue;
++      const ActingTextRow row(disp, control[layer], offset[layer], y);
++      // BG2 can hold a localized battler or the roster. Only the room-sized
++      // background on that layer should appear beyond the native viewport.
++      if (layer == 0 && (!row.cell(0) || !row.cell(255))) continue;
++      row.drawWing(line, palette, -actingWingWidth, true);
++      row.drawWing(line + actingWingWidth, palette, 256, true);
++    }
++  }
++  G2SIM_ApplyRasterLine(0);
++  return 1;
++}

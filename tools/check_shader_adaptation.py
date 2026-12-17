@@ -27,12 +27,28 @@ def main():
         expected = sum(weight * coordinate for weight, coordinate in zip(weights, screen))
         numerator = sum(weight * (f32(coordinate * w) / w) for weight, coordinate, w in zip(weights, screen, clip_w))
         reciprocal_w = f32(sum(weight / w for weight, w in zip(weights, clip_w)))
-        reconstructed = f32(f32(numerator / reciprocal_w) * reciprocal_w)
+        reconstructed = f32(f32(numerator / reciprocal_w) / f32(1.0 / reciprocal_w))
         error = abs(expected - reconstructed)
         if not math.isfinite(reconstructed) or error > 0.00001:
             raise ValueError(f"Affine interpolation changed: {expected} vs {reconstructed}")
         worst = max(worst, error)
     print(f"Affine coordinate reconstruction passed 10,000 weighted triangles with varying clip W; max error {worst:.3g}.")
+    source = ROOT / "engine/subprojects/libntr/libraries/sim/src/shaders/g3_fragment.glsl"
+    generated = adapt(source.read_text(), "g3_fragment")
+    assert "coords.z / coords.w" in generated and "fogLutTex" in generated
+    assert "fogRange" in generated
+    for slot in range(31):
+        for fraction in (0, 0.125, 0.5, 0.875):
+            depth = slot + fraction
+            lo, hi = 0, 31
+            for _ in range(5):
+                mid = (lo + hi) // 2
+                if depth < mid:
+                    hi = mid
+                else:
+                    lo = mid
+            assert (lo, hi) == (slot, slot + 1)
+    print("All 31 fog intervals retain the adjacent samples, including the last interval.")
     fields = {(shift, 1) for shift in range(16)} | {(0, 5), (8, 5), (0, 6), (8, 6), (6, 2)}
     for value in range(65536):
         for shift, width in fields:

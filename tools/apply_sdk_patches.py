@@ -43,11 +43,14 @@ def apply_source_overrides(sdk: Path, patch_directory: Path, output: Path) -> di
             if name in replacements:
                 raise ValueError(f"Multiple SDK overrides target {name}.")
             before = (sdk / relative).read_bytes().replace(b"\r\n", b"\n")
-            if not helper.blob_hash(before).startswith(original):
-                raise ValueError(f"The SDK override base changed at {name}; its files were preserved.")
-            after = helper.apply_section(before, section)
-            if not helper.blob_hash(after).startswith(updated):
-                raise ValueError(f"The SDK override result did not verify at {name}.")
+            if helper.blob_hash(before).startswith(updated):
+                after = before
+            else:
+                if not helper.blob_hash(before).startswith(original):
+                    raise ValueError(f"The SDK override base changed at {name}; its files were preserved.")
+                after = helper.apply_section(before, section)
+                if not helper.blob_hash(after).startswith(updated):
+                    raise ValueError(f"The SDK override result did not verify at {name}.")
             target = output / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             if not target.is_file() or target.read_bytes() != after:

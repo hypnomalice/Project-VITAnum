@@ -19,6 +19,17 @@ extern "C" void Vitanum_PrewarmReadOnlyNARCs(void);
 extern "C" void NitroMain(void);
 extern "C" void GameSpeed_SetFixed30Hz(BOOL enabled);
 extern "C" FILE *RomImport_OpenAsset(const char *);
+extern "C" void RomImport_SetReadOnlyAssetRoot(const char *);
+extern "C" int RomImport_InitDirectRom(const char *);
+
+extern "C" int Vitanum_AutoTestEnabled(void)
+{
+#ifdef VITANUM_AUTOTEST
+    return 1;
+#else
+    return 0;
+#endif
+}
 extern u8 s_mosaicTable[16][256];
 
 extern "C" {
@@ -55,20 +66,33 @@ int main(int, char **)
     scePowerSetBusClockFrequency(222);
     scePowerSetGpuClockFrequency(222);
     scePowerSetGpuXbarClockFrequency(166);
-    if (!EnsureDirectory("ux0:data/VITAnum") || chdir("ux0:data/VITAnum") != 0) return EXIT_FAILURE;
+    const char *data = Vitanum_AutoTestEnabled() ? "ux0:data/VITAnumQA" : "ux0:data/VITAnum";
+    if (!EnsureDirectory(data) || chdir(data) != 0) return EXIT_FAILURE;
     FILE *log = fopen("boot.log", "w");
     if (!log || fclose(log) != 0) return EXIT_FAILURE;
     if (!freopen("boot.log", "a", stdout) || !freopen("boot.log", "a", stderr)) return EXIT_FAILURE;
     setvbuf(stdout, nullptr, _IONBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
-    Vitanum_Log("native startup; ROM and saves remain in ux0:data/VITAnum");
+    Vitanum_Log(Vitanum_AutoTestEnabled() ? "isolated test startup in ux0:data/VITAnumQA"
+        : "native startup; ROM and saves remain in ux0:data/VITAnum");
 
     const u64 tBoot0 = SDL_GetPerformanceCounter();
     const double tInv = 1000.0 / (double)SDL_GetPerformanceFrequency();
     if (!Vitanum_PlatformInit()) Vitanum_Fatal("Platform initialization failed");
     fprintf(stderr, "[boot] platformInit=%.1fms\n", (SDL_GetPerformanceCounter() - tBoot0) * tInv);
     char error[512];
-    if (!Vitanum_ImportGameData("platinum.nds", ".", error, sizeof(error))) Vitanum_Fatal(error);
+    if (Vitanum_AutoTestEnabled()) {
+        if (!Vitanum_HasVerifiedGameData("ux0:data/VITAnum/platinum.nds", "ux0:data/VITAnum")) {
+            Vitanum_Fatal("The Auto Test requires VITAnum's existing verified game resources.");
+        }
+        RomImport_SetReadOnlyAssetRoot("ux0:data/VITAnum/assets/");
+        RomImport_InitDirectRom("ux0:data/VITAnum/platinum.nds");
+    } else {
+        if (!Vitanum_ImportGameData("platinum.nds", ".", error, sizeof(error))) {
+            Vitanum_Fatal(error);
+        }
+        RomImport_InitDirectRom("ux0:data/VITAnum/platinum.nds");
+    }
     fprintf(stderr, "[boot] importGameData=%.1fms\n", (SDL_GetPerformanceCounter() - tBoot0) * tInv);
     Vitanum_Log("supported ROM verified and game resources prepared");
     Vitanum_PrewarmReadOnlyNARCs();
@@ -98,6 +122,11 @@ int main(int, char **)
     config->cameraDistance = 1;
     config->monitor = 1;
     config->skipIntroMode = SIM_CONFIG_SKIP_INTRO_NONE;
+    SIM_Config_LoadGameConfigFile(config);
+    /* Vita uses a fixed 1x internal scale (2x vertical G3) and 30Hz logic lock. */
+    config->internalResolutionScale = 1;
+    config->frameRateMode = SIM_CONFIG_FRAME_RATE_30;
+    config->monitor = 1;
     config->macAddr[0] = 0x02; // Local identifier; no physical or network MAC is read.
     config->macAddr[5] = 1;
     const u16 nickname[] = {'P', 'l', 'a', 'y', 'e', 'r', 0};

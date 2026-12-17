@@ -14,8 +14,33 @@
 #include "trainer_info.h"
 #include "vita_platform.h"
 
+int Vitanum_QAWeather(int weather)
+{
+    extern int Vitanum_CustomWeatherOverride(int weather);
+    weather = Vitanum_CustomWeatherOverride(weather);
+    if (!Vitanum_AutoTestEnabled()) return weather;
+    static int clearWeather = -1;
+    if (clearWeather < 0) {
+        FILE *flag = fopen("auto-sweep.clear-weather", "r");
+        clearWeather = flag != NULL;
+        if (flag) fclose(flag);
+    }
+    if (clearWeather && weather != 0) {
+        char line[80];
+        snprintf(line, sizeof(line), "[qa] diagnostic weather override %d -> clear", weather);
+        Vitanum_Log(line);
+        return 0;
+    }
+    return weather;
+}
+
 void Vitanum_QAFieldTick(FieldSystem *field)
 {
+    if (Vitanum_AutoTestEnabled()) {
+        extern void Vitanum_AutoTestField(FieldSystem *);
+        Vitanum_AutoTestField(field);
+        return;
+    }
     if (!Vitanum_QAEnabled()) return;
     extern void Vitanum_QABattleFixture(FieldSystem *);
     Vitanum_QABattleFixture(field);

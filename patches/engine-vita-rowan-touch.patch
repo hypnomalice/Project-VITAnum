@@ -1,30 +1,32 @@
 diff --git a/src/applications/rowan_intro/rowan_intro_app.c b/src/applications/rowan_intro/rowan_intro_app.c
-index 46c031a21188b717679f37e7eebd7699b4b175b8..a74da69ac8f692215410f8869e052da85444a634 100644
+index 46c031a21188b717679f37e7eebd7699b4b175b8..18582e4d89ce753995624fbfb3cd17018ceb4f63 100644
 --- a/src/applications/rowan_intro/rowan_intro_app.c
 +++ b/src/applications/rowan_intro/rowan_intro_app.c
-@@ -45,6 +45,11 @@
+@@ -45,6 +45,12 @@
  
  #include "res/text/bank/rowan_intro.h"
  
 +#ifdef SDK_BUILD_VITA
 +#include "constants/charcode.h"
 +extern void Vitanum_SetRowanBallTouch(int active);
++extern void Vitanum_FocusRowanPrompt(int active);
 +#endif
 +
  FS_EXTERN_OVERLAY(game_start);
  
  enum RowanIntroState {
-@@ -428,6 +433,9 @@ BOOL RowanIntro_Main(ApplicationManager *appMan, int *state)
+@@ -428,6 +434,10 @@ BOOL RowanIntro_Main(ApplicationManager *appMan, int *state)
  
  BOOL RowanIntro_Exit(ApplicationManager *appMan, int *unusedState)
  {
 +#ifdef SDK_BUILD_VITA
 +    Vitanum_SetRowanBallTouch(FALSE);
++    Vitanum_FocusRowanPrompt(FALSE);
 +#endif
      RowanIntro *manager = ApplicationManager_Data(appMan);
      enum HeapID heapID = manager->heapID;
  
-@@ -998,6 +1006,18 @@ static BOOL RowanIntro_DisplayMessage(RowanIntro *manager, u32 textID, BOOL endE
+@@ -998,6 +1008,18 @@ static BOOL RowanIntro_DisplayMessage(RowanIntro *manager, u32 textID, BOOL endE
              manager->string = String_Init(0x400, manager->heapID);
  
              MessageLoader_GetString(manager->msgLoader, textID, tmpString);
@@ -43,7 +45,7 @@ index 46c031a21188b717679f37e7eebd7699b4b175b8..a74da69ac8f692215410f8869e052da8
              StringTemplate_SetString(
                  manager->strFormatter,
                  0,
-@@ -2032,6 +2052,11 @@ static BOOL RowanIntro_Run(RowanIntro *manager)
+@@ -2032,6 +2054,11 @@ static BOOL RowanIntro_Run(RowanIntro *manager)
  {
      BOOL isFinished = FALSE;
  
@@ -55,3 +57,33 @@ index 46c031a21188b717679f37e7eebd7699b4b175b8..a74da69ac8f692215410f8869e052da8
      switch (manager->state) {
      case RI_STATE_FIRST_FADE_BLACK_START:
          Sound_SetSceneAndPlayBGM(SOUND_SCENE_2, SEQ_OPENING_sseq, 1);
+@@ -2215,6 +2242,9 @@ static BOOL RowanIntro_Run(RowanIntro *manager)
+         };
+ 
+         YesNoTouchMenu_InitWithParams(manager->yesNoTouchMenu, &v1);
++#ifdef SDK_BUILD_VITA
++        Vitanum_FocusRowanPrompt(TRUE);
++#endif
+         Bg_ToggleLayer(BG_LAYER_SUB_2, TRUE);
+     }
+         manager->bgSubLayer3TilemapIndex = 3;
+@@ -2246,6 +2276,9 @@ static BOOL RowanIntro_Run(RowanIntro *manager)
+     case RI_STATE_CONTROL_INFO_FADE_OUT_START:
+         if (RowanIntro_FadeBgLayer(manager, BG_LAYER_SUB_2, FADE_OUT) == TRUE) {
+             YesNoTouchMenu_Reset(manager->yesNoTouchMenu);
++#ifdef SDK_BUILD_VITA
++            Vitanum_FocusRowanPrompt(FALSE);
++#endif
+             StartScreenFade(
+                 FADE_BOTH_SCREENS,
+                 FADE_TYPE_BRIGHTNESS_OUT,
+@@ -2271,6 +2304,9 @@ static BOOL RowanIntro_Run(RowanIntro *manager)
+                 Bg_ClearTilemap(manager->bgConfig, BG_LAYER_MAIN_0);
+             }
+             YesNoTouchMenu_Reset(manager->yesNoTouchMenu);
++#ifdef SDK_BUILD_VITA
++            Vitanum_FocusRowanPrompt(FALSE);
++#endif
+             manager->bgLayer3TilemapIndex = 1;
+             RowanIntro_LoadLayer3Tilemap(manager);
+             manager->bgSubLayer3TilemapIndex = 1;

@@ -65,7 +65,7 @@ int Vitanum_BattleCellIndex(unsigned mode,int cell) {
     if (mode==VITANUM_BATTLE_MOVES) return cell==4 ? 0 : cell+1;
     return sControls.dockMode ? actionsDock[cell] : actionsLegacy[cell];
 }
-int Vitanum_BattleCellCount(unsigned mode) { return mode>=VITANUM_BATTLE_CHOICES ? 2 : 4; }
+int Vitanum_BattleCellCount(unsigned mode) { return mode==VITANUM_BATTLE_STOP && sControls.dockMode ? 1 : mode>=VITANUM_BATTLE_CHOICES ? 2 : 4; }
 int Vitanum_BattleFooterIndex(unsigned mode) { return mode==VITANUM_BATTLE_MOVES ? 0 : mode==VITANUM_BATTLE_TARGETS ? 4 : -1; }
 static int enabled(int cell) {
     int count=Vitanum_BattleCellCount(sControls.mode)+(Vitanum_BattleFooterIndex(sControls.mode)>=0);
@@ -85,64 +85,42 @@ int Vitanum_BattleControlsOpen(unsigned mode,unsigned allowed,uintptr_t owner,in
     sControls.lifetime=4;
     return changed;
 }
+VitanumBattleDockRect Vitanum_BattleDockCell(unsigned mode, int cell) {
+    const int count = Vitanum_BattleCellCount(mode);
+    if (cell < 0 || cell >= count) return (VitanumBattleDockRect){0,0,0,0};
+    if (mode == VITANUM_BATTLE_CHOICES)
+        return (VitanumBattleDockRect){556, 4 + cell * 62, 376, 54};
+    if (mode == VITANUM_BATTLE_TARGETS || mode == VITANUM_BATTLE_PAL_PARK || mode == VITANUM_BATTLE_STOP) {
+        const int w = (840 - 12 * (count - 1)) / count;
+        return (VitanumBattleDockRect){58 + cell * (w + 12), 48, w, 52};
+    }
+    if (mode == VITANUM_BATTLE_ACTIONS) {
+        /* Native action indices are Fight, Bag, Pokemon, Run. */
+        static const VitanumBattleDockRect actions[] = {
+            {532, 2, 278, 57}, {532, 65, 134, 57}, {818, 65, 134, 57}, {675, 65, 134, 57},
+        };
+        return actions[cell];
+    }
+    return (VitanumBattleDockRect){532 + (cell % 2) * 213, 2 + (cell / 2) * 63, 207, 57};
+}
+
 static void DockTouch(int x,int y) {
     /* Bottom Command Zone occupies y = 420..543 (exact 960x124 1:1 pixels). */
     if (y<420 || y>=544 || x<0 || x>=960) return;
     int dy=y-420;
     int footer=Vitanum_BattleFooterIndex(sControls.mode);
-    if (sControls.mode==VITANUM_BATTLE_ACTIONS) {
-        /* Classic Emerald 2x2 Action Grid filling right half (x=532..952, dy=2..122):
-         * cell 0=FIGHT (TL), 1=BAG (TR), 2=POKEMON (BL), 3=RUN (BR) */
-        int col = (x>=532 && x<739) ? 0 : (x>=745 && x<952) ? 1 : -1;
-        int row = (dy>=2 && dy<59) ? 0 : (dy>=65 && dy<122) ? 1 : -1;
-        if (col>=0 && row>=0) {
-            int cell = row*2 + col;
-            if (enabled(cell)) {
-                sControls.focus=(unsigned)cell; ++sControls.revision;
-                sPending=Vitanum_BattleCellIndex(sControls.mode,cell);
-            }
-        }
-        return;
-    }
-    if (sControls.mode==VITANUM_BATTLE_MOVES) {
-        /* Classic Emerald 2x2 Move Grid filling left side (x=8..604, dy=2..122) */
-        int col = (x>=8 && x<303) ? 0 : (x>=309 && x<604) ? 1 : -1;
-        int row = (dy>=2 && dy<59) ? 0 : (dy>=65 && dy<122) ? 1 : -1;
-        if (col>=0 && row>=0) {
-            int cell = row*2 + col;
-            if (enabled(cell)) {
-                sControls.focus=(unsigned)cell; ++sControls.revision;
-                sPending=Vitanum_BattleCellIndex(sControls.mode,cell);
-            }
-        }
-        return;
-    }
-    if (sControls.mode==VITANUM_BATTLE_CHOICES) {
-        /* Stacked YES (top) / NO (bottom) on right side (x=548..940, dy=2..122) */
-        if (x>=548 && x<940) {
-            int cell = (dy>=2 && dy<59) ? 0 : (dy>=65 && dy<122) ? 1 : -1;
-            if (cell>=0 && enabled(cell)) {
-                sControls.focus=(unsigned)cell; ++sControls.revision;
-                sPending=Vitanum_BattleCellIndex(sControls.mode,cell);
-            }
-        }
-        return;
-    }
-    /* Targets / Pal Park / Stop: horizontal cells inside y=420..543 */
-    if (footer>=0 && (sControls.allowed&(1u<<footer)) && x>=832 && x<948 && dy>=4 && dy<44) {
+    if (sControls.mode==VITANUM_BATTLE_TARGETS && footer>=0 &&
+        (sControls.allowed&(1u<<footer)) && x>=832 && x<948 && dy>=4 && dy<44) {
         sPending=footer; ++sControls.revision;
         return;
     }
-    int count=Vitanum_BattleCellCount(sControls.mode);
-    if (dy>=48 && dy<120 && count>0) {
-        int gap=8, w=(920-gap*(count-1))/count;
-        for (int i=0;i<count;++i) {
-            int bx=20+i*(w+gap);
-            if (x>=bx && x<bx+w && enabled(i)) {
-                sControls.focus=(unsigned)i; ++sControls.revision;
-                sPending=Vitanum_BattleCellIndex(sControls.mode,i);
-                return;
-            }
+    for (int cell=0; cell<Vitanum_BattleCellCount(sControls.mode); ++cell) {
+        const VitanumBattleDockRect box = Vitanum_BattleDockCell(sControls.mode, cell);
+        if (x>=box.x && x<box.x+box.w && dy>=box.y && dy<box.y+box.h && enabled(cell)) {
+            sControls.focus=cell;
+            ++sControls.revision;
+            sPending=Vitanum_BattleCellIndex(sControls.mode,cell);
+            return;
         }
     }
 }
@@ -176,8 +154,40 @@ void Vitanum_BattleControlsFocus(int index) {
 }
 static int DockInput(unsigned pressed,int canCancelAction) {
     int old=(int)sControls.focus,next=old;
-    if (sControls.mode==VITANUM_BATTLE_ACTIONS || sControls.mode==VITANUM_BATTLE_MOVES) {
-        /* Classic Emerald 2x2 grid navigation: Left/Right = column, Up/Down = row */
+    if (sControls.mode == VITANUM_BATTLE_ACTIONS) {
+        static const int bottom[] = {1, 3, 2}; /* Bag, Run, Pokemon */
+        if (old == 0) {
+            if (pressed & 0x20) { /* LEFT from Fight -> Bag */
+                if (enabled(1)) next = 1;
+            } else if (pressed & 0x80) { /* DOWN from Fight -> Run (fallback to first enabled bottom button) */
+                if (enabled(3)) {
+                    next = 3;
+                } else {
+                    for (int col = 0; col < 3; ++col) {
+                        if (enabled(bottom[col])) {
+                            next = bottom[col];
+                            break;
+                        }
+                    }
+                }
+            } else if (pressed & 0x10) { /* RIGHT from Fight -> Pokemon */
+                if (enabled(2)) next = 2;
+            }
+        } else {
+            if (pressed & 0x40) {
+                next = 0;
+            } else if (pressed & (0x20 | 0x10)) {
+                const int step = (pressed & 0x20) ? -1 : 1;
+                int col = old == 1 ? 0 : old == 3 ? 1 : 2;
+                for (col += step; col >= 0 && col < 3; col += step) {
+                    if (enabled(bottom[col])) {
+                        next = bottom[col];
+                        break;
+                    }
+                }
+            }
+        }
+    } else if (sControls.mode == VITANUM_BATTLE_MOVES) {
         if (pressed&0x20) { /* LEFT */
             int cand = old & ~1;
             if (enabled(cand)) next = cand;

@@ -1,0 +1,125 @@
+diff --git a/include/applications/poffin_case/main.h b/include/applications/poffin_case/main.h
+index 714f4f97daeec3a04ff7833be9143dc379c7a476..fdf42592fb1bbce27a9a4624a78f9212ed164cbb 100644
+--- a/include/applications/poffin_case/main.h
++++ b/include/applications/poffin_case/main.h
+@@ -55,6 +55,7 @@ typedef struct PoffinCaseAppData {
+ } PoffinCaseAppData;
+ 
+ PoffinCaseAppData *PoffinCaseAppData_New(SaveData *saveData, enum HeapID heapID);
++PoffinCaseAppData *PoffinCaseAppData_NewWithCase(SaveData *saveData, PoffinCase *poffinCase, enum HeapID heapID);
+ void PoffinCaseAppData_Free(PoffinCaseAppData *appData);
+ enum PoffinPreference PoffinCase_GetPoffinPreference(Poffin *poffin, u8 nature);
+ void PoffinCase_UpdateMonContestStats(Poffin *poffin, Pokemon *mon);
+diff --git a/src/applications/poffin_case/cutscene.c b/src/applications/poffin_case/cutscene.c
+index 22f7ce3d80e2de0fe4fb0acc47b664c547add808..0ceb2d7caf6ccee73d2ad5ca9c8e15e6f3990930 100644
+--- a/src/applications/poffin_case/cutscene.c
++++ b/src/applications/poffin_case/cutscene.c
+@@ -2,6 +2,10 @@
+ 
+ #include <nitro.h>
+ 
++#ifdef SDK_BUILD_VITA
++#include "../../../../runtime/platform/poffin_case_view.h"
++#endif
++
+ #include "applications/poffin_case/cutscene_sprite.h"
+ #include "applications/poffin_case/main.h"
+ 
+@@ -189,6 +193,9 @@ BOOL PoffinCutscene_Init(ApplicationManager *appMan, int *state)
+ 
+     app->heapID = HEAP_ID_POFFIN_CUTSCENE;
+     app->data = data;
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetPoffinCaseView(VITANUM_POFFIN_VIEW_FEED);
++#endif
+ 
+     return TRUE;
+ }
+@@ -279,6 +286,9 @@ BOOL PoffinCutscene_Main(ApplicationManager *appMan, int *state)
+ BOOL PoffinCutscene_Exit(ApplicationManager *appMan, int *state)
+ {
+     PoffinCutscene *app = ApplicationManager_Data(appMan);
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetPoffinCaseView(VITANUM_POFFIN_VIEW_OFF);
++#endif
+ 
+     ApplicationManager_FreeData(appMan);
+ 
+diff --git a/src/applications/poffin_case/main.c b/src/applications/poffin_case/main.c
+index 343da56c90df818a1b0a22304fb68d5052b4f7b8..c5bb7885605e194ed6112f42abee63698054d836 100644
+--- a/src/applications/poffin_case/main.c
++++ b/src/applications/poffin_case/main.c
+@@ -98,6 +98,11 @@ const ApplicationManagerTemplate gPoffinCaseAppTemplate = {
+ };
+ 
+ PoffinCaseAppData *PoffinCaseAppData_New(SaveData *saveData, enum HeapID heapID)
++{
++    return PoffinCaseAppData_NewWithCase(saveData, SaveData_GetPoffinCase(saveData), heapID);
++}
++
++PoffinCaseAppData *PoffinCaseAppData_NewWithCase(SaveData *saveData, PoffinCase *poffinCase, enum HeapID heapID)
+ {
+     StringTemplate *unused;
+     u8 count = 0, j = 0;
+@@ -105,7 +110,7 @@ PoffinCaseAppData *PoffinCaseAppData_New(SaveData *saveData, enum HeapID heapID)
+     PoffinCaseAppData *appData = Heap_Alloc(heapID, sizeof(PoffinCaseAppData));
+     MI_CpuClear8(appData, sizeof(PoffinCaseAppData));
+ 
+-    appData->poffinCase = SaveData_GetPoffinCase(saveData);
++    appData->poffinCase = poffinCase;
+     appData->trainerInfo = SaveData_GetTrainerInfo(saveData);
+     appData->party = SaveData_GetParty(saveData);
+     appData->bag = SaveData_GetBag(saveData);
+@@ -330,7 +335,7 @@ static int State_InitPokemonSummaryBeforeGiving(PoffinCaseApp *app)
+     PokemonSummaryScreen_FlagVisiblePages(monSummary, summaryPages);
+     PokemonSummaryScreen_SetPlayerProfile(monSummary, app->data->trainerInfo);
+ 
+-    app->subApp = ApplicationManager_New(&gPokemonSummaryScreenApp, partyMenu, app->heapID);
++    app->subApp = ApplicationManager_New(&gPokemonSummaryScreenApp, monSummary, app->heapID);
+     app->subAppData = monSummary;
+ 
+     return STATE_OPEN_SUMMARY_BEFORE_GIVING;
+diff --git a/src/applications/poffin_case/manager.c b/src/applications/poffin_case/manager.c
+index ba53637d5e57824da05bc64c97a3197f3de606ad..c05f2005478b828ef9219f5655c7cbe71feeb481 100644
+--- a/src/applications/poffin_case/manager.c
++++ b/src/applications/poffin_case/manager.c
+@@ -2,6 +2,10 @@
+ 
+ #include <nitro.h>
+ 
++#ifdef SDK_BUILD_VITA
++#include "../../../../runtime/platform/poffin_case_view.h"
++#endif
++
+ #include "applications/poffin_case/main.h"
+ #include "applications/poffin_case/menus.h"
+ #include "applications/poffin_case/sprites.h"
+@@ -98,11 +102,13 @@ BOOL PoffinManager_Main(ApplicationManager *appMan, int *unused)
+ {
+     PoffinManager *app = ApplicationManager_Data(appMan);
+ 
+-    if (UpdateApp(app)) {
+-        return TRUE;
+-    }
+-
+-    return FALSE;
++    const BOOL done = UpdateApp(app);
++#ifdef SDK_BUILD_VITA
++    const int view = app->state == STATE_SELECT_POFFIN ? VITANUM_POFFIN_VIEW_CASE
++        : app->state <= STATE_SELECT_ACTION ? VITANUM_POFFIN_VIEW_ACTION : VITANUM_POFFIN_VIEW_DISCARD;
++    Vitanum_SetPoffinCaseView(view);
++#endif
++    return done;
+ }
+ 
+ BOOL PoffinManager_Exit(ApplicationManager *appMan, int *unused)
+@@ -115,6 +121,9 @@ BOOL PoffinManager_Exit(ApplicationManager *appMan, int *unused)
+     app->data->listPos = app->listPos;
+     app->data->cursorPos = app->cursorPos;
+ 
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetPoffinCaseView(VITANUM_POFFIN_VIEW_OFF);
++#endif
+     ApplicationManager_FreeData(appMan);
+     Heap_Destroy(app->heapID);
+ 

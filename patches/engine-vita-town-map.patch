@@ -1,0 +1,187 @@
+diff --git a/include/applications/town_map/defs.h b/include/applications/town_map/defs.h
+index 50f82d93534d09c40deb781f71a93abac4612ef6..fbcaa03b779373caf284d26a3444164f516db673 100644
+--- a/include/applications/town_map/defs.h
++++ b/include/applications/town_map/defs.h
+@@ -123,6 +123,14 @@ typedef struct TownMapGraphicsManager {
+     Sprite *cursorSprite;
+     Sprite *playerSprite;
+     SysTask *sysTask;
++#ifdef SDK_BUILD_VITA
++    const TownMapBlock *vitaBlock;
++    int vitaMapHeader;
++    unsigned vitaState;
++    u8 vitaButtonFrame;
++    u8 vitaPaintedButtonFrame;
++    BOOL vitaFlyConfirm;
++#endif
+ } TownMapGraphicsManager;
+ 
+ typedef struct TownMapAppData TownMapAppData;
+diff --git a/src/applications/town_map/graphics.c b/src/applications/town_map/graphics.c
+index 1f767acae1f40aef9b4c744682f3a94eaed1458b..0d12367fd766dea6ab387c54e44e97350d1a6f59 100644
+--- a/src/applications/town_map/graphics.c
++++ b/src/applications/town_map/graphics.c
+@@ -103,6 +103,16 @@ static void Task_SwitchBottomScreenToZoomedMap(SysTask *sysTask, void *appData);
+ static void Task_SwitchBottomScreenToZoomButton(SysTask *sysTask, void *appData);
+ static BOOL CanFlyToHoveredLocation(TownMapAppData *appData);
+ 
++#ifdef SDK_BUILD_VITA
++#include "../../../../runtime/platform/town_map_view.h"
++extern int Vitanum_FieldUIAllowed(void);
++extern void Vitanum_ClearTownMap(void);
++extern void Vitanum_SetTownMapCursor(int x, int y);
++extern void Vitanum_PaintTownMap(unsigned state, const NNSG2dScreenData *zoomTiles,
++    unsigned zoomFrame, const String *header, const String *name, const String *description, enum HeapID heap);
++#include "../../../../runtime/platform/town_map_engine.inc"
++#endif
++
+ BOOL TownMap_CreateGraphicsMan(TownMapAppData *appData)
+ {
+     appData->graphicsMan = Heap_Alloc(appData->heapID, sizeof(TownMapGraphicsManager));
+@@ -114,6 +124,9 @@ BOOL TownMap_CreateGraphicsMan(TownMapAppData *appData)
+ 
+ BOOL TownMap_FreeGraphics(TownMapAppData *appData)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_ClearTownMap();
++#endif
+     TownMapGraphicsManager *graphicsMan = appData->graphicsMan;
+ 
+     ClearBGLayers(appData);
+@@ -166,7 +179,14 @@ BOOL TownMap_FadeInBothScreens(TownMapAppData *appData)
+ {
+     appData->dummy_14 = 0;
+ 
+-    StartScreenFade(FADE_MAIN_THEN_SUB, FADE_TYPE_CIRCLE_IN, FADE_TYPE_UNK_37, COLOR_BLACK, 6, 1, appData->heapID);
++#ifdef SDK_BUILD_VITA
++    if (TownVitaActive()) {
++        StartScreenFade(FADE_BOTH_SCREENS, FADE_TYPE_BRIGHTNESS_IN, FADE_TYPE_BRIGHTNESS_IN, COLOR_BLACK, 6, 1, appData->heapID);
++    } else
++#endif
++    {
++        StartScreenFade(FADE_MAIN_THEN_SUB, FADE_TYPE_CIRCLE_IN, FADE_TYPE_UNK_37, COLOR_BLACK, 6, 1, appData->heapID);
++    }
+     Sound_PlayEffect(SEQ_SE_DP_MEKURU_sseq);
+     ResetScreenMasterBrightness(DS_SCREEN_MAIN);
+     ResetScreenMasterBrightness(DS_SCREEN_SUB);
+@@ -179,7 +199,14 @@ BOOL TownMap_FadeOutBothScreens(TownMapAppData *appData)
+ {
+     appData->dummy_14 = 0;
+ 
+-    StartScreenFade(FADE_SUB_THEN_MAIN, FADE_TYPE_CIRCLE_OUT, FADE_TYPE_UNK_36, COLOR_BLACK, 6, 1, appData->heapID);
++#ifdef SDK_BUILD_VITA
++    if (TownVitaActive()) {
++        StartScreenFade(FADE_BOTH_SCREENS, FADE_TYPE_BRIGHTNESS_OUT, FADE_TYPE_BRIGHTNESS_OUT, COLOR_BLACK, 6, 1, appData->heapID);
++    } else
++#endif
++    {
++        StartScreenFade(FADE_SUB_THEN_MAIN, FADE_TYPE_CIRCLE_OUT, FADE_TYPE_UNK_36, COLOR_BLACK, 6, 1, appData->heapID);
++    }
+     Sound_PlayEffect(SEQ_SE_DP_MEKURU2_sseq);
+     return FALSE;
+ }
+@@ -188,7 +215,14 @@ BOOL TownMap_FadeInTopScreen(TownMapAppData *appData)
+ {
+     appData->dummy_14 = 0;
+ 
+-    StartScreenFade(FADE_MAIN_ONLY, FADE_TYPE_CIRCLE_IN, FADE_TYPE_CIRCLE_IN, COLOR_BLACK, 6, 1, appData->heapID);
++#ifdef SDK_BUILD_VITA
++    if (TownVitaActive()) {
++        StartScreenFade(FADE_BOTH_SCREENS, FADE_TYPE_BRIGHTNESS_IN, FADE_TYPE_BRIGHTNESS_IN, COLOR_BLACK, 6, 1, appData->heapID);
++    } else
++#endif
++    {
++        StartScreenFade(FADE_MAIN_ONLY, FADE_TYPE_CIRCLE_IN, FADE_TYPE_CIRCLE_IN, COLOR_BLACK, 6, 1, appData->heapID);
++    }
+     Sound_PlayEffect(SEQ_SE_DP_MEKURU_sseq);
+     ResetScreenMasterBrightness(DS_SCREEN_MAIN);
+ 
+@@ -200,7 +234,14 @@ BOOL TownMap_FadeOutTopScreen(TownMapAppData *appData)
+ {
+     appData->dummy_14 = 0;
+ 
+-    StartScreenFade(FADE_MAIN_ONLY, FADE_TYPE_CIRCLE_OUT, FADE_TYPE_CIRCLE_OUT, COLOR_BLACK, 6, 1, appData->heapID);
++#ifdef SDK_BUILD_VITA
++    if (TownVitaActive()) {
++        StartScreenFade(FADE_BOTH_SCREENS, FADE_TYPE_BRIGHTNESS_OUT, FADE_TYPE_BRIGHTNESS_OUT, COLOR_BLACK, 6, 1, appData->heapID);
++    } else
++#endif
++    {
++        StartScreenFade(FADE_MAIN_ONLY, FADE_TYPE_CIRCLE_OUT, FADE_TYPE_CIRCLE_OUT, COLOR_BLACK, 6, 1, appData->heapID);
++    }
+     Sound_PlayEffect(SEQ_SE_DP_MEKURU2_sseq);
+ 
+     return FALSE;
+@@ -208,6 +249,9 @@ BOOL TownMap_FadeOutTopScreen(TownMapAppData *appData)
+ 
+ BOOL TownMap_HandleInput_Item(TownMapAppData *appData)
+ {
++#ifdef SDK_BUILD_VITA
++    if (TownVitaActive()) return TownVitaInput(appData);
++#endif
+     TownMapGraphicsManager *graphicsMan = appData->graphicsMan;
+ 
+     if (graphicsMan->zoomedInMapTransitionStage <= 1 && (JOY_NEW(PAD_BUTTON_B)
+@@ -240,6 +284,9 @@ BOOL TownMap_HandleInput_Item(TownMapAppData *appData)
+ 
+ BOOL TownMap_HandleInput_Fly(TownMapAppData *appData)
+ {
++#ifdef SDK_BUILD_VITA
++    if (TownVitaActive()) return TownVitaInput(appData);
++#endif
+     TownMapGraphicsManager *graphicsMan = appData->graphicsMan;
+ 
+     if (graphicsMan->zoomedInMapTransitionStage <= 1) {
+@@ -266,6 +313,9 @@ BOOL TownMap_HandleInput_Fly(TownMapAppData *appData)
+ 
+ BOOL TownMap_HandleInput_WallMap(TownMapAppData *appData)
+ {
++#ifdef SDK_BUILD_VITA
++    if (TownVitaActive()) return TownVitaInput(appData);
++#endif
+     if (JOY_NEW(PAD_BUTTON_B)) {
+         Sound_PlayEffect(SEQ_SE_DP_DECIDE_sseq);
+         return TRUE;
+@@ -291,6 +341,9 @@ BOOL TownMap_UpdateBottomScreen(TownMapAppData *appData)
+     }
+ 
+     DoZoomedMapMvt(appData);
++#ifdef SDK_BUILD_VITA
++    if (TownVitaActive()) TownVitaPublish(appData);
++#endif
+     return FALSE;
+ }
+ 
+@@ -402,7 +455,11 @@ static void HandleInput(TownMapAppData *appData, int heldKeys)
+         return;
+     }
+ 
+-    if (HandleTouchScreenInput(appData)) {
++    if (
++#ifdef SDK_BUILD_VITA
++        !TownVitaActive() &&
++#endif
++        HandleTouchScreenInput(appData)) {
+         return;
+     }
+ 
+@@ -469,6 +526,9 @@ static void UpdateBottomScreenText(TownMapAppData *appData)
+         Bg_ScheduleTilemapTransfer(appData->bgConfig, BG_LAYER_SUB_0);
+         Bg_ScheduleTilemapTransfer(appData->bgConfig, BG_LAYER_SUB_1);
+     }
++#ifdef SDK_BUILD_VITA
++    TownVitaPublish(appData);
++#endif
+ }
+ 
+ static void UpdateHoveredLocation(TownMapAppData *appData)
+@@ -715,6 +775,9 @@ static void DrawZoomButton(TownMapAppData *appData, u8 state, u8 drawEntireScree
+     }
+ 
+     Bg_CopyRectToTilemapRect(appData->bgConfig, BG_LAYER_SUB_1, 13, 10, 6, 7, appData->zoomButtonStates->rawData, state * 6, 0, appData->zoomButtonStates->screenWidth / TILE_WIDTH_PIXELS, appData->zoomButtonStates->screenHeight / TILE_HEIGHT_PIXELS);
++#ifdef SDK_BUILD_VITA
++    appData->graphicsMan->vitaButtonFrame = state;
++#endif
+ }
+ 
+ static void ShowHiddenLocation(TownMapAppData *appData, enum HiddenLocation location)

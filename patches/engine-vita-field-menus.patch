@@ -79,7 +79,7 @@ index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..b981016022d8f8ffddb811afae6ad9f3
 +#include "platform/vita_party_adapter.inc"
 +#endif
 diff --git a/src/applications/pokemon_summary_screen/main.c b/src/applications/pokemon_summary_screen/main.c
-index 396e4b6535d5a708ffd5db2d088d8d78e28089bc..1aca6bceaa448d9a7a2a4d4cd34ea9f15b823a3a 100644
+index 396e4b6535d5a708ffd5db2d088d8d78e28089bc..b8e1c610487c4f06696cfb79f3ae3c3e30b0ec8b 100644
 --- a/src/applications/pokemon_summary_screen/main.c
 +++ b/src/applications/pokemon_summary_screen/main.c
 @@ -1,5 +1,10 @@
@@ -104,8 +104,50 @@ index 396e4b6535d5a708ffd5db2d088d8d78e28089bc..1aca6bceaa448d9a7a2a4d4cd34ea9f1
      SetVBlankCallback(NULL, NULL);
      DisableHBlank();
      GXLayers_DisableEngineALayers();
-@@ -334,6 +343,15 @@ static int PokemonSummaryScreen_Main(ApplicationManager *appMan, int *state)
+@@ -250,6 +259,11 @@ static int PokemonSummaryScreen_Init(ApplicationManager *appMan, int *state)
+     PokemonSummaryScreen_SetSubscreenType(summaryScreen);
+     PokemonSummaryScreen_SetupCamera(summaryScreen);
+     SetVBlankCallback(PokemonSummaryScreenVBlank, summaryScreen);
++#ifdef SDK_BUILD_VITA
++    /* Seed wide Summary presentation before turning displays on so frame 0
++     * never flashes the legacy 4:3 DS Summary layout! */
++    Vitanum_SummaryMenuFrame(summaryScreen, SUMMARY_STATE_TRANSITION_IN, 0, 0, 0);
++#endif
+     GXLayers_TurnBothDispOn();
+     Sound_SetSceneAndPlayBGM(SOUND_SCENE_SUB_61, SEQ_NONE, 0);
+     NetworkIcon_InitIfConnected();
+@@ -331,9 +345,45 @@ static int PokemonSummaryScreen_Main(ApplicationManager *appMan, int *state)
+     PokemonSummaryScreen_UpdateArrowAndTapAnims(summaryScreen);
+     PokemonSummaryScreen_DrawSheenSprites(summaryScreen);
+     PokemonSummaryScreen_UpdateRibbonFlashAnim(summaryScreen);
++#ifdef SDK_BUILD_VITA
++    // The Vita footer displays the live touch tabs. Skip just the duplicate
++    // top-screen tab sprites when drawing the wide page.
++    const BOOL hideTopTabs = Vitanum_FieldUIAllowed()
++        && summaryScreen->subscreenType != SUMMARY_SUBSCREEN_TYPE_NO_BUTTONS;
++    unsigned visibleTopTabs = 0;
++    const int topTabs[] = {
++        SUMMARY_PAGE_INFO, SUMMARY_PAGE_MEMO, SUMMARY_PAGE_SKILLS,
++        SUMMARY_PAGE_BATTLE_MOVES, SUMMARY_PAGE_CONDITION, SUMMARY_PAGE_CONTEST_MOVES,
++        SUMMARY_PAGE_RIBBONS, SUMMARY_PAGE_EXIT, SUMMARY_SPRITE_PAGE_ARROW_LEFT,
++        SUMMARY_SPRITE_PAGE_ARROW_RIGHT,
++    };
++    if (hideTopTabs) {
++        for (unsigned i = 0; i < NELEMS(topTabs); ++i) {
++            Sprite *sprite = summaryScreen->sprites[topTabs[i]];
++            if (Sprite_GetDrawFlag(sprite)) {
++                visibleTopTabs |= 1u << i;
++                Sprite_SetDrawFlag(sprite, FALSE);
++            }
++        }
++    }
++#endif
      SpriteSystem_DrawSprites(summaryScreen->spriteMan);
++#ifdef SDK_BUILD_VITA
++    for (unsigned i = 0; i < NELEMS(topTabs); ++i) {
++        if (visibleTopTabs & (1u << i)) Sprite_SetDrawFlag(summaryScreen->sprites[topTabs[i]], TRUE);
++    }
++#endif
      PokemonSummaryScreen_Update3DGfx(summaryScreen);
  
 +#ifdef SDK_BUILD_VITA
@@ -120,7 +162,7 @@ index 396e4b6535d5a708ffd5db2d088d8d78e28089bc..1aca6bceaa448d9a7a2a4d4cd34ea9f1
      return FALSE;
  }
  
-@@ -341,6 +359,13 @@ static int PokemonSummaryScreen_Exit(ApplicationManager *appMan, int *state)
+@@ -341,6 +391,13 @@ static int PokemonSummaryScreen_Exit(ApplicationManager *appMan, int *state)
  {
      PokemonSummaryScreen *summaryScreen = ApplicationManager_Data(appMan);
  
@@ -134,6 +176,20 @@ index 396e4b6535d5a708ffd5db2d088d8d78e28089bc..1aca6bceaa448d9a7a2a4d4cd34ea9f1
      SetVBlankCallback(NULL, NULL);
      PokemonSummaryScreen_FreeCameraAndMonSprite(summaryScreen);
      PokemonSummaryScreen_FreeSpriteResources(summaryScreen);
+@@ -533,8 +590,13 @@ static void InitializeStringsAndCopyOTName(PokemonSummaryScreen *summaryScreen)
+     summaryScreen->ribbonLoader = MessageLoader_Init(MSG_LOADER_LOAD_ON_DEMAND, NARC_INDEX_MSGDATA__PL_MSG, TEXT_BANK_RIBBON_NAMES, HEAP_ID_POKEMON_SUMMARY_SCREEN);
+     summaryScreen->unk_684 = FontSpecialChars_Init(1, 2, 0, HEAP_ID_POKEMON_SUMMARY_SCREEN);
+     summaryScreen->strFormatter = StringTemplate_Default(HEAP_ID_POKEMON_SUMMARY_SCREEN);
++#ifdef SDK_BUILD_VITA
++    summaryScreen->monData.speciesName = String_Init(MON_NAME_LEN + 10, HEAP_ID_POKEMON_SUMMARY_SCREEN);
++    summaryScreen->monData.nickname = String_Init(MON_NAME_LEN + 10, HEAP_ID_POKEMON_SUMMARY_SCREEN);
++#else
+     summaryScreen->monData.speciesName = String_Init(MON_NAME_LEN + 2, HEAP_ID_POKEMON_SUMMARY_SCREEN);
+     summaryScreen->monData.nickname = String_Init(MON_NAME_LEN + 2, HEAP_ID_POKEMON_SUMMARY_SCREEN);
++#endif
+     summaryScreen->monData.OTName = String_Init(TRAINER_NAME_LEN + 1, HEAP_ID_POKEMON_SUMMARY_SCREEN);
+     summaryScreen->string = String_Init(SUMMARY_STRING_LEN, HEAP_ID_POKEMON_SUMMARY_SCREEN);
+     summaryScreen->moveNameLoader = MessageLoader_Init(MSG_LOADER_PRELOAD_ENTIRE_BANK, NARC_INDEX_MSGDATA__PL_MSG, TEXT_BANK_MOVE_NAMES, HEAP_ID_POKEMON_SUMMARY_SCREEN);
 diff --git a/src/applications/pokemon_summary_screen/subscreen.c b/src/applications/pokemon_summary_screen/subscreen.c
 index df0e42fa6f5a8137b3fd0752f5bde25944600a87..780df512dcb5797fb027bae186c8595de25659ed 100644
 --- a/src/applications/pokemon_summary_screen/subscreen.c

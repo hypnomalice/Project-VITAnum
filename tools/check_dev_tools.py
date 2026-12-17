@@ -22,6 +22,11 @@ int main(void) {
         int a=tap(&s,1,2);
         assert(a==((row<3 || row==6 || row==7 || row==DEV_ROOM-1)?0:(int)row+1));
     }
+    s.testPanel=1;
+    assert(tap(&s,64,1)==DEV_TEST_PREVIOUS && tap(&s,128,1)==DEV_TEST_NEXT);
+    assert(tap(&s,1,1)==DEV_TEST_CONFIRM && tap(&s,0x800,1)==DEV_TEST_FAIL);
+    assert(tap(&s,0x400,1)==DEV_TEST_SKIP && tap(&s,0x100,1)==DEV_TEST_RETRY);
+    assert(!tap(&s,2,1) && s.active && !s.testPanel);
     assert(s.hp && s.pp && s.catchRate);
     s.cursor=3;assert(tap(&s,1,1)==DEV_HP && !s.hp);
     assert(!VitanumDev_Step(&s,1,1) && !s.hp);

@@ -9,7 +9,6 @@ set(VITANUM_DEPENDENCY_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/../toolchain/target"
     CACHE PATH "Project-local Vita libraries")
 find_package(SDL2 CONFIG REQUIRED PATHS "${VITANUM_DEPENDENCY_PREFIX}/lib/cmake/SDL2" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 
-include(assets.cmake)
 
 set(LIBNTR_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../engine/subprojects/libntr")
 set(SDK_OVERRIDE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/sdk/patched")
@@ -80,10 +79,13 @@ include(nitrosystem.cmake)
 
 add_library(platinum_audio STATIC
     "${LIBNTR_ROOT}/libraries/sim/src/sim_audio.cpp"
-    "${LIBNTR_ROOT}/libraries/sim/src/blip-buf/blip_buf.c")
+    "${LIBNTR_ROOT}/libraries/sim/src/blip-buf/blip_buf.c"
+    platform/custom_bgm.c)
 target_compile_features(platinum_audio PRIVATE cxx_std_17)
 target_compile_options(platinum_audio PRIVATE -fno-strict-aliasing -fno-toplevel-reorder)
-target_include_directories(platinum_audio PRIVATE "${LIBNTR_ROOT}/libraries/sim/include")
+target_include_directories(platinum_audio PRIVATE
+    "${LIBNTR_ROOT}/libraries/sim/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/platform")
 target_link_libraries(platinum_audio PUBLIC platinum_fx)
 
 option(VITANUM_BUILD_LINK_CHECKS "Link command-line ROM tools as ARM ELF files without running them" OFF)
@@ -118,7 +120,7 @@ if(VITANUM_BUILD_GAME_CORE)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/generate_game_build.py"
             "${CMAKE_CURRENT_BINARY_DIR}/game"
         RESULT_VARIABLE GAME_GENERATION_RESULT)
-    if(NOT GAME_GENERATION_RESULT EQUAL 0 AND NOT EXISTS "${CMAKE_CURRENT_BINARY_DIR}/game/game_sources.cmake")
+    if(NOT GAME_GENERATION_RESULT EQUAL 0)
         message(FATAL_ERROR "The upstream game constants could not be generated")
     endif()
     include("${CMAKE_CURRENT_BINARY_DIR}/game/game_sources.cmake")
@@ -146,6 +148,9 @@ if(VITANUM_BUILD_GAME_CORE)
         "${CMAKE_CURRENT_SOURCE_DIR}/../engine/lib/ppwlobby/include")
     target_precompile_headers(platinum_game PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../engine/include/pch/global_pch.h")
 endif()
+
+# Generate the importer after the verified engine patches have been applied.
+include(assets.cmake)
 
 if(VITANUM_BUILD_GAME_SUPPORT)
     include(game_support.cmake)

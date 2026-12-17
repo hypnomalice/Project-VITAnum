@@ -1,0 +1,23 @@
+diff --git a/src/start_menu.c b/src/start_menu.c
+index d3bf278199a234edb1558e1b32b83c8b40120b41..73a2ad94fee5d6027e017501b3da524b523616c7 100644
+--- a/src/start_menu.c
++++ b/src/start_menu.c
+@@ -792,6 +792,18 @@
+     switch (value) {
+     case ' ':
+         return CHAR_SPACE;
++#ifdef SDK_BUILD_VITA
++    case '+':
++        return CHAR_PLUS;
++    case '=':
++        return CHAR_EQUALS;
++    case ',':
++        return CHAR_COMMA;
++    case '&':
++        return CHAR_AMPERSAND;
++    case 0x27:
++        return CHAR_SINGLE_QUOTE_CLOSE;
++#endif
+     case '-':
+         return CHAR_MINUS;
+     case '.':

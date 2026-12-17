@@ -1,0 +1,344 @@
+diff --git a/src/overlay111/ov111_021D0D80.c b/src/overlay111/ov111_021D0D80.c
+index 18319ef007a256ead0d1ce4ecf3482dd0515f8f4..25c3586bd44f39f2819452ddb671c93d950e8622 100644
+--- a/src/overlay111/ov111_021D0D80.c
++++ b/src/overlay111/ov111_021D0D80.c
+@@ -112,6 +112,11 @@ struct UnkStruct_ov111_021D0F7C_t {
+     u32 unk_41C;
+     u32 unk_420;
+     TouchPadDataBuffer unk_424;
++#ifdef SDK_BUILD_VITA
++    u16 scratchPreviousX, scratchPreviousY;
++    u8 scratchPreviousPanel;
++    BOOL scratchPreviousHeld;
++#endif
+     u8 unk_466[38400];
+ };
+ 
+@@ -313,6 +318,19 @@ static const UnkStruct_ov111_021D3620 Unk_ov111_021D374C[9] = {
+     { 0xBD, 0x78 }
+ };
+ 
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_SetScratchScreen(unsigned mode, unsigned color, unsigned card, int prompt, int moving);
++extern unsigned Vitanum_ScratchMode(void);
++#endif
++
++static int ScratchCardScrollStep(void)
++{
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_ScratchMode()) return 128;
++#endif
++    return 16;
++}
++
+ int ov111_021D0D80(ApplicationManager *appMan, int *param1)
+ {
+     int v0;
+@@ -345,6 +363,9 @@ int ov111_021D0D80(ApplicationManager *appMan, int *param1)
+     v1->unk_409 = 0;
+ 
+     ov111_021D1D68(v1);
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetScratchScreen(1, 0, 0, FALSE, FALSE);
++#endif
+     (*param1) = 0;
+     Sound_SetSceneAndPlayBGM(SOUND_SCENE_SUB_68, SEQ_NONE, 0);
+ 
+@@ -411,6 +432,14 @@ int ov111_021D0E34(ApplicationManager *appMan, int *param1)
+         break;
+     }
+ 
++#ifdef SDK_BUILD_VITA
++    const unsigned card = v0->unk_0E < 3 ? v0->unk_0E : 2;
++    const BOOL confirm = *param1 == 5 && (v0->unk_08 == 9 || v0->unk_08 == 10 || v0->unk_08 == 11);
++    const BOOL pickPrompt = (*param1 == 1 && v0->unk_08 != 0) || *param1 == 2
++        || ((*param1 == 3 || *param1 == 1) && v0->unk_0E > 0 && v0->unk_0E < 3);
++    Vitanum_SetScratchScreen(*param1 < 4 ? 1 : confirm ? 3 : 2,
++        *param1 < 4 ? 0 : v0->unk_15[card], card, pickPrompt, *param1 == 4 || *param1 == 6);
++#endif
+     SpriteList_Update(v0->unk_16C.unk_00);
+ 
+     return 0;
+@@ -421,6 +450,9 @@ int ov111_021D0F40(ApplicationManager *appMan, int *param1)
+     int v0;
+     UnkStruct_ov111_021D0F7C *v1 = ApplicationManager_Data(appMan);
+ 
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetScratchScreen(0, 0, 0, FALSE, FALSE);
++#endif
+     DisableTouchPad();
+     *(v1->unk_3D8) = v1->unk_0C;
+     VramTransfer_Free();
+@@ -457,8 +489,12 @@ static BOOL ov111_021D0FC8(UnkStruct_ov111_021D0F7C *param0)
+     int v0;
+ 
+     switch (param0->unk_08) {
+-    case 0:
+-        param0->unk_10 = -256;
++    case 0: {
++        BOOL alreadyShown = FALSE;
++#ifdef SDK_BUILD_VITA
++        alreadyShown = Vitanum_ScratchMode() && param0->unk_0E > 0;
++#endif
++        param0->unk_10 = alreadyShown ? 0 : -256;
+ 
+         for (v0 = 0; v0 < 4; v0++) {
+             ov111_021D3474(param0->unk_390[v0], Unk_ov111_021D362C[v0].unk_00 + param0->unk_10, Unk_ov111_021D362C[v0].unk_02);
+@@ -469,11 +505,16 @@ static BOOL ov111_021D0FC8(UnkStruct_ov111_021D0F7C *param0)
+         ov111_021D24D4(param0);
+         GXLayers_EngineBToggleLayers(GX_PLANEMASK_BG0, 1);
+         param0->unk_12 = (4 - 1);
+-        Sound_PlayEffect(SEQ_SE_PL_SYU03_sseq);
+-        param0->unk_08 = 1;
++        if (!alreadyShown) Sound_PlayEffect(SEQ_SE_PL_SYU03_sseq);
++        param0->unk_08 = alreadyShown ? 2 : 1;
+         break;
++    }
+     case 1:
++#ifdef SDK_BUILD_VITA
++        param0->unk_10 += Vitanum_ScratchMode() ? 128 : 32;
++#else
+         param0->unk_10 += 32;
++#endif
+         ov111_021D3474(param0->unk_390[param0->unk_12], Unk_ov111_021D362C[param0->unk_12].unk_00 + param0->unk_10, Unk_ov111_021D362C[param0->unk_12].unk_02);
+ 
+         if (param0->unk_10 >= 0) {
+@@ -513,7 +554,12 @@ static BOOL ov111_021D10B8(UnkStruct_ov111_021D0F7C *param0)
+             param0->unk_0F--;
+         }
+ 
+-        v3 = TouchScreen_CheckRectangleHeld((const TouchScreenRect *)Unk_ov111_021D364C);
++#ifdef SDK_BUILD_VITA
++        v3 = Vitanum_ScratchMode() ? TouchScreen_CheckRectanglePressed(Unk_ov111_021D364C)
++                                  : TouchScreen_CheckRectangleHeld(Unk_ov111_021D364C);
++#else
++        v3 = TouchScreen_CheckRectangleHeld(Unk_ov111_021D364C);
++#endif
+ 
+         if (v3 != 0xffffffff) {
+             GXLayers_EngineAToggleLayers(GX_PLANEMASK_BG2, 0);
+@@ -524,8 +570,13 @@ static BOOL ov111_021D10B8(UnkStruct_ov111_021D0F7C *param0)
+             param0->unk_0E++;
+ 
+             TouchScreen_GetHoldState(&v0, &v1);
+-            Window_EraseMessageBox(&param0->unk_5C[15], 0);
+-            GXLayers_EngineBToggleLayers(GX_PLANEMASK_BG0, 0);
++#ifdef SDK_BUILD_VITA
++            if (!Vitanum_ScratchMode() || param0->unk_0E == 3)
++#endif
++            {
++                Window_EraseMessageBox(&param0->unk_5C[15], 0);
++                GXLayers_EngineBToggleLayers(GX_PLANEMASK_BG0, 0);
++            }
+             param0->unk_08 = 2;
+         }
+         break;
+@@ -557,9 +608,14 @@ static BOOL ov111_021D116C(UnkStruct_ov111_021D0F7C *param0)
+             (void)0;
+         }
+ 
+-        param0->unk_1C.x += 0x100;
+-        param0->unk_1C.y += 0x100;
+-        param0->unk_1C.z += 0x100;
++#ifdef SDK_BUILD_VITA
++        const int zoomStep = Vitanum_ScratchMode() ? 0x200 : 0x100;
++#else
++        const int zoomStep = 0x100;
++#endif
++        param0->unk_1C.x += zoomStep;
++        param0->unk_1C.y += zoomStep;
++        param0->unk_1C.z += zoomStep;
+         param0->unk_10++;
+ 
+         if ((param0->unk_10 % 1) == 0) {
+@@ -571,16 +627,24 @@ static BOOL ov111_021D116C(UnkStruct_ov111_021D0F7C *param0)
+             param0->unk_1C.x = 0x1000;
+             param0->unk_1C.y = 0x1000;
+             param0->unk_1C.z = 0x1000;
++#ifdef SDK_BUILD_VITA
++            if (Vitanum_ScratchMode()) {
++                ov111_021D34E0(param0->unk_390[v1], 0);
++                param0->unk_08 = 3;
++                break;
++            }
++#endif
+             Sound_PlayEffect(SEQ_SE_PL_SYU03_sseq);
+             param0->unk_08 = 2;
+         }
+         break;
+-    case 2:
+-        param0->unk_10 += 16;
++    case 2: {
++        const int step = ScratchCardScrollStep();
++        param0->unk_10 += step;
+ 
+         for (v0 = 0; v0 < 4; v0++) {
+             ov111_021D349C(param0->unk_390[v0], &v2, &v3);
+-            ov111_021D3474(param0->unk_390[v0], v2 + 16, v3);
++            ov111_021D3474(param0->unk_390[v0], v2 + step, v3);
+         }
+ 
+         if (param0->unk_10 >= 256) {
+@@ -588,6 +652,7 @@ static BOOL ov111_021D116C(UnkStruct_ov111_021D0F7C *param0)
+             param0->unk_08 = 3;
+         }
+         break;
++    }
+     case 3:
+         param0->unk_10 = 0;
+         return 1;
+@@ -602,6 +667,9 @@ static BOOL ov111_021D1284(UnkStruct_ov111_021D0F7C *param0)
+ 
+     switch (param0->unk_08) {
+     case 0:
++#ifdef SDK_BUILD_VITA
++        param0->scratchPreviousHeld = FALSE;
++#endif
+         ov111_021D2EB4(param0);
+ 
+         Bg_LoadTiles(param0->unk_58, 0, param0->unk_3F8, param0->unk_3F4->szByte, 0);
+@@ -667,21 +735,28 @@ static BOOL ov111_021D1284(UnkStruct_ov111_021D0F7C *param0)
+         Bg_SetOffset(param0->unk_58, BG_LAYER_MAIN_0, 0, param0->unk_12);
+         Bg_SetOffset(param0->unk_58, BG_LAYER_MAIN_1, 0, param0->unk_12);
+ 
+-        param0->unk_12 += -16;
++        param0->unk_12 -= ScratchCardScrollStep();
+ 
+         if (param0->unk_10 >= 0) {
+             param0->unk_08 = 3;
+-        } else {
++        }
++        // The original 16-pixel step leaves the symbols at -16 when the paper stops.
++        if (param0->unk_10 < 0
++#ifdef SDK_BUILD_VITA
++            || Vitanum_ScratchMode()
++#endif
++        ) {
++            const int offset = param0->unk_10 < 0 ? param0->unk_10 : -16;
+             for (v0 = 0; v0 < 4; v0++) {
+-                ov111_021D3474(param0->unk_35C[v0], 60 + param0->unk_10, 26 + (v0 * 42));
++                ov111_021D3474(param0->unk_35C[v0], 60 + offset, 26 + (v0 * 42));
+             }
+ 
+             for (v0 = 0; v0 < 9; v0++) {
+-                ov111_021D3474(param0->unk_36C[v0], Unk_ov111_021D3770[v0].unk_00 + param0->unk_10, Unk_ov111_021D3770[v0].unk_02);
++                ov111_021D3474(param0->unk_36C[v0], Unk_ov111_021D3770[v0].unk_00 + offset, Unk_ov111_021D3770[v0].unk_02);
+             }
+         }
+ 
+-        param0->unk_10 += 16;
++        param0->unk_10 += ScratchCardScrollStep();
+         break;
+     case 3:
+         param0->unk_10 = 0;
+@@ -709,10 +784,17 @@ static BOOL ov111_021D1508(UnkStruct_ov111_021D0F7C *param0)
+             ov111_021D2604(param0);
+         }
+ 
+-        param0->unk_0F = 30;
+-
+-        ov111_021D345C(param0->unk_3A4, 1);
+-        ov111_021D2518(param0);
++#ifdef SDK_BUILD_VITA
++        if (Vitanum_ScratchMode()) {
++            // The fixed Vita header already identifies the round.
++            param0->unk_0F = 0;
++        } else
++#endif
++        {
++            param0->unk_0F = 30;
++            ov111_021D345C(param0->unk_3A4, 1);
++            ov111_021D2518(param0);
++        }
+ 
+         for (v0 = 0; v0 < 4; v0++) {
+             ov111_021D2674(param0, v0);
+@@ -739,8 +821,36 @@ static BOOL ov111_021D1508(UnkStruct_ov111_021D0F7C *param0)
+         }
+         break;
+     case 3:
++#ifndef SDK_BUILD_VITA
+         WriteAutoSamplingDataToBuffer(&param0->unk_424, TOUCH_PAD_EXTERNAL_BUFFER_WRITE_METHOD_ALL_DATA_WITHOUT_WRAPPING, 2);
++#endif
+         v1 = TouchScreen_CheckRectangleHeld((const TouchScreenRect *)Unk_ov111_021D3794);
++#ifdef SDK_BUILD_VITA
++        // Feed the original scratch mask from Vita touch samples. Fill short
++        // gaps between adjacent samples without painting into the next panel.
++        param0->unk_424.bufferSize = 0;
++        if (v1 != 0xffffffff) {
++            u32 x, y;
++            TouchScreen_GetHoldState(&x, &y);
++            const BOOL continuous = param0->scratchPreviousHeld && param0->scratchPreviousPanel == v1;
++            const int previousX = continuous ? param0->scratchPreviousX : x;
++            const int previousY = continuous ? param0->scratchPreviousY : y;
++            const int dx = (int)x - previousX, dy = (int)y - previousY;
++            const int distanceX = dx < 0 ? -dx : dx;
++            const int distanceY = dy < 0 ? -dy : dy;
++            int steps = 1 + (distanceX > distanceY ? distanceX : distanceY) / 4;
++            if (steps > MAX_TOUCH_BUFFER_SIZE) steps = MAX_TOUCH_BUFFER_SIZE;
++            for (int i = 1; i <= steps; ++i) {
++                TPData *sample = &param0->unk_424.buffer[param0->unk_424.bufferSize++];
++                sample->x = previousX + dx * i / steps;
++                sample->y = previousY + dy * i / steps;
++            }
++            param0->scratchPreviousX = x;
++            param0->scratchPreviousY = y;
++            param0->scratchPreviousPanel = v1;
++        }
++        param0->scratchPreviousHeld = v1 != 0xffffffff;
++#endif
+ 
+         if (v1 != 0xffffffff) {
+             if (ov111_021D2918(param0) < 3) {
+@@ -949,7 +1059,7 @@ static BOOL ov111_021D1980(UnkStruct_ov111_021D0F7C *param0)
+         Bg_SetOffset(param0->unk_58, BG_LAYER_SUB_2, 0, param0->unk_12);
+         Bg_SetOffset(param0->unk_58, BG_LAYER_MAIN_0, 0, param0->unk_12);
+         Bg_SetOffset(param0->unk_58, BG_LAYER_MAIN_1, 0, param0->unk_12);
+-        param0->unk_12 += -16;
++        param0->unk_12 -= ScratchCardScrollStep();
+ 
+         if (param0->unk_10 >= 256) {
+             param0->unk_08 = 2;
+@@ -967,7 +1077,7 @@ static BOOL ov111_021D1980(UnkStruct_ov111_021D0F7C *param0)
+             }
+         }
+ 
+-        param0->unk_10 += 16;
++        param0->unk_10 += ScratchCardScrollStep();
+         break;
+ 
+     case 2:
+@@ -1189,7 +1299,9 @@ static void ov111_021D1D68(UnkStruct_ov111_021D0F7C *param0)
+     GX_SetDispSelect(GX_DISP_SELECT_SUB_MAIN);
+ 
+     EnableTouchPad();
++#ifndef SDK_BUILD_VITA
+     InitializeTouchPad(1);
++#endif
+     SetVBlankCallback(ov111_021D2090, (void *)param0);
+ 
+     return;
+@@ -1855,6 +1967,12 @@ static void ov111_021D297C(UnkStruct_ov111_021D0F7C *param0, int param1)
+             ov111_021D2ECC(param0, v2, v3);
+         }
+     }
++#ifdef SDK_BUILD_VITA
++    if (param0->unk_424.bufferSize) {
++        Bg_LoadTiles(param0->unk_58, 0, param0->unk_3F8, param0->unk_3F4->szByte, 0);
++        Bg_CopyTilemapBufferToVRAM(param0->unk_58, 0);
++    }
++#endif
+ 
+     return;
+ }
+@@ -2135,8 +2253,10 @@ static void ov111_021D2ECC(UnkStruct_ov111_021D0F7C *param0, int param1, int par
+         }
+     }
+ 
++#ifndef SDK_BUILD_VITA
+     Bg_LoadTiles(param0->unk_58, 0, param0->unk_3F8, param0->unk_3F4->szByte, 0);
+     Bg_CopyTilemapBufferToVRAM(param0->unk_58, 0);
++#endif
+ 
+     return;
+ }

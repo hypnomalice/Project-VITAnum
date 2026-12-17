@@ -428,9 +428,10 @@ static void subDrawItemIconCached(uint32_t *buf, int slot, u16 itemId, int dx, i
 }
 
 static void subDrawStatusIconCached(uint32_t *buf, int summaryStatus, int dx, int dy) {
-    if (summaryStatus < 0 || summaryStatus > 5 || !sStatusTiles.data || !sStatusPal.data) return;
+    if (summaryStatus < 0 || summaryStatus >= SUMMARY_CONDITION_NONE || !sStatusTiles.data || !sStatusPal.data
+        || sStatusTiles.size < (u32)(summaryStatus + 1) * 96u || sStatusPal.size < 32u) return;
     subBlitLinear4bpp(buf, sStatusTiles.data, sStatusTiles.size,
-        (const u16 *)sStatusPal.data, 0, (u32)summaryStatus * 4u, 4, 1, dx, dy, 0, 0);
+        (const u16 *)sStatusPal.data, 0, (u32)summaryStatus * 3u, 3, 1, dx, dy, 0, 0);
 }
 
 static void subDrawTypeIconCached(uint32_t *buf, u8 type, int dx, int dy, int heapID) {
@@ -589,6 +590,8 @@ static void subDrawPartyHeaderBar(uint32_t *buf, BattlePartyPokemon *pm, int sel
     if (pm->type_2 != pm->type_1) {
         subDrawTypeIconCached(buf, pm->type_2, 256, 11, heapID);
     }
+    if (!pm->isEgg)
+        subDrawStatusIconCached(buf, pm->curHP ? pm->summaryStatus : SUMMARY_CONDITION_FAINTED, 314, 15);
     char lvBuf[16];
     snprintf(lvBuf, sizeof(lvBuf), "Lv.%u", (unsigned)pm->level);
     subDrawTextAscii(buf, FONT_SYSTEM, lvBuf, 412, 12, 472, 1, white, hdrShadow, heapID);
@@ -618,6 +621,17 @@ void Vitanum_UpdateBattlePartyWidescreen(BattleParty *bp) {
     if (isExiting && sub->active == VITANUM_SUBMENU_PARTY) return;
 
     int scr = bp->currentScreen;
+    if (Vitanum_AutoTestEnabled()) {
+        int target = -1;
+        const int species = Vitanum_AutoTestTargetSpecies();
+        for (int i = 0; i < MAX_PARTY_SIZE; ++i) {
+            if (bp->partyPokemon[i].species == species && bp->partyPokemon[i].curHP) {
+                target = i;
+                break;
+            }
+        }
+        Vitanum_AutoTestParty(scr, target);
+    }
     int supportedScreen = (scr == BATTLE_PARTY_SCREEN_POKEMON_PARTY
         || scr == BATTLE_PARTY_SCREEN_SELECT_POKEMON
         || scr == BATTLE_PARTY_SCREEN_POKEMON_SUMMARY
@@ -927,7 +941,9 @@ void Vitanum_UpdateBattlePartyWidescreen(BattleParty *bp) {
         return;
     }
 
-    if (focus < 0 || focus >= MAX_PARTY_SIZE) focus = 0;
+    const int backFocused = focus == BATTLE_POKEMON_PARTY_SCREEN_BUTTON_CANCEL
+        && bp->cursor && bp->cursor->isVisible;
+    if (focus < 0 || focus >= MAX_PARTY_SIZE) focus = selSlot;
     u8 enemyType1 = 0xFF, enemyType2 = 0xFF;
     BattleContext *bctx = BattleSystem_GetBattleContext(bp->context->battleSys);
     if (bctx) {
@@ -951,7 +967,7 @@ void Vitanum_UpdateBattlePartyWidescreen(BattleParty *bp) {
         int slideDir = col ? slidePx : -slidePx;
         int cardX = (col ? 244 : 12) + slideDir;
         int cardY = 6 + row * 68 + (col ? 8 : 0);
-        int focused = (i == focus);
+        int focused = !backFocused && (i == focus);
         if (focused && sPartySlideTimer == 0) cardY -= 1;
         BattlePartyPokemon *pm = &bp->partyPokemon[i];
 
@@ -964,7 +980,7 @@ void Vitanum_UpdateBattlePartyWidescreen(BattleParty *bp) {
 
         const u16 *cardMap = col ? bp->altPartyPokemonButtonData[focused ? 1 : 0]
                                  : bp->partyPokemonButtonData[focused ? 1 : 0];
-        int fainted = (pm->curHP == 0);
+        int fainted = !pm->isEgg && (pm->curHP == 0);
         int palOverride = fainted ? 2 : -1;
         uint32_t cardShadow = fainted ? abgr(0x58, 0x20, 0x28) : abgr(0x30, 0x50, 0x70);
 
@@ -1002,17 +1018,19 @@ void Vitanum_UpdateBattlePartyWidescreen(BattleParty *bp) {
         int stIdx = -1;
         if (fainted) stIdx = SUMMARY_CONDITION_FAINTED;
         else if (pm->summaryStatus != SUMMARY_CONDITION_NONE) stIdx = (int)pm->summaryStatus;
-        if (stIdx >= 0 && stIdx <= 5) {
+        if (!pm->isEgg && stIdx >= 0 && stIdx < SUMMARY_CONDITION_NONE) {
             subDrawStatusIconCached(buf, stIdx, cardX + 48, cardY + 28);
         }
 
-        /* Exact 1:1 native HP Bar fill inside the crisp 1:1 built-in HP groove (sx=64..111, sy=23..25) */
+        /* PL_B_PLIST_GRA member 20 has a four-row well at y=22 while
+         * pressing and y=25 at rest. The card slicer adds six rows above it. */
         if (!pm->isEgg) {
             int barX = cardX + (cardW - 80) + 16;
             int barW = 48;
-            int barY = cardY + 22 + 7;
+            int barY = cardY + 6 + (focused ? 22 : 25);
             int fillW = (pm->maxHP > 0) ? (int)(((u32)pm->curHP * (u32)barW) / (u32)pm->maxHP) : 0;
-            if (pm->curHP > 0 && fillW < 2) fillW = 2;
+            if (pm->curHP > 0 && fillW == 0) fillW = 1;
+            if (fillW > barW) fillW = barW;
             uint32_t hpMain = (pm->curHP * 2 > pm->maxHP) ? abgr(0x18, 0xD0, 0x40)
                             : (pm->curHP * 5 > pm->maxHP) ? abgr(0xF8, 0xC0, 0x10)
                             : abgr(0xF0, 0x38, 0x28);
@@ -1021,20 +1039,20 @@ void Vitanum_UpdateBattlePartyWidescreen(BattleParty *bp) {
                             : abgr(0xB0, 0x18, 0x18);
             if (fillW > 0) {
                 subFillRect(buf, barX, barY, fillW, 1, hpEdge);
-                subFillRect(buf, barX, barY + 1, fillW, 1, hpMain);
-                subFillRect(buf, barX, barY + 2, fillW, 1, hpEdge);
+                subFillRect(buf, barX, barY + 1, fillW, 2, hpMain);
+                subFillRect(buf, barX, barY + 3, fillW, 1, hpEdge);
             }
 
             char lvBuf[16], hpBuf[24];
             snprintf(lvBuf, sizeof(lvBuf), "Lv%u", pm->level);
             snprintf(hpBuf, sizeof(hpBuf), "%u/%u", pm->curHP, pm->maxHP);
-            subDrawTextAscii(buf, FONT_SYSTEM, lvBuf, cardX + 48, cardY + 42, cardX + 116, 1, white, cardShadow, heapID);
+            subDrawTextAscii(buf, FONT_SYSTEM, lvBuf, cardX + 48, cardY + 39, cardX + 116, 1, white, cardShadow, heapID);
             String *hpStr = Mods_StringFromUtf8(hpBuf, heapID);
             if (hpStr) {
                 int hw = measureCharsFont(FONT_SYSTEM, String_GetData(hpStr), String_Length(hpStr), 1);
                 drawCharsFontBuf(buf, VITANUM_SUBMENU_W, VITANUM_SUBMENU_H, FONT_SYSTEM,
                     String_GetData(hpStr), String_Length(hpStr),
-                    cardX + cardW - 12 - hw, cardY + 42, cardX + cardW - 4, 1, white, cardShadow, 1);
+                    cardX + cardW - 12 - hw, cardY + 39, cardX + cardW - 4, 1, white, cardShadow, 1);
                 String_Free(hpStr);
             }
         }
@@ -1072,8 +1090,8 @@ void Vitanum_UpdateBattlePartyWidescreen(BattleParty *bp) {
                 const char *lbl = "1x";
                 uint32_t lcol = abgr(0xE0, 0xE0, 0xE8);
                 if (mult == 0) { lbl = "0x"; lcol = abgr(0xD8, 0xB8, 0xF8); }
-                else if (mult < 40) { lbl = "1/2"; lcol = abgr(0x78, 0xF8, 0xA8); }
-                else if (mult > 40) { lbl = "2x"; lcol = abgr(0xFF, 0x78, 0x68); }
+                else if (mult < 40) { lbl = mult == 10 ? "1/4" : "1/2"; lcol = abgr(0x78, 0xF8, 0xA8); }
+                else if (mult > 40) { lbl = mult == 160 ? "4x" : "2x"; lcol = abgr(0xFF, 0x78, 0x68); }
                 subDrawTextAscii(buf, FONT_SYSTEM, lbl, mx, by + 14, mx + 30, 1, lcol, barShadow, heapID);
                 mx += 32;
             }
@@ -1085,6 +1103,7 @@ void Vitanum_UpdateBattlePartyWidescreen(BattleParty *bp) {
     /* Official Platinum 44x44 Blue Back Button (= 88x88 crisp 2x on Vita) */
     subBlitTilemapBlock(buf, tiles, tileBytes, bp->cancelButtonData[0],
         5, 5, palBuf, 430, 222, 44, 44, -1, 0);
+    if (backFocused) subDrawOfficialCursor(buf, 430, 222, 44, 44, cursorPulse);
 
     sub->active = VITANUM_SUBMENU_PARTY;
     ++sub->revision;
@@ -1187,6 +1206,7 @@ void Vitanum_UpdateBattleBagWidescreen(BattleBag *bb) {
 
     u8 pocket = bb->currentBattlePocket;
     if (pocket >= BATTLE_POCKET_MAX) pocket = 0;
+    if (Vitanum_AutoTestEnabled()) Vitanum_AutoTestBag(pocket);
 
     int inUseScreen = (bb->currentState == 3 || bb->currentState == 6 || bb->currentState == 8
         || bb->currentState == 9 || bb->currentState == 10
@@ -1445,7 +1465,7 @@ void Vitanum_UpdateBattleBagWidescreen(BattleBag *bb) {
     if (focus == BATTLE_BAG_POCKET_MENU_SCREEN_BUTTON_NEXT_PAGE)
         subDrawOfficialCursor(buf, 56, 224, 44, 44, cursorPulse);
 
-    int dx = 104, dy = 224, dw = 320, dh = 44;
+    int dx = 104, dy = 222, dw = 320, dh = 48;
     subBlit9SliceTilemap(buf, tiles, tileBytes, bb->useItemButtonData[0],
         BATTLE_SUB_MENU_CONFIRM_BUTTON_WIDTH_TILES, BATTLE_SUB_MENU_CONFIRM_BUTTON_HEIGHT_TILES,
         palBuf, dx, dy, dw, dh, 2, 2, 1, 1, -1, 0);
@@ -1453,27 +1473,32 @@ void Vitanum_UpdateBattleBagWidescreen(BattleBag *bb) {
         const charcode_t *ch = NULL; int len = 0;
         subGetItemDescCached(focusedItem, heapID, &ch, &len);
         if (ch && len > 0) {
-            int lineY = dy + 8;
+            int numLines = 1;
+            for (int k = 0; k < len; ++k) {
+                if (ch[k] == CHAR_CR) numLines++;
+            }
+            int lineY = (numLines >= 3) ? (dy + 5) : (dy + 9);
+            int lineStep = (numLines >= 3) ? 12 : 14;
             int lineStart = 0;
-            for (int k = 0; k <= len && lineY < dy + dh - 8; ++k) {
+            for (int k = 0; k <= len && lineY <= dy + dh - 10; ++k) {
                 if (k == len || ch[k] == CHAR_CR) {
                     int segLen = k - lineStart;
                     if (segLen > 0) {
                         drawCharsFontBuf(buf, VITANUM_SUBMENU_W, VITANUM_SUBMENU_H, FONT_SYSTEM,
                             ch + lineStart, segLen, dx + 12, lineY, dx + dw - 44, 1, white, descShadow, 1);
                     }
-                    lineY += 14;
+                    lineY += lineStep;
                     lineStart = k + 1;
                 }
             }
         }
     } else {
         subDrawTextAscii(buf, FONT_SYSTEM, "No items in this pocket.",
-            dx + 12, dy + 14, dx + dw - 46, 1, abgr(0xF8, 0xE0, 0xEC), descShadow, heapID);
+            dx + 12, dy + 16, dx + dw - 46, 1, abgr(0xF8, 0xE0, 0xEC), descShadow, heapID);
     }
     char pgBuf[16];
     snprintf(pgBuf, sizeof(pgBuf), "%u/%u", (unsigned)(page + 1), (unsigned)totalPages);
-    subDrawTextCenteredAscii(buf, FONT_SYSTEM, pgBuf, dx + dw - 24, dy + 14, 38, 1, abgr(0xF8, 0xE0, 0xA0), descShadow, heapID);
+    subDrawTextCenteredAscii(buf, FONT_SYSTEM, pgBuf, dx + dw - 24, dy + 16, 38, 1, abgr(0xF8, 0xE0, 0xA0), descShadow, heapID);
 
     subBlitTilemapBlock(buf, tiles, tileBytes, bb->cancelButtonData[0],
         5, 5, palBuf, 428, 224, 44, 44, -1, 0);

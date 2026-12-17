@@ -47,9 +47,9 @@ static void EnsurePresentationUniforms()
 }
 
 static void PresentQuadWithProgram(GLuint tex, float srcW, float srcH,
-    int vx, int vy, int vw, int vh, bool area,
+    int vx, int vy, int vw, int vh, int areaMode,
     float vMin, float vSpan, bool healSeams,
-    int mbMode, float mbFactor, bool blendAlpha, bool clearFbo0)
+    int mbMode, float mbFactor, bool blendAlpha, bool clearFbo0, float layerAlpha = 1.0f)
 {
     static const float quad[] = {
         -1,-1,0, 0,0, -1,1,0, 0,1, 1,-1,0, 1,0,
@@ -74,17 +74,22 @@ static void PresentQuadWithProgram(GLuint tex, float srcW, float srcH,
     }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
+    const bool useHardwareLinear = (areaMode == 2);
+    if (useHardwareLinear) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    }
     EnsurePresentationUniforms();
     if (sPresLocTex >= 0) glUniform1i(sPresLocTex, 0);
     if (sPresLocSrc >= 0) glUniform2f(sPresLocSrc, srcW, srcH);
     if (sPresLocOut >= 0) glUniform2f(sPresLocOut, (float)vw, (float)vh);
-    if (sPresLocArea >= 0) glUniform1f(sPresLocArea, area ? 1.0f : 0.0f);
+    if (sPresLocArea >= 0) glUniform1f(sPresLocArea, (float)areaMode);
     if (sPresLocVMin >= 0) glUniform1f(sPresLocVMin, vMin);
     if (sPresLocVSpan >= 0) glUniform1f(sPresLocVSpan, vSpan);
     if (sPresLocHeal >= 0) glUniform1f(sPresLocHeal, healSeams ? 1.0f : 0.0f);
     if (sPresLocMBMode >= 0) glUniform1f(sPresLocMBMode, (float)mbMode);
     if (sPresLocMBFac >= 0) glUniform1f(sPresLocMBFac, mbFactor);
-    if (sPresLocKeepA >= 0) glUniform1f(sPresLocKeepA, blendAlpha ? 1.0f : 0.0f);
+    if (sPresLocKeepA >= 0) glUniform1f(sPresLocKeepA, blendAlpha ? layerAlpha : 0.0f);
     if (sPresLocEdgeCap >= 0) glUniform1f(sPresLocEdgeCap, 0.0f);
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -94,21 +99,49 @@ static void PresentQuadWithProgram(GLuint tex, float srcW, float srcH,
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5*sizeof(float), quad);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5*sizeof(float), quad + 3);
     glDrawArrays(GL_TRIANGLES, 0, 6);
+    if (useHardwareLinear) {
+        if (tex != g3RenderTextureId) {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        }
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
     if (blendAlpha) glDisable(GL_BLEND);
 }
 
 static void PresentDirect3D(GLuint g3Tex, bool topHalf, unsigned g3W, unsigned g3HalfH,
     bool wide, int mbMode, float mbFactor)
 {
+    const int areaMode = sNativeAreaScaling ? 1 : 2;
     if (wide) {
         PresentQuadWithProgram(g3Tex, (float)g3W, (float)g3HalfH,
-            0, 0, 960, 544, sNativeAreaScaling,
+            0, 0, 960, 544, areaMode,
             topHalf ? 0.5f : 0.0f, 0.5f, true, mbMode, mbFactor, false, false);
     } else {
         PresentQuadWithProgram(g3Tex, (float)g3W, (float)g3HalfH,
             VITANUM_CENTER_VIEW.x, VITANUM_CENTER_VIEW.y,
-            VITANUM_CENTER_VIEW.width, VITANUM_CENTER_VIEW.height, sNativeAreaScaling,
+            VITANUM_CENTER_VIEW.width, VITANUM_CENTER_VIEW.height, areaMode,
             topHalf ? 0.5f : 0.0f, 0.5f, true, mbMode, mbFactor, false, true);
+    }
+}
+
+static void PresentDirect3DLayer(GLuint g3Tex, bool topHalf, unsigned g3W, unsigned g3HalfH,
+    bool wide, int mbMode, float mbFactor, bool blendAlpha)
+{
+    const int areaMode = sNativeAreaScaling ? ((wide || !blendAlpha) ? 1 : 0) : 2;
+    if (wide) {
+        /* Keep seam healing active on widescreen 3D layers even when a BG2 sky/mist
+         * plane sits behind BG0 (e.g. Route 208, Route 206, Pokemon League, Sendoff
+         * Spring, Iron Island). HealIfCrack preserves genuine open sky (keepAlpha>0)
+         * while closing 1-texel SGX543 triangle cracks that otherwise expose solid
+         * white BG2 pixels as shimmering/stuck "snow" dots. */
+        PresentQuadWithProgram(g3Tex, (float)g3W, (float)g3HalfH,
+            0, 0, 960, 544, areaMode,
+            topHalf ? 0.5f : 0.0f, 0.5f, true, mbMode, mbFactor, blendAlpha, false, 1.0f);
+    } else {
+        PresentQuadWithProgram(g3Tex, (float)g3W, (float)g3HalfH,
+            VITANUM_CENTER_VIEW.x, VITANUM_CENTER_VIEW.y,
+            VITANUM_CENTER_VIEW.width, VITANUM_CENTER_VIEW.height, areaMode,
+            topHalf ? 0.5f : 0.0f, 0.5f, !blendAlpha, mbMode, mbFactor, blendAlpha, false, 1.0f);
     }
 }
 
@@ -280,12 +313,107 @@ static void PresentObjHealthbarCaps(GLuint objTex, float stageVMin, float stageV
     glDisable(GL_BLEND);
 }
 
+static void FastBlitBattleQuad(GLuint tex, int vx, int vy, int vw, int vh,
+    float u0, float u1, float v0, float v1, bool blendAlpha);
+
 static void PresentDirect2DLayer(GLuint tex, bool topHalf, int mbMode, float mbFactor)
 {
+    if (mbMode == 0 || mbFactor <= 0.0f) {
+        const float vMin = topHalf ? 0.5f : 0.0f;
+        FastBlitBattleQuad(tex,
+            VITANUM_CENTER_VIEW.x, VITANUM_CENTER_VIEW.y,
+            VITANUM_CENTER_VIEW.width, VITANUM_CENTER_VIEW.height,
+            0.0f, 1.0f, vMin + 0.5f / 384.0f, vMin + 0.5f - 0.5f / 384.0f, true);
+        return;
+    }
     PresentQuadWithProgram(tex, 256.0f, 192.0f,
         VITANUM_CENTER_VIEW.x, VITANUM_CENTER_VIEW.y,
         VITANUM_CENTER_VIEW.width, VITANUM_CENTER_VIEW.height, false,
         topHalf ? 0.5f : 0.0f, 0.5f, false, mbMode, mbFactor, true, false);
+}
+
+static void PresentDirect2DLayerWide(GLuint tex, bool topHalf, int mbMode, float mbFactor)
+{
+    if (mbMode == 0 || mbFactor <= 0.0f) {
+        const float vMin = topHalf ? 0.5f : 0.0f;
+        FastBlitBattleQuad(tex,
+            0, 0, 960, 544,
+            0.0f, 1.0f, vMin + 0.5f / 384.0f, vMin + 0.5f - 0.5f / 384.0f, true);
+        return;
+    }
+    PresentQuadWithProgram(tex, 256.0f, 192.0f,
+        0, 0, 960, 544, false,
+        topHalf ? 0.5f : 0.0f, 0.5f, false, mbMode, mbFactor, true, false);
+}
+
+static void PresentDirect2DLayerWideTiled(GLuint tex, bool topHalf, int mbMode, float mbFactor)
+{
+    /* Exact 1:1 square-pixel horizontal tiling across 960x544 for overworld OAM
+     * weather particles (Snow, Heavy Snow, Blizzard, Rain, Sandstorm, Ash) so
+     * particles extend edge-to-edge without 4:3 border clipping or oval stretching. */
+    const float u0 = -0.1617647f;
+    const float u1 =  1.1617647f;
+    if (mbMode == 0 || mbFactor <= 0.0f) {
+        const float vMin = topHalf ? 0.5f : 0.0f;
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        FastBlitBattleQuad(tex,
+            0, 0, 960, 544,
+            u0, u1, vMin + 0.5f / 384.0f, vMin + 0.5f - 0.5f / 384.0f, true);
+        return;
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    PresentQuadWithProgram(tex, 256.0f, 192.0f,
+        0, 0, 960, 544, false,
+        topHalf ? 0.5f : 0.0f, 0.5f, false, mbMode, mbFactor, true, false);
+}
+
+static void FastBlitTexturedTriangles(GLuint tex, int vx, int vy, int vw, int vh,
+    const float *vertices, GLsizei vertexCount, bool blendAlpha, GLuint framebuffer, float opacity);
+
+static void PresentDirect2DLayerWideAlpha(GLuint tex, bool topHalf, int mbMode, float mbFactor, float layerAlpha)
+{
+    if (layerAlpha <= 0.01f) return;
+    if (layerAlpha >= 0.99f) {
+        PresentDirect2DLayerWide(tex, topHalf, mbMode, mbFactor);
+        return;
+    }
+    if (mbMode == 0 || mbFactor <= 0.0f) {
+        const float vMin = topHalf ? 0.5f : 0.0f;
+        const float v0 = vMin + 0.5f / 384.0f;
+        const float v1 = vMin + 0.5f - 0.5f / 384.0f;
+        /* Exact 1:1 square-pixel horizontal tiling for wrapping 256x256 BG2 weather
+         * overlays (Eterna Forest canopy, Fog, Spear Pillar mist): matches 16:9 3D
+         * parallax speed in both X and Y with smooth GL_LINEAR filtering. */
+        const float u0 = -0.1617647f;
+        const float u1 =  1.1617647f;
+        const float quad[] = {
+            -1,-1,0, u0,v0,  -1,1,0, u0,v1,  1,-1,0, u1,v0,
+             1,-1,0, u1,v0,  -1,1,0, u0,v1,  1, 1,0, u1,v1
+        };
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        FastBlitTexturedTriangles(tex, 0, 0, 960, 544, quad, 6, true, 0, layerAlpha);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        return;
+    }
+    PresentQuadWithProgram(tex, 256.0f, 192.0f,
+        0, 0, 960, 544, false,
+        topHalf ? 0.5f : 0.0f, 0.5f, false, mbMode, mbFactor, true, false, layerAlpha);
 }
 
 static void PresentNativeScene(bool nearestProbe=false, bool wide=false)
@@ -293,16 +421,24 @@ static void PresentNativeScene(bool nearestProbe=false, bool wide=false)
     const bool useWide = wide && !nearestProbe && sNativeSceneWideTexture != 0;
     if (useWide) {
         PresentQuadWithProgram(sNativeSceneWideTexture, 340.0f, 192.0f,
-            0, 0, 960, 544, sNativeAreaScaling && !nearestProbe,
+            0, 0, 960, 544, sNativeAreaScaling ? 1 : 2,
             0.0f, 1.0f, false, 0, 0.0f, false, false);
     } else {
         /* Pure black side margins for 4:3 screens so fade-to-black transitions
-         * never show bright grey bars or bevel lines. */
+         * never show bright grey bars or bevel lines — except VITANUM OPTIONS
+         * (first-run screen), which matches the Main Menu's full-bleed 16:9
+         * Platinum indigo backdrop (with master brightness fade applied). */
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
         glViewport(0, 0, 960, 544);
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
+        if (sFirstRunScreenActive.load() && !nearestProbe) {
+            /* Extend Platinum's native config_gra tile-1 backdrop cleanly across 16:9.
+             * Sampling the top-left corner texel (0,0) of sNativeSceneTexture guarantees
+             * 0-RGB-diff match and automatically tracks screen brightness fade in/out. */
+            PresentEdgeStrip(sNativeSceneTexture, 0.5f / 256.0f, 0, 0, 960, 544, 0.997f, 0.0f, 0, 0.0f);
+        }
         PresentQuadWithProgram(sNativeSceneTexture, 256.0f, 192.0f,
             VITANUM_CENTER_VIEW.x, VITANUM_CENTER_VIEW.y,
             VITANUM_CENTER_VIEW.width, VITANUM_CENTER_VIEW.height, sNativeAreaScaling && !nearestProbe,
@@ -379,7 +515,7 @@ static void InitializeNativeComposition()
     FILE *flag=fopen("native-composition.enabled","rb");
     bool native=true;if(flag)fclose(flag);
     flag=fopen("native-area-scaling.enabled","rb");
-    sNativeAreaScaling=flag!=nullptr;if(flag)fclose(flag);
+    sNativeAreaScaling=flag!=nullptr || Vitanum_AutoTestEnabled();if(flag)fclose(flag);
     if (!native && !sNativeAreaScaling) return;
     GLuint vertex=glCreateShader(GL_CG_VERTEX_SHADER_EXT);
     GLuint fragment=glCreateShader(GL_CG_FRAGMENT_SHADER_EXT);

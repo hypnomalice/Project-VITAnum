@@ -94,8 +94,23 @@ static void VitanumBagFindTargets(BagController *c){
     VitanumBagControls *v=Vitanum_BagControls();const TouchScreenRect *rects=sPocketButtonCoordLists[c->numPockets].buttonTouchRect;
     for(unsigned i=0;i<c->numPockets;++i){const TouchScreenRect *r=&rects[i];VitanumTouchPoint p=v->targets[i];u16 mask=0xfffe;
         if((v->validTargets&(1u<<i))&&p.x>=r->rect.left&&p.x<r->rect.right&&p.y>=r->rect.top&&p.y<r->rect.bottom&&VitanumBagPixelIndex(c,p.x,p.y,NULL)&&Bg_DoesPixelAtXYMatchVal(c->bgConfig,BG_LAYER_SUB_0,p.x,p.y,&mask))continue;
-        v->validTargets&=~(1u<<i);int cx=(r->rect.left+r->rect.right)/2,cy=(r->rect.top+r->rect.bottom)/2,best=0x7fffffff;
-        for(int y=r->rect.top;y<r->rect.bottom;++y)for(int x=r->rect.left;x<r->rect.right;++x){int distance=(x-cx)*(x-cx)+(y-cy)*(y-cy);if(distance>=best||!VitanumBagPixelIndex(c,x,y,NULL))continue;if(!Bg_DoesPixelAtXYMatchVal(c->bgConfig,BG_LAYER_SUB_0,x,y,&mask))continue;best=distance;v->targets[i]=(VitanumTouchPoint){x,y};v->validTargets|=1u<<i;}
+        v->validTargets&=~(1u<<i);
+        int cx=(r->rect.left+r->rect.right)/2,cy=(r->rect.top+r->rect.bottom)/2;
+        int maxR=(r->rect.right-r->rect.left)>(r->rect.bottom-r->rect.top)?(r->rect.right-r->rect.left):(r->rect.bottom-r->rect.top);
+        int found=0;
+        for(int rad=0;rad<=maxR&&!found;++rad){
+            int y0=cy-rad,y1=cy+rad,x0=cx-rad,x1=cx+rad;
+            for(int y=y0;y<=y1&&!found;++y){
+                if(y<r->rect.top||y>=r->rect.bottom)continue;
+                int xStep=(y==y0||y==y1||rad==0)?1:(rad*2);
+                for(int x=x0;x<=x1;x+=xStep){
+                    if(x<r->rect.left||x>=r->rect.right)continue;
+                    if(!VitanumBagPixelIndex(c,x,y,NULL))continue;
+                    if(!Bg_DoesPixelAtXYMatchVal(c->bgConfig,BG_LAYER_SUB_0,x,y,&mask))continue;
+                    v->targets[i]=(VitanumTouchPoint){x,y};v->validTargets|=1u<<i;found=1;break;
+                }
+            }
+        }
     }
 }
 static void VitanumBagFrame(BagController *c,int state) {

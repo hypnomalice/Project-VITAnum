@@ -83,7 +83,7 @@ index b99db9ff896822b1986d20c4f03629bdc9965ea7..57efb850932957449a585af035c31585
          G3_RequestSwapBuffers(GX_SORTMODE_MANUAL, GX_BUFFERMODE_Z);
      }
 diff --git a/src/battle/battle_subscreen.c b/src/battle/battle_subscreen.c
-index e3c8a88c38955e33488036c1cbe031846d7a2d30..9139292abd4fc831cac9620ef9c1d6198a24182d 100644
+index e3c8a88c38955e33488036c1cbe031846d7a2d30..45706e50306620102b49d72d35fa765349524638 100644
 --- a/src/battle/battle_subscreen.c
 +++ b/src/battle/battle_subscreen.c
 @@ -52,6 +52,13 @@
@@ -226,3 +226,36 @@ index e3c8a88c38955e33488036c1cbe031846d7a2d30..9139292abd4fc831cac9620ef9c1d619
      GF_ASSERT(fontOAMEntry->fontOAM == NULL);
  
      UnkStruct_020127E8 fontOAMParams;
+@@ -3213,20 +3296,27 @@ static int BattleSystem_Cursor_Menu(BattleSubscreen *btlSubscreen, BOOL cursorHi
+     default: // normal fight menu, with bag, run and pokemon
+         buttonId = sBattleMenuButtonLayout[cursor->y][cursor->x];
+ 
+-        button = BattleSystem_MoveCursor(cursor, 3, 2, sBattleMenuButtonLayout[0]); // temporarily set button to the id of the new button
+-
+-        if (!button && !buttonId) { // if fight is selected, and is still selected
+-            if (gSystem.pressedKeys & PAD_KEY_LEFT) { // Move to bag on the bottom row
++        if (buttonId == 0) {
++            if (gSystem.pressedKeys & PAD_KEY_LEFT) { // Left from Fight -> Bag
+                 cursor->x = 0;
+                 cursor->y = 1;
+                 Sound_PlayEffect(SE_CONFIRM_sseq_3);
+                 button = PAD_KEY_LEFT;
+-            } else if (gSystem.pressedKeys & PAD_KEY_RIGHT) { // Move to pokemon on the bottom row
++            } else if (gSystem.pressedKeys & PAD_KEY_DOWN) { // Down from Fight -> Run
++                cursor->x = 1;
++                cursor->y = 1;
++                Sound_PlayEffect(SE_CONFIRM_sseq_3);
++                button = PAD_KEY_DOWN;
++            } else if (gSystem.pressedKeys & PAD_KEY_RIGHT) { // Right from Fight -> Pokemon
+                 cursor->x = 2;
+                 cursor->y = 1;
+                 Sound_PlayEffect(SE_CONFIRM_sseq_3);
+                 button = PAD_KEY_RIGHT;
++            } else {
++                button = BattleSystem_MoveCursor(cursor, 3, 2, sBattleMenuButtonLayout[0]);
+             }
++        } else {
++            button = BattleSystem_MoveCursor(cursor, 3, 2, sBattleMenuButtonLayout[0]);
+         }
+         break;
+     }

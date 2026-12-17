@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import shutil
 import zipfile
+from vpk_members import validate_members
 from qa_process import live_pid
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -40,12 +41,12 @@ def immutable_tree(source,target):
 
 def install(package,profile):
     with zipfile.ZipFile(package) as archive:
-        if sorted(archive.namelist())!=['eboot.bin','sce_sys/param.sfo']:
-            raise ValueError('Only the code-only boot VPK may be installed')
-        code=archive.read('eboot.bin');metadata=archive.read('sce_sys/param.sfo')
+        members=validate_members(archive)
+        files={info.filename:archive.read(info) for info in members}
+        code=files['eboot.bin'];metadata=files['sce_sys/param.sfo']
         if code[:4]!=b'SCE\x00' or metadata[:4]!=b'\x00PSF' or b'VITANUM01' not in metadata:
             raise ValueError('The native executable/metadata did not verify')
-        for name,data in (('eboot.bin',code),('sce_sys/param.sfo',metadata)):
+        for name,data in files.items():
             target=profile/'pref/ux0/app/VITANUM01'/name
             target.parent.mkdir(parents=True,exist_ok=True)
             pending=target.with_name(target.name+'.pending');pending.write_bytes(data);pending.replace(target)

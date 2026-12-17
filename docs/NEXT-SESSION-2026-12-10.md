@@ -67,3 +67,11 @@ Start with Poffins, mining, scratch card and Yes/No flows after the menu stabili
 Use original Platinum assets, fonts, palette, glyph sizes, animation timing, gameplay state, legal actions and native transitions. Preserve window masks, alpha blending, OAM/BG priority, master brightness and fade timing. Keep normal movement/battle speed: original 30 game updates/s with 60 VBlanks; no un-interpolated 60 Hz game-speed change. Test raster/state ownership and memory lifetimes, not just still mockups. Preserve the established battle viewport and battler positions. Widescreen extensions must feel like the original panels and scene, not stretched complete screens or disconnected new decoration.
 
 Build with two low-priority jobs. Keep work local until a genuine major milestone; no commit or push has been requested. Keep ROMs, saves, extracted art and build outputs out of commits.
+
+## Quick 3D resolution test after the Git checkpoint
+
+At Sophie's request, the existing `ux0:data/VITAnum/g3-lowres.enabled` flag was uploaded and read back successfully after commit 0367a5e. The installed executable remains verified v86. On the next launch, 3D uses 512x192 per screen instead of 512x384; UI buffers remain unchanged. No game was running or launched, and save hashes were unchanged. No QA-resolution overrides were present. Record: `local-data/reports/lowres-test-20261209/enabled.json`. Account for this flag before comparing performance against the normal-resolution baseline. Reverting the test means removing only this flag and relaunching; no save or binary replacement is needed. This operational note was added locally after the pushed checkpoint.
+
+## VPK artwork selected on 2026-12-09
+
+User-selected Pokemon Platinum shell artwork is now copied under `runtime/branding/sce_sys` and included by `runtime/boot.cmake`. Both emulator preparation tools accept and preserve the complete shell artwork set. `local-data/candidate-v86-branded-vita.vpk` is ready for the next install; its executable and SFO are identical to v86. Not installed on the physical Vita. Original v86 VPK and source artwork are preserved. See `local-data/reports/branding-20261209/package.json` for verified hashes.

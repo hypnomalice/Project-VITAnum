@@ -14,10 +14,55 @@ index 3fe7bf252d99634bdbb8cffa7e8a75e616acbea7..50e54bf0d0f5a7cf862e4cdb9c2a25eb
          }
  
 diff --git a/src/applications/pokemon_summary_screen/window.c b/src/applications/pokemon_summary_screen/window.c
-index bc90f42a2ba05abbce681e1483deeb648efd4178..d1f451ad7d99d996d7d79505d607575e2b213ba5 100644
+index bc90f42a2ba05abbce681e1483deeb648efd4178..e636dd05238b4eff923039e53466fb3a3e014a9f 100644
 --- a/src/applications/pokemon_summary_screen/window.c
 +++ b/src/applications/pokemon_summary_screen/window.c
-@@ -1164,17 +1164,45 @@ static void DrawSkillsPageWindows(PokemonSummaryScreen *summaryScreen)
+@@ -393,12 +393,21 @@ static const WindowTemplate sExtraWindowTemplates_Info[] = {
+     },
+     [SUMMARY_WINDOW_SPECIES_NAME] = {
+         .bgLayer = BG_LAYER_MAIN_1,
++#ifdef SDK_BUILD_VITA
++        .tilemapLeft = 22,
++        .tilemapTop = 7,
++        .width = 10,
++        .height = 2,
++        .palette = 15,
++        .baseTile = 0x290,
++#else
+         .tilemapLeft = 23,
+         .tilemapTop = 7,
+         .width = 8,
+         .height = 2,
+         .palette = 15,
+         .baseTile = 0x247,
++#endif
+     },
+     [SUMMARY_WINDOW_OT_NAME] = {
+         .bgLayer = BG_LAYER_MAIN_1,
+@@ -810,7 +819,11 @@ void PokemonSummaryScreen_RemoveExtraWindows(PokemonSummaryScreen *summaryScreen
+         return;
+     }
+ 
+-    Windows_Delete(summaryScreen->extraWindows, summaryScreen->numExtraWindows);
++    if (summaryScreen->extraWindows != NULL) {
++        Windows_Delete(summaryScreen->extraWindows, summaryScreen->numExtraWindows);
++    }
++    summaryScreen->extraWindows = NULL;
++    summaryScreen->numExtraWindows = 0;
+ }
+ 
+ void PokemonSummaryScreen_RemoveWindows(PokemonSummaryScreen *summaryScreen)
+@@ -1060,7 +1073,8 @@ static void DrawInfoPageWindows(PokemonSummaryScreen *summaryScreen)
+     }
+ 
+     u32 speciesWidth = Font_CalcStringWidth(FONT_SYSTEM, summaryScreen->monData.speciesName, 0);
+-    u32 speciesX = (summaryScreen->extraWindows[SUMMARY_WINDOW_SPECIES_NAME].width * 8 - speciesWidth) / 2;
++    u32 speciesWinW = summaryScreen->extraWindows[SUMMARY_WINDOW_SPECIES_NAME].width * 8;
++    u32 speciesX = (speciesWidth < speciesWinW) ? (speciesWinW - speciesWidth) / 2 : 0;
+ 
+     Text_AddPrinterWithParamsAndColor(&summaryScreen->extraWindows[SUMMARY_WINDOW_SPECIES_NAME], FONT_SYSTEM, summaryScreen->monData.speciesName, speciesX, 0, TEXT_SPEED_NO_TRANSFER, SUMMARY_TEXT_BLACK, NULL);
+ 
+@@ -1164,17 +1178,45 @@ static void DrawSkillsPageWindows(PokemonSummaryScreen *summaryScreen)
  
      u32 hpWindowWidth = Window_GetWidth(&summaryScreen->extraWindows[SUMMARY_WINDOW_HP]) * 8;
  
@@ -69,34 +114,40 @@ index bc90f42a2ba05abbce681e1483deeb648efd4178..d1f451ad7d99d996d7d79505d607575e
      StringTemplate_SetAbilityName(summaryScreen->strFormatter, 0, summaryScreen->monData.ability);
      String *buf = MessageLoader_GetNewString(summaryScreen->msgLoader, PokemonSummary_Text_TemplateAbility);
 diff --git a/src/battle/battle_script.c b/src/battle/battle_script.c
-index d9829d9d886820d93dcbf11423102f4321376d85..8f53045ec7afa2f879cfe15c8b7eac1f228ae6a2 100644
+index d9829d9d886820d93dcbf11423102f4321376d85..26c9477f1862a5e2ad2dfd8ac7478219091d23e6 100644
 --- a/src/battle/battle_script.c
 +++ b/src/battle/battle_script.c
-@@ -1713,6 +1713,11 @@ static BOOL BtlCmd_UpdateHealthBarValue(BattleSystem *battleSys, BattleContext *
+@@ -1713,6 +1713,14 @@ static BOOL BtlCmd_UpdateHealthBarValue(BattleSystem *battleSys, BattleContext *
  
      // Cap the hit damage to the battler's current HP
      int battler = BattleScript_Battler(battleSys, battleCtx, inBattler);
 +#ifdef SDK_BUILD_VITA
 +    extern int Vitanum_DevToolsInfiniteHP(void);
++    extern int Vitanum_DevToolsOneHitKO(void);
 +    if (Vitanum_DevToolsInfiniteHP() && !(BattleSystem_GetBattlerType(battleSys,battler)&BATTLER_THEM)
 +        && battleCtx->hpCalcTemp<0) battleCtx->hpCalcTemp=0;
++    if (Vitanum_DevToolsOneHitKO() && (BattleSystem_GetBattlerType(battleSys,battler)&BATTLER_THEM)
++        && battleCtx->hpCalcTemp<0) battleCtx->hpCalcTemp=battleCtx->battleMons[battler].curHP * -1;
 +#endif
      if (battleCtx->battleMons[battler].curHP + battleCtx->hpCalcTemp <= 0) {
          battleCtx->hitDamage = battleCtx->battleMons[battler].curHP * -1;
      } else {
-@@ -1753,6 +1758,11 @@ static BOOL BtlCmd_UpdateHealthBar(BattleSystem *battleSys, BattleContext *battl
+@@ -1753,6 +1761,14 @@ static BOOL BtlCmd_UpdateHealthBar(BattleSystem *battleSys, BattleContext *battl
      int inBattler = BattleScript_Read(battleCtx);
      int battler = BattleScript_Battler(battleSys, battleCtx, inBattler);
  
 +#ifdef SDK_BUILD_VITA
 +    extern int Vitanum_DevToolsInfiniteHP(void);
++    extern int Vitanum_DevToolsOneHitKO(void);
 +    if (Vitanum_DevToolsInfiniteHP() && !(BattleSystem_GetBattlerType(battleSys,battler)&BATTLER_THEM)
 +        && battleCtx->hpCalcTemp<0) battleCtx->hpCalcTemp=0;
++    if (Vitanum_DevToolsOneHitKO() && (BattleSystem_GetBattlerType(battleSys,battler)&BATTLER_THEM)
++        && battleCtx->hpCalcTemp<0) battleCtx->hpCalcTemp=battleCtx->battleMons[battler].curHP * -1;
 +#endif
      BattleController_EmitUpdateHPGauge(battleSys, battleCtx, battler);
  
      return FALSE;
-@@ -1781,6 +1791,21 @@ static BOOL BtlCmd_TryFaintMon(BattleSystem *battleSys, BattleContext *battleCtx
+@@ -1781,6 +1797,21 @@ static BOOL BtlCmd_TryFaintMon(BattleSystem *battleSys, BattleContext *battleCtx
      int inBattler = BattleScript_Read(battleCtx);
  
      int battler = BattleScript_Battler(battleSys, battleCtx, inBattler);
@@ -118,7 +169,7 @@ index d9829d9d886820d93dcbf11423102f4321376d85..8f53045ec7afa2f879cfe15c8b7eac1f
      if (battleCtx->battleMons[battler].curHP == 0) {
          battleCtx->faintedMon = battler;
          battleCtx->battleStatusMask |= (FlagIndex(battler) << SYSCTL_MON_FAINTED_SHIFT);
-@@ -10673,6 +10698,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
+@@ -10673,6 +10704,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
              dexEntryScreenParams.mon = BattleSystem_GetPartyPokemon(data->battleSys, battler, data->battleCtx->selectedPartySlot[battler]);
              dexEntryScreenParams.hasNationalDex = IsNationalDexObtained(BattleSystem_GetPokedex(data->battleSys));
              data->tmpPtr[1] = CharTransfer_PopTaskManager();
@@ -131,7 +182,7 @@ index d9829d9d886820d93dcbf11423102f4321376d85..8f53045ec7afa2f879cfe15c8b7eac1f
              data->tmpPtr[0] = ov21_021E8D48(&dexEntryScreenParams);
              data->seqNum = SEQ_CATCH_MON_START_FADE_TO_BLACK_FOR_ASK_NICKNAME;
          }
-@@ -10705,6 +10736,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
+@@ -10705,6 +10742,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
          ov21_021E8DD0(data->tmpPtr[0]);
          CharTransfer_PushTaskManager(data->tmpPtr[1]);
          BattleSystem_SetupBattleScreen(data->battleSys);
@@ -144,7 +195,7 @@ index d9829d9d886820d93dcbf11423102f4321376d85..8f53045ec7afa2f879cfe15c8b7eac1f
          PaletteData_StartFade(paletteData, PLTTBUF_MAIN_BG_F | PLTTBUF_MAIN_OBJ_F, 0xFFFF, 1, 16, 0, 0);
          data->seqNum = SEQ_CATCH_MON_WAIT_FADE_FOR_ASK_NICKNAME;
          break;
-@@ -10717,6 +10754,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
+@@ -10717,6 +10760,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
              ov12_0223783C(data->ballRotation);
              PokemonSpriteManager_DeleteAll(monSpriteMan);
              BattlerData_SetTrainerVisibility(BattleSystem_GetBattlerData(data->battleSys, 0), FALSE);
@@ -157,7 +208,7 @@ index d9829d9d886820d93dcbf11423102f4321376d85..8f53045ec7afa2f879cfe15c8b7eac1f
              BattleSystem_HideBattleScreen(data->battleSys);
              BattleSystem_SetupBattleScreen(data->battleSys);
              Pokemon_BuildSpriteTemplate(&monSpriteTemplate, mon, 2);
-@@ -11011,6 +11054,11 @@ static const struct Fraction sSafariCatchRate[] = {
+@@ -11011,6 +11060,11 @@ static const struct Fraction sSafariCatchRate[] = {
   */
  static int BattleScript_CalcCatchShakes(BattleSystem *battleSys, BattleContext *battleCtx)
  {
@@ -169,7 +220,7 @@ index d9829d9d886820d93dcbf11423102f4321376d85..8f53045ec7afa2f879cfe15c8b7eac1f
      if (BattleSystem_GetBattleType(battleSys) & BATTLE_TYPE_ALWAYS_CATCH) {
          return BALL_3_SHAKES_SUCCESS;
      }
-@@ -12114,6 +12162,10 @@ static void BattleScript_LoadPartyLevelUpIcon(BattleSystem *battleSys, BattleScr
+@@ -12114,6 +12168,10 @@ static void BattleScript_LoadPartyLevelUpIcon(BattleSystem *battleSys, BattleScr
      }
  
      StringTemplate_SetNickname(strTemplate, 0, Pokemon_GetBoxPokemon(mon));
@@ -223,7 +274,7 @@ index 1f2b83b42744c91c6c3a0379ccc7a977c2f2928d..1ff865ab792d0ac980f9502adfac3293
  
  static void BattleMessage_SetPoffinName(BattleSystem *battleSys, u32 idx, int poffin)
 diff --git a/src/battle/healthbox.c b/src/battle/healthbox.c
-index a7ffb9d1dfb3df8c83f906901b0879c6db63c9c4..f50afab8bd579a01804d67ecacbc9880e8ff2b6e 100644
+index a7ffb9d1dfb3df8c83f906901b0879c6db63c9c4..5ec9ac5464234ade2eddfd20b6e35c2cdd1e7529 100644
 --- a/src/battle/healthbox.c
 +++ b/src/battle/healthbox.c
 @@ -36,10 +36,18 @@
@@ -329,7 +380,7 @@ index a7ffb9d1dfb3df8c83f906901b0879c6db63c9c4..f50afab8bd579a01804d67ecacbc9880
      if (healthbox->arrowSprite != NULL) {
          ManagedSprite_SetPositionXY(healthbox->arrowSprite, x - sArrowOffsetX[healthbox->type], y + 0);
      }
-@@ -1172,6 +1227,10 @@ static void HealthBox_DrawBattlerName(HealthBox *healthbox)
+@@ -1172,7 +1227,17 @@ static void HealthBox_DrawBattlerName(HealthBox *healthbox)
      BoxPokemon *boxMon = Pokemon_GetBoxPokemon(mon);
  
      StringTemplate_SetNickname(strFormatter, 0, boxMon);
@@ -338,9 +389,16 @@ index a7ffb9d1dfb3df8c83f906901b0879c6db63c9c4..f50afab8bd579a01804d67ecacbc9880
 +    Vitanum_QoL_DecapTemplateArg(strFormatter, 0, boxMon);
 +#endif
      StringTemplate_Format(strFormatter, nickname, template);
++#ifdef SDK_BUILD_VITA
++    {
++        extern int Vitanum_CustomMon_WriteShortName(String *dst, BoxPokemon *boxMon);
++        Vitanum_CustomMon_WriteShortName(nickname, boxMon);
++    }
++#endif
  
      Window_AddToTopLeftCorner(bgl, &window, HEALTHBOX_NAME_BLOCK_COUNT_X, HEALTHBOX_NAME_BLOCK_COUNT_Y, HEALTHBOX_NAME_WINDOW_OFFSET, HEALTHBOX_NAME_BACKGROUND_COLOR);
-@@ -1458,7 +1517,14 @@ static s32 HealthBox_DrawGauge(HealthBox *healthbox, enum HealthBoxGaugeType gau
+     Text_AddPrinterWithParamsColorAndSpacing(&window, FONT_SYSTEM, nickname, 0, 0, TEXT_SPEED_NO_TRANSFER, HEALTHBOX_NAME_TEXT_COLOR, 0, 0, NULL);
+@@ -1458,7 +1523,21 @@ static s32 HealthBox_DrawGauge(HealthBox *healthbox, enum HealthBoxGaugeType gau
      s32 fillOffset;
  
      if (gaugeType == HEALTHBOX_GAUGE_HP) {
@@ -348,15 +406,22 @@ index a7ffb9d1dfb3df8c83f906901b0879c6db63c9c4..f50afab8bd579a01804d67ecacbc9880
 +        u16 hpStep = 1;
 +#ifdef SDK_BUILD_VITA
 +        extern _Bool Vitanum_QoLEnabled(u32 flag);
++        /* Vanilla Platinum drains 1 raw HP/frame (so 350 HP takes ~6-12s at 30-60fps).
++         * Scale proportionally to maxHP (like EXP bar) so a full bar drains smoothly
++         * in ~48 frames (1 px/frame) normally, or ~24 frames (2 px/frame) with 2x HP Bar! */
 +        if (Vitanum_QoLEnabled(1u << 2)) {
-+            hpStep = 2;
++            s32 scaled = (healthbox->maxHP + 23) / 24;
++            hpStep = (u16)(scaled > 2 ? scaled : 2);
++        } else {
++            s32 scaled = (healthbox->maxHP + 47) / 48;
++            hpStep = (u16)(scaled > 1 ? scaled : 1);
 +        }
 +#endif
 +        result = UpdateGauge(healthbox->maxHP, healthbox->curHP, healthbox->damage, &healthbox->hpTemp, HEALTHBOX_HP_CELL_COUNT, hpStep);
      } else {
          fillOffset = CalcGaugeFill(healthbox->curExp, healthbox->expReward, healthbox->maxExp, HEALTHBOX_EXP_CELL_COUNT);
  
-@@ -1611,6 +1677,11 @@ static s32 UpdateGauge(s32 max, s32 cur, s32 diff, s32 *temp, u8 size, u16 fillO
+@@ -1611,6 +1690,11 @@ static s32 UpdateGauge(s32 max, s32 cur, s32 diff, s32 *temp, u8 size, u16 fillO
  
      if (max < corrected) {
          ratio = max * 0x100 / corrected;
@@ -617,17 +682,20 @@ index 2492b77ae52f3e467d688c8cda66bfbc31945508..f1694d8327a8b9d0b46176fb70724e31
      MigratedPokemon *transferData = SaveData_GetPalParkTransfer(fieldSystem->saveData);
      FieldBattleDTO *dto = FieldBattleDTO_NewPalPark(HEAP_ID_FIELD2, FieldSystem_GetParkBallCount(fieldSystem));
 diff --git a/src/message.c b/src/message.c
-index 1c1609c1a788f8cc9555b0a8850512dd2ca085f7..c8d5d8ed26feaeeeed11395d8eb03d9b4d681e07 100644
+index 1c1609c1a788f8cc9555b0a8850512dd2ca085f7..5ff8284a795fbba59932c554a390cf4c28dd881f 100644
 --- a/src/message.c
 +++ b/src/message.c
-@@ -319,17 +319,33 @@ void MessageLoader_GetString(const MessageLoader *loader, u32 entryID, String *s
+@@ -319,17 +319,45 @@ void MessageLoader_GetString(const MessageLoader *loader, u32 entryID, String *s
          MessageBank_GetStringFromHandle(loader->narc, loader->bankID, entryID, loader->heapID, string);
          break;
      }
 +#ifdef SDK_BUILD_VITA
 +    {
++        extern int Vitanum_CustomMessageOverride(int narcID, u32 bankID, u32 entryID, String *dst);
 +        extern void Vitanum_AdaptDSPromptString(String *string);
-+        Vitanum_AdaptDSPromptString(string);
++        if (!Vitanum_CustomMessageOverride((int)loader->narcID, loader->bankID, entryID, string)) {
++            Vitanum_AdaptDSPromptString(string);
++        }
 +    }
 +#endif
  }
@@ -636,6 +704,15 @@ index 1c1609c1a788f8cc9555b0a8850512dd2ca085f7..c8d5d8ed26feaeeeed11395d8eb03d9b
  {
 +    String *result = NULL;
      entryID = MessageLoader_ResolveEntry(loader, entryID);
++#ifdef SDK_BUILD_VITA
++    {
++        extern String *Vitanum_CustomMessageNew(int narcID, u32 bankID, u32 entryID, u32 heapID);
++        result = Vitanum_CustomMessageNew((int)loader->narcID, loader->bankID, entryID, loader->heapID);
++        if (result != NULL) {
++            return result;
++        }
++    }
++#endif
      switch (loader->mode) {
      case MSG_LOADER_PRELOAD_ENTIRE_BANK:
 -        return MessageBank_GetNewString(loader->bank, entryID, loader->heapID);
@@ -645,12 +722,12 @@ index 1c1609c1a788f8cc9555b0a8850512dd2ca085f7..c8d5d8ed26feaeeeed11395d8eb03d9b
 -        return MessageBank_GetNewStringFromHandle(loader->narc, loader->bankID, entryID, loader->heapID);
 +        result = MessageBank_GetNewStringFromHandle(loader->narc, loader->bankID, entryID, loader->heapID);
 +        break;
-+    }
+     }
 +#ifdef SDK_BUILD_VITA
 +    if (result != NULL) {
 +        extern void Vitanum_AdaptDSPromptString(String *string);
 +        Vitanum_AdaptDSPromptString(result);
-     }
++    }
 +#endif
 +    return result;
  
@@ -676,21 +753,33 @@ index a7bcbf486e34e8b564ea9dc5952178c886287aa2..25647f84fa9261dd87b4970f8981cc79
                      if (eggCycles >= toSubtract) {
                          eggCycles -= toSubtract;
 diff --git a/src/overlay005/field_camera.c b/src/overlay005/field_camera.c
-index 20eb35d5e06d771756725d3026a35c0973db69a9..bf792d517960d1dd72cdf7169cb6ca975fc86f01 100644
+index 20eb35d5e06d771756725d3026a35c0973db69a9..13cc686d124a5f5543a9ae4f1eedc11e6cefd65e 100644
 --- a/src/overlay005/field_camera.c
 +++ b/src/overlay005/field_camera.c
-@@ -172,6 +172,10 @@ void FieldCamera_Create(const VecFx32 *_target, FieldSystem *fieldSystem, const
+@@ -6,6 +6,10 @@
+ #include <nitro.h>
+ 
+ #include "field/field_system.h"
++#ifdef SDK_BUILD_VITA
++#include "constants/field/map_load.h"
++extern void Vitanum_SetUndergroundCamera(int underground);
++#endif
+ 
+ #include "camera.h"
+ #include "math_util.h"
+@@ -172,6 +176,11 @@ void FieldCamera_Create(const VecFx32 *_target, FieldSystem *fieldSystem, const
      fieldSystem->camera = Camera_Alloc(HEAP_ID_FIELD1);
  
      Camera_InitWithTarget(target, config->distance, &config->cameraAngle, config->verticalFov, config->projection, TRUE, fieldSystem->camera);
 +#ifdef SDK_BUILD_VITA
 +    extern void Vitanum_SetFieldCamera(const void *cam);
++    Vitanum_SetUndergroundCamera(fieldSystem->mapLoadType == MAP_LOAD_TYPE_UNDERGROUND);
 +    Vitanum_SetFieldCamera(fieldSystem->camera);
 +#endif
      Camera_SetAsActive(fieldSystem->camera);
      Camera_SetClipping(config->nearPlaneDist, config->farPlaneDist, fieldSystem->camera);
  
-@@ -187,6 +191,10 @@ void FieldCamera_Delete(FieldSystem *fieldSystem)
+@@ -187,6 +196,11 @@ void FieldCamera_Delete(FieldSystem *fieldSystem)
  {
  #ifdef SDK_PORT
      CameraDistance_OnDelete(fieldSystem);
@@ -698,6 +787,7 @@ index 20eb35d5e06d771756725d3026a35c0973db69a9..bf792d517960d1dd72cdf7169cb6ca97
 +#ifdef SDK_BUILD_VITA
 +    extern void Vitanum_SetFieldCamera(const void *cam);
 +    Vitanum_SetFieldCamera(NULL);
++    Vitanum_SetUndergroundCamera(FALSE);
  #endif
      Camera_ClearActive();
      Camera_DeleteHistory(fieldSystem->camera);
@@ -786,10 +876,28 @@ index aa08859a2bde66a947fcff6e8fcfed96e904cea3..9888fbf364886b8e0136c64e1186782d
  
      return FALSE;
 diff --git a/src/overlay006/wild_encounters.c b/src/overlay006/wild_encounters.c
-index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca4558b95c 100644
+index 979bd87e8077009e56af1ea47e3d331cd131adc9..038e219393bdb8325f25349a15c43522e3a841e1 100644
 --- a/src/overlay006/wild_encounters.c
 +++ b/src/overlay006/wild_encounters.c
-@@ -314,6 +314,9 @@ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
+@@ -229,8 +229,17 @@ static void WildEncounters_ReplaceTrophyGardenEncounters(FieldSystem *fieldSyste
+     }
+ }
+ 
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_DevToolsNoEncounters(void);
++#endif
++
+ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
+ {
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_DevToolsNoEncounters()) {
++        return FALSE;
++    }
++#endif
+     FieldBattleDTO *battleParams;
+     Pokemon *firstPartyMon;
+     u8 tileBehavior;
+@@ -314,6 +323,9 @@ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
          }
      }
  
@@ -799,7 +907,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
      if (!withPartner) {
          safariGameActive = SystemFlag_CheckSafariGameActive(SaveData_GetVarsFlags(fieldSystem->saveData));
          CreateWildSingleBattle(fieldSystem, safariGameActive, &battleParams);
-@@ -336,8 +339,21 @@ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
+@@ -336,8 +348,21 @@ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
          WildEncounters_ReplaceSwarmEncounters(fieldSystem, encounterData, &encounterTable[0].species, &encounterTable[1].species);
          WildEncounters_ReplaceTrophyGardenEncounters(fieldSystem, nationalDexObtained, &encounterTable[6].species, &encounterTable[7].species);
          WildEncounters_ReplaceDualSlotEncounters(encounterData, nationalDexObtained, &encounterTable[8].species, &encounterTable[9].species);
@@ -822,7 +930,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
              WildEncounters_ReplaceGreatMarshDailyEncounters(fieldSystem, safariGameActive, nationalDexObtained, encounterTable);
  
              encounterSuccess = TryGenerateGrassEncounter_WithRadar(fieldSystem, firstPartyMon, battleParams, encounterData, encounterTable, &encounterFieldParams, &radarData);
-@@ -352,6 +368,13 @@ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
+@@ -352,6 +377,13 @@ BOOL WildEncounters_TryWildEncounter(FieldSystem *fieldSystem)
              encounterTable[i].maxLevel = encounterData->surfEncounters.encounters[i].maxLevel;
              encounterTable[i].minLevel = encounterData->surfEncounters.encounters[i].minLevel;
          }
@@ -836,7 +944,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
  
          encounterSuccess = TryGenerateSurfEncounter(fieldSystem, firstPartyMon, battleParams, encounterTable, &encounterFieldParams);
      } else {
-@@ -394,9 +417,16 @@ BOOL WildEncounters_TryFishingEncounter(FieldSystem *fieldSystem, enum Encounter
+@@ -394,9 +426,16 @@ BOOL WildEncounters_TryFishingEncounter(FieldSystem *fieldSystem, enum Encounter
      InitEncounterFieldParams(fieldSystem, firstPartyMon, NULL, &encounterFieldParams);
      encounterRate = ModifyEncounterRateWithFieldParams(TRUE, encounterRate, &encounterFieldParams, FieldOverworldState_GetWeather(SaveData_GetFieldOverworldState(fieldSystem->saveData)), firstPartyMon);
  
@@ -853,7 +961,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
  
      BOOL safariGameActive = SystemFlag_CheckSafariGameActive(SaveData_GetVarsFlags(fieldSystem->saveData));
  
-@@ -487,6 +517,9 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
+@@ -487,6 +526,9 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
          withPartner = FALSE;
      }
  
@@ -863,7 +971,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
      if (!withPartner) {
          Roamer *roamer;
  
-@@ -501,6 +534,9 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
+@@ -501,6 +543,9 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
          }
      }
  
@@ -873,7 +981,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
      if (!withPartner) {
          safariGameActive = SystemFlag_CheckSafariGameActive(SaveData_GetVarsFlags(fieldSystem->saveData));
          CreateWildSingleBattle(fieldSystem, safariGameActive, &battleParams);
-@@ -523,8 +559,21 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
+@@ -523,8 +568,21 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
          WildEncounters_ReplaceSwarmEncounters(fieldSystem, encounterData, &encounterTable[0].species, &encounterTable[1].species);
          WildEncounters_ReplaceTrophyGardenEncounters(fieldSystem, nationalDexObtained, &encounterTable[6].species, &encounterTable[7].species);
          WildEncounters_ReplaceDualSlotEncounters(encounterData, nationalDexObtained, &encounterTable[8].species, &encounterTable[9].species);
@@ -896,7 +1004,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
              WildEncounters_ReplaceGreatMarshDailyEncounters(fieldSystem, safariGameActive, nationalDexObtained, encounterTable);
  
              encounterSuccess = TryGenerateGrassEncounter_WithRadar(fieldSystem, firstPartyMon, battleParams, encounterData, encounterTable, &encounterFieldParams, &radarData);
-@@ -539,6 +588,13 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
+@@ -539,6 +597,13 @@ BOOL WildEncounters_TrySweetScentEncounter(FieldSystem *fieldSystem, FieldTask *
              encounterTable[i].maxLevel = encounterData->surfEncounters.encounters[i].maxLevel;
              encounterTable[i].minLevel = encounterData->surfEncounters.encounters[i].minLevel;
          }
@@ -910,7 +1018,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
  
          encounterSuccess = TryGenerateSurfEncounter(fieldSystem, firstPartyMon, battleParams, encounterTable, &encounterFieldParams);
      } else {
-@@ -614,6 +670,9 @@ BOOL WildEncounters_TryMudEncounter(FieldSystem *fieldSystem, FieldBattleDTO **b
+@@ -614,6 +679,9 @@ BOOL WildEncounters_TryMudEncounter(FieldSystem *fieldSystem, FieldBattleDTO **b
          withPartner = FALSE;
      }
  
@@ -920,7 +1028,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
      if (!withPartner) {
          Roamer *roamer;
  
-@@ -631,6 +690,9 @@ BOOL WildEncounters_TryMudEncounter(FieldSystem *fieldSystem, FieldBattleDTO **b
+@@ -631,6 +699,9 @@ BOOL WildEncounters_TryMudEncounter(FieldSystem *fieldSystem, FieldBattleDTO **b
          }
      }
  
@@ -930,7 +1038,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
      if (!withPartner) {
          safariGameActive = SystemFlag_CheckSafariGameActive(SaveData_GetVarsFlags(fieldSystem->saveData));
          CreateWildSingleBattle(fieldSystem, safariGameActive, battleParams);
-@@ -653,8 +715,21 @@ BOOL WildEncounters_TryMudEncounter(FieldSystem *fieldSystem, FieldBattleDTO **b
+@@ -653,8 +724,21 @@ BOOL WildEncounters_TryMudEncounter(FieldSystem *fieldSystem, FieldBattleDTO **b
          WildEncounters_ReplaceSwarmEncounters(fieldSystem, encounterData, &encounterTable[0].species, &encounterTable[1].species);
          WildEncounters_ReplaceTrophyGardenEncounters(fieldSystem, nationalDexObtained, &encounterTable[6].species, &encounterTable[7].species);
          WildEncounters_ReplaceDualSlotEncounters(encounterData, nationalDexObtained, &encounterTable[8].species, &encounterTable[9].species);
@@ -953,7 +1061,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
              WildEncounters_ReplaceGreatMarshDailyEncounters(fieldSystem, safariGameActive, nationalDexObtained, encounterTable);
  
              encounterSuccess = TryGenerateGrassEncounter_WithRadar(fieldSystem, firstPartyMon, *battleParams, encounterData, encounterTable, &encounterFieldParams, &radarData);
-@@ -698,6 +773,14 @@ static BOOL TryGenerateGrassEncounter_WithRadar(FieldSystem *fieldSystem, Pokemo
+@@ -698,6 +782,14 @@ static BOOL TryGenerateGrassEncounter_WithRadar(FieldSystem *fieldSystem, Pokemo
              encounterTable[5].species = encounterData->radarEncounters[1];
              encounterTable[10].species = encounterData->radarEncounters[2];
              encounterTable[11].species = encounterData->radarEncounters[3];
@@ -968,7 +1076,54 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
          }
  
          GetRadarMon(fieldSystem->chain, &species, &level);
-@@ -1423,6 +1506,10 @@ static void AddRoamerToEnemyParty(const u32 trainerID, Roamer *roamer, FieldBatt
+@@ -818,8 +910,15 @@ static BOOL CheckEncounterRateSuccess(FieldSystem *fieldSystem, u32 encounterRat
+     }
+ }
+ 
++#ifdef SDK_BUILD_VITA
++static int sAutoSweepSlot = -1;
++#endif
++
+ static u8 GetGroundEncounterSlot(void)
+ {
++#ifdef SDK_BUILD_VITA
++    if (sAutoSweepSlot >= 0) return sAutoSweepSlot;
++#endif
+     u8 roll = LCRNG_RandMod(100);
+ 
+     if (roll < 20) {
+@@ -851,6 +950,9 @@ static u8 GetGroundEncounterSlot(void)
+ 
+ static u8 GetWaterEncounterSlot(void)
+ {
++#ifdef SDK_BUILD_VITA
++    if (sAutoSweepSlot >= 0) return sAutoSweepSlot;
++#endif
+     u8 roll = LCRNG_RandMod(100);
+ 
+     if (roll < 60) {
+@@ -868,6 +970,9 @@ static u8 GetWaterEncounterSlot(void)
+ 
+ static u8 GetRodEncounterSlot(const int fishingRodType)
+ {
++#ifdef SDK_BUILD_VITA
++    if (sAutoSweepSlot >= 0) return sAutoSweepSlot;
++#endif
+     u8 encSlot = 0;
+ 
+     u8 roll = LCRNG_RandMod(100);
+@@ -1147,6 +1252,10 @@ static BOOL TryGenerateWildMon(Pokemon *firstPartyMon, const int fishingRodType,
+ }
+ 
+ // Forced to be the species of the chain.
++#ifdef SDK_BUILD_VITA
++#include "../../../runtime/platform/auto_sweep_wild.inc"
++#endif
++
+ static BOOL CreateWildMon_FromRadarKeepChain(const int species, const int level, const int partyDest, const BOOL isShiny, const u32 trainerId, const WildEncounters_FieldParams *encounterFieldParams, Pokemon *mon, FieldBattleDTO *battleParams)
+ {
+     GF_ASSERT(species != 0);
+@@ -1423,6 +1532,10 @@ static void AddRoamerToEnemyParty(const u32 trainerID, Roamer *roamer, FieldBatt
  // If there are multiple on the same map, picks one randomly.
  static BOOL TryEncounterRoamer(FieldSystem *fieldSystem, Roamer **encounteredRoamer)
  {
@@ -980,7 +1135,7 @@ index 979bd87e8077009e56af1ea47e3d331cd131adc9..d69b5a6e710507b28fe8b16eee8921ca
  
      u8 numRoamersOnMap = 0;
 diff --git a/src/pokemon.c b/src/pokemon.c
-index 66d291b7a47453fc24c9a0dd2401406e09dcbd6d..e1816273ba943d10593dbde3159db4d835262a9f 100644
+index 66d291b7a47453fc24c9a0dd2401406e09dcbd6d..d25c12f9db5165327ed92eff439b645026866a1a 100644
 --- a/src/pokemon.c
 +++ b/src/pokemon.c
 @@ -1065,8 +1065,18 @@ static u32 BoxPokemon_GetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam
@@ -1003,7 +1158,21 @@ index 66d291b7a47453fc24c9a0dd2401406e09dcbd6d..e1816273ba943d10593dbde3159db4d8
              }
  
              buf[result] = CHAR_EOS;
-@@ -1624,11 +1634,18 @@ static void BoxPokemon_SetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam
+@@ -1082,6 +1092,13 @@ static u32 BoxPokemon_GetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam
+             String_Copy(dest, string);
+             String_Free(string);
+         } else {
++#ifdef SDK_BUILD_VITA
++            extern int Vitanum_CustomMon_WriteName(String *dst, int species, int form, int withArticle);
++            if (!monDataBlockB->hasNickname
++                && Vitanum_CustomMon_WriteName(dest, monDataBlockA->species, monDataBlockB->form, 0)) {
++                break;
++            }
++#endif
+             String_CopyChars(dest, monDataBlockC->nickname);
+         }
+         break;
+@@ -1624,11 +1641,18 @@ static void BoxPokemon_SetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam
          monDataBlockB->hasNickname = CharCode_Compare(baseName, u16Value);
      }
          // fall-through
@@ -1024,7 +1193,104 @@ index 66d291b7a47453fc24c9a0dd2401406e09dcbd6d..e1816273ba943d10593dbde3159db4d8
  
      case MON_DATA_NICKNAME_STRING_AND_FLAG: {
          charcode_t baseName[MON_NAME_LEN + 1];
-@@ -3716,6 +3733,24 @@ u16 Pokemon_GetEvolutionTargetSpecies(Party *party, Pokemon *mon, u8 evoClass, u
+@@ -2270,6 +2294,11 @@ void SpeciesData_Free(SpeciesData *speciesData)
+ 
+ u32 SpeciesData_GetFormValue(int monSpecies, int monForm, enum SpeciesDataParam param)
+ {
++#ifdef SDK_BUILD_VITA
++    if (monSpecies == SPECIES_CELEBI && monForm == 1) {
++        monSpecies = 905;
++    } else
++#endif
+     monSpecies = Pokemon_GetFormNarcIndex(monSpecies, monForm);
+ 
+     SpeciesData *speciesData = SpeciesData_FromMonSpecies(monSpecies, HEAP_ID_SYSTEM);
+@@ -2924,6 +2953,33 @@ void BuildPokemonSpriteTemplate(PokemonSpriteTemplate *spriteTemplate, u16 speci
+         spriteTemplate->palette = 244 + shiny + form * 2;
+         break;
+ 
++#ifdef SDK_BUILD_VITA
++    case SPECIES_CELEBI:
++        if (form == 1) {
++            spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__PL_OTHERPOKE;
++            spriteTemplate->character = 900 + (face / 2);
++            spriteTemplate->palette = 902 + shiny;
++        } else {
++            spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__PL_POKEGRA;
++            spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0);
++            spriteTemplate->palette = species * 6 + 4 + shiny;
++        }
++        break;
++
++    case SPECIES_BAGON:
++    case SPECIES_SHELGON:
++    case SPECIES_SALAMENCE:
++        spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__PL_POKEGRA;
++        spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0);
++        if (form == 1) {
++            int basePal = (species == SPECIES_BAGON) ? 3100 : (species == SPECIES_SHELGON) ? 3102 : 3104;
++            spriteTemplate->palette = basePal + shiny;
++        } else {
++            spriteTemplate->palette = species * 6 + 4 + shiny;
++        }
++        break;
++#endif
++
+     default:
+         spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__PL_POKEGRA;
+         spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0); // ternary must remain to match
+@@ -3005,6 +3061,16 @@ u8 Pokemon_SanitizeFormId(u16 monSpecies, u8 monForm)
+             monForm = 0;
+         }
+         break;
++#ifdef SDK_BUILD_VITA
++    case SPECIES_CELEBI:
++    case SPECIES_BAGON:
++    case SPECIES_SHELGON:
++    case SPECIES_SALAMENCE:
++        if (monForm > 1) {
++            monForm = 0;
++        }
++        break;
++#endif
+     }
+ 
+     return monForm;
+@@ -3139,6 +3205,33 @@ static void BuildPokemonSpriteTemplateDP(PokemonSpriteTemplate *spriteTemplate,
+         }
+         break;
+ 
++#ifdef SDK_BUILD_VITA
++    case SPECIES_CELEBI:
++        if (form == 1) {
++            spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__PL_OTHERPOKE;
++            spriteTemplate->character = 900 + (face / 2);
++            spriteTemplate->palette = 902 + shiny;
++        } else {
++            spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__POKEGRA;
++            spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0);
++            spriteTemplate->palette = species * 6 + 4 + shiny;
++        }
++        break;
++
++    case SPECIES_BAGON:
++    case SPECIES_SHELGON:
++    case SPECIES_SALAMENCE:
++        spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__POKEGRA;
++        spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0);
++        if (form == 1) {
++            int basePal = (species == SPECIES_BAGON) ? 3100 : (species == SPECIES_SHELGON) ? 3102 : 3104;
++            spriteTemplate->palette = basePal + shiny;
++        } else {
++            spriteTemplate->palette = species * 6 + 4 + shiny;
++        }
++        break;
++#endif
++
+     default:
+         spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__POKEGRA;
+         spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0);
+@@ -3716,6 +3809,24 @@ u16 Pokemon_GetEvolutionTargetSpecies(Party *party, Pokemon *mon, u8 evoClass, u
                      *evoTypeResult = EVO_LEVEL_ICE_ROCK;
                  }
                  break;
@@ -1049,6 +1315,19 @@ index 66d291b7a47453fc24c9a0dd2401406e09dcbd6d..e1816273ba943d10593dbde3159db4d8
              }
  
              if (targetSpecies) {
+@@ -4805,6 +4916,12 @@ static void SpeciesData_LoadSpecies(int monSpecies, SpeciesData *speciesData)
+ 
+ static void SpeciesData_LoadForm(int monSpecies, int monForm, SpeciesData *speciesData)
+ {
++#ifdef SDK_BUILD_VITA
++    if (monSpecies == SPECIES_CELEBI && monForm == 1) {
++        NARC_ReadWholeMemberByIndexPair(speciesData, NARC_INDEX_POKETOOL__PERSONAL__PL_PERSONAL, 905);
++        return;
++    }
++#endif
+     monSpecies = Pokemon_GetFormNarcIndex(monSpecies, monForm);
+     NARC_ReadWholeMemberByIndexPair(speciesData, NARC_INDEX_POKETOOL__PERSONAL__PL_PERSONAL, monSpecies);
+ }
 diff --git a/src/scrcmd.c b/src/scrcmd.c
 index 4a1afd72847201ffcd527c062e0aba9362143489..1952b014708a8250b8ab48c8fb294272923ee483 100644
 --- a/src/scrcmd.c
@@ -1121,7 +1400,7 @@ index 49d000e7c649a698b4bf3535b3436cbafeb012e1..7d3a2f1a6e12c07ebf889782f8644730
  }
  
 diff --git a/src/unk_02092494.c b/src/unk_02092494.c
-index 1cf606eadf1c1650db20948af86d94ae8efe76ab..4d5148a19a97ef48bc64d2b614d22d0839043779 100644
+index 1cf606eadf1c1650db20948af86d94ae8efe76ab..85665150198ebeb6effaaf230f33275461e3f976 100644
 --- a/src/unk_02092494.c
 +++ b/src/unk_02092494.c
 @@ -323,6 +323,12 @@ static void InitializeNatureRelatedString(PokemonInfoDisplayStruct *param0)
@@ -1137,3 +1416,25 @@ index 1cf606eadf1c1650db20948af86d94ae8efe76ab..4d5148a19a97ef48bc64d2b614d22d08
  }
  
  static void InitializePokemonMetInfoString(PokemonInfoDisplayStruct *param0, int param1)
+@@ -756,6 +762,10 @@ void UpdateBoxMonStatusAndTrainerInfo(BoxPokemon *boxMon, TrainerInfo *trainerIn
+     switch (sel) {
+     case 0:
+         if (metLocation > (SpecialMetLoc_GetId(1, 0))) {
++#ifdef SDK_BUILD_VITA
++            extern int Vitanum_IsCustomMetLocation(u32 location);
++            if (!Vitanum_IsCustomMetLocation((u32)metLocation))
++#endif
+             metLocation = (SpecialMetLoc_GetId(2, 2));
+         }
+ 
+@@ -822,6 +832,10 @@ void UpdateBoxMonStatusAndTrainerInfo(BoxPokemon *boxMon, TrainerInfo *trainerIn
+         break;
+     case 6:
+         if (metLocation > (SpecialMetLoc_GetId(1, 0))) {
++#ifdef SDK_BUILD_VITA
++            extern int Vitanum_IsCustomMetLocation(u32 location);
++            if (!Vitanum_IsCustomMetLocation((u32)metLocation))
++#endif
+             metLocation = (SpecialMetLoc_GetId(2, 2));
+         }
+ 

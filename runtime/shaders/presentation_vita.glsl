@@ -23,7 +23,7 @@ vec4 HealIfCrack(vec4 c, vec2 uv, vec2 texelStep, float yMin, float yMax)
         vec4 u = texture2D(nativeScene, vec2(uv.x, clamp(uv.y - texelStep.y, yMin, yMax)));
         vec4 d = texture2D(nativeScene, vec2(uv.x, clamp(uv.y + texelStep.y, yMin, yMax)));
         if (u.a > 0.5 && d.a > 0.5) return vec4(0.5 * (u.rgb + d.rgb), 1.0);
-        if (keepAlpha > 0.5) return vec4(0.0, 0.0, 0.0, 0.0);
+        if (keepAlpha > 0.01) return vec4(0.0, 0.0, 0.0, 0.0);
         return vec4(0.0, 0.0, 0.0, 1.0);
     }
     return c;
@@ -58,6 +58,30 @@ void main()
         } else {
             result = vec4(0.68, 0.68, 0.58, 1.0);
         }
+    } else if (areaEnabled > 1.5) {
+        // 1-tap hardware sharp-bilinear (exact box-area integral on upscaling).
+        // Matches 4-tap area scaling at 1-tap SGX543 cost and eliminates
+        // non-integer vertical rolling scanline shimmer during movement.
+        vec2 outputPixel = floor(fragTexCoord * outputSize);
+        vec2 footprint = sourceSize / outputSize;
+        vec2 first = outputPixel * footprint;
+        vec2 base = floor(first);
+        vec2 weight = clamp((base + vec2(1.0) - first) / footprint, 0.0, 1.0);
+        float xMin = 0.5 / sourceSize.x;
+        float xMax = 1.0 - xMin;
+        vec2 sharpUV = vec2(
+            clamp((base.x + 1.5 - weight.x) / sourceSize.x, xMin, xMax),
+            clamp(vMin + ((base.y + 1.5 - weight.y) / sourceSize.y) * span, yMin, yMax)
+        );
+        result = texture2D(nativeScene, sharpUV);
+        if (healSeams > 0.5 && result.a < 0.99) {
+            if (result.a > 0.05) {
+                result.rgb = result.rgb / result.a;
+                result.a = 1.0;
+            } else {
+                result = HealIfCrack(result, sharpUV, stepUV, yMin, yMax);
+            }
+        }
     } else if (areaEnabled > 0.5) {
         // Upscaling only: one output pixel overlaps at most two source cells
         // on each axis. Integrate their constant colors over that footprint.
@@ -90,8 +114,9 @@ void main()
         vec2 directUV = vec2(fragTexCoord.x, clamp(vMin + fragTexCoord.y * span, yMin, yMax));
         result = HealIfCrack(texture2D(nativeScene, directUV), directUV, stepUV, yMin, yMax);
     }
-    if (keepAlpha > 0.5 && result.a < 0.01) {
-        discard;
+    if (keepAlpha > 0.01) {
+        if (result.a < 0.01) discard;
+        if (result.a < 0.99) result.rgb = result.rgb / result.a;
     }
     float master = clamp(masterBrightFactor / 16.0, 0.0, 1.0);
     if (masterBrightMode > 0.5 && masterBrightMode < 1.5) {
@@ -99,7 +124,9 @@ void main()
     } else if (masterBrightMode > 1.5 && masterBrightMode < 2.5) {
         result.rgb = result.rgb * (1.0 - master);
     }
-    if (keepAlpha < 0.5) {
+    if (keepAlpha > 0.01) {
+        result.a = result.a * keepAlpha;
+    } else {
         result.a = 1.0;
     }
     gl_FragColor = result;

@@ -1,5 +1,9 @@
 /* Native presentation around the unchanged original raster and geometry code. */
 #include "view.h"
+#include "auto_suite.h"
+#include "bag_controls.h"
+#include <algorithm>
+#include <array>
 #include <psp2/display.h>
 #include "g3_trace_api.h"
 #include "dev_tools.h"
@@ -21,29 +25,145 @@ static std::atomic<bool> sFirstRunScreenActive{false};
 static std::atomic<bool> sDevMenuScreenActive{false};
 static std::atomic<bool> sBattleSubmenuScreenActive{false};
 static std::atomic<bool> sBattleActive{false};
+static std::atomic<bool> sMiningScreenActive{false};
+static std::atomic<bool> sPoffinScreenActive{false};
+static std::atomic<unsigned> sScratchScreen{0};
+static std::atomic<unsigned> sCapsuleScreen{0};
+static std::atomic<unsigned> sDressScreen{0};
+static unsigned sDressTopObjects;
+static std::atomic<bool> sCapsuleDrag{false};
+static std::atomic<int> sPCStorageScreen{0};
+static std::atomic<bool> sPCDialActive{false};
+static std::atomic<bool> sPCWideOverlayActive{false};
+static std::atomic<bool> sPoffinPromptActive{false};
+static std::atomic<unsigned> sMiningShake{0x8080u};
 static std::atomic<bool> sBagScreenActive{false};
 static std::atomic<bool> sShopScreenActive{false};
 static std::atomic<unsigned> sMenuScreens{0};
+static std::atomic<bool> sMenuContextChanged{false};
 static std::atomic<const void *> sFieldCamera{nullptr};
+static std::atomic<bool> sUndergroundCamera{false};
 static std::atomic<const void *> sActiveCameraPtr{nullptr};
 static VitanumPoketchState sPoketchOverlay={};
 static std::atomic<bool> sPoketchAvailable{false};
 static bool sPoketchRaster;
 static u64 sPoketchRasterTicks,sPoketchMaxRasterTicks;static u32 sPoketchDraws,sPoketchReuses;
 extern "C" void G2SIM_ReuseRaster(void);
+extern "C" int Vitanum_DevRoomUIActive(void);
+extern "C" const uint32_t *Vitanum_DevRoomUIPixels(unsigned *revision);
+extern "C" int Vitanum_GetActiveDialoguePortrait(
+    const uint32_t **spriteRgbaOut,
+    const uint32_t **shadowRgbaOut,
+    int *sideOut,
+    unsigned *revOut,
+    float *alphaOut,
+    float *slidePxOut,
+    int *drawWOut,
+    int *drawHOut,
+    int *tuckPxOut,
+    int *sideMarginOut);
+extern "C" int gVitanumWeatherParticleCount;
+
+static void FastBlitTexturedTriangles(GLuint tex, int vx, int vy, int vw, int vh,
+    const float *vertices, GLsizei vertexCount, bool blendAlpha, GLuint framebuffer, float opacity);
+
+static void DrawOverworldDialoguePortrait(int mbMode, float mbFactor)
+{
+    const uint32_t *spritePx = NULL;
+    const uint32_t *shadowPx = NULL;
+    int side = 0;
+    unsigned rev = 0;
+    float alpha = 0.0f;
+    float slidePx = 0.0f;
+    int pw = 226, ph = 188, tuckPx = 8, sideMargin = 6;
+    if (!Vitanum_GetActiveDialoguePortrait(&spritePx, &shadowPx, &side, &rev, &alpha, &slidePx,
+            &pw, &ph, &tuckPx, &sideMargin)) {
+        return;
+    }
+    if (!spritePx || !shadowPx || alpha <= 0.01f) return;
+
+    float mbVis = 1.0f;
+    if (mbMode != 0 && mbFactor > 0.0f) {
+        mbVis = 1.0f - (mbFactor / 16.0f);
+        if (mbVis < 0.0f) mbVis = 0.0f;
+    }
+    float drawAlpha = alpha * mbVis;
+    if (drawAlpha <= 0.01f) return;
+
+    static GLuint sVpSpriteTex = 0;
+    static GLuint sVpShadowTex = 0;
+    static unsigned sVpUploadedRev = 0;
+
+    glActiveTexture(GL_TEXTURE0);
+    if (!sVpSpriteTex) {
+        glGenTextures(1, &sVpSpriteTex);
+        glBindTexture(GL_TEXTURE_2D, sVpSpriteTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 96, 80, 0, GL_RGBA, GL_UNSIGNED_BYTE, spritePx);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+        glGenTextures(1, &sVpShadowTex);
+        glBindTexture(GL_TEXTURE_2D, sVpShadowTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 104, 88, 0, GL_RGBA, GL_UNSIGNED_BYTE, shadowPx);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        sVpUploadedRev = rev;
+    } else if (sVpUploadedRev != rev) {
+        glBindTexture(GL_TEXTURE_2D, sVpSpriteTex);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 96, 80, GL_RGBA, GL_UNSIGNED_BYTE, spritePx);
+        glBindTexture(GL_TEXTURE_2D, sVpShadowTex);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 104, 88, GL_RGBA, GL_UNSIGNED_BYTE, shadowPx);
+        sVpUploadedRev = rev;
+    }
+
+    /* Style 1 Clean Bust: universal 96x80 bottom-aligned sprite tucked cleanly behind
+     * BG3 dialogue box top rim (y_top_down = 412 -> GL y = 132 -> py = 132 - tuckPx).
+     * Mirrors horizontally on LEFT so the speaker always faces inward. */
+    const int py = 132 - tuckPx;
+    const bool isLeft = (side == 1);
+    const int slideInt = (int)(slidePx + 0.5f);
+    const int px = isLeft ? (124 + sideMargin - slideInt) : (836 - pw - sideMargin + slideInt);
+    const float u0 = isLeft ? 1.0f : 0.0f;
+    const float u1 = isLeft ? 0.0f : 1.0f;
+    const float quad[] = {
+        -1,-1,0, u0,1.0f,  -1,1,0, u0,0.0f,  1,-1,0, u1,1.0f,
+         1,-1,0, u1,1.0f,  -1,1,0, u0,0.0f,  1, 1,0, u1,0.0f
+    };
+
+    /* Pass 1: Soft GL_LINEAR drop shadow (104x88 = 4 sprite-px pad around 96x80) */
+    const int padX = (pw * 4 + 48) / 96;
+    const int padY = (ph * 4 + 40) / 80;
+    const int sx = px - padX + (isLeft ? -3 : 3);
+    const int sy = py - padY - 3;
+    FastBlitTexturedTriangles(sVpShadowTex, sx, sy, pw + padX * 2, ph + padY * 2, quad, 6, true, 0, drawAlpha);
+
+    /* Pass 2: Crisp GL_NEAREST portrait */
+    FastBlitTexturedTriangles(sVpSpriteTex, px, py, pw, ph, quad, 6, true, 0, drawAlpha);
+}
 static bool sPresentationRasterPrepared;
 static void BeginPresentationRaster(){if(sPresentationRasterPrepared)G2SIM_ReuseRaster();else{G2SIM_BeginRaster();sPresentationRasterPrepared=true;}}
 static void EnsurePoketchRasterCache();
 
 static int sWideMenuRaster=-1;static GLuint sWideMenuTextures[2][3],sWideMenuFbos[2][3];static unsigned sWideMenuSlot;
 static void EnsureWideMenuTargets();
+static bool sFocusChatArrows;
+static int sScratchSettledSlot = -1;
+static unsigned sScratchSettledState;
 static bool sPoketchOpenPending;
 static GLuint sPoketchTextures[3],sPoketchFramebuffers[3];static unsigned sPoketchSlot;
+#include "ds_focus_state.inc"
+
 static bool PoketchOverlayContext(){
- return sPoketchAvailable.load() && sFieldCamera.load() && !sBattleActive.load() && !sNamingScreenActive.load() && !sFirstRunScreenActive.load() && !sDevMenuScreenActive.load() && !sBattleSubmenuScreenActive.load() && !sBagScreenActive.load() && !sShopScreenActive.load() && !sMenuScreens.load() && !SIM_GetScreensSwapped() && !Vitanum_DevToolsActive();
+ return !Vitanum_FocusedMode() && !sDressScreen.load() && !sCapsuleScreen.load() && !sScratchScreen.load() && !sPCStorageScreen.load() && sPoketchAvailable.load() && sFieldCamera.load() && !sBattleActive.load() && !sNamingScreenActive.load() && !sFirstRunScreenActive.load() && !sDevMenuScreenActive.load() && !sBattleSubmenuScreenActive.load() && !sBagScreenActive.load() && !sShopScreenActive.load() && !sMenuScreens.load() && !SIM_GetScreensSwapped() && !Vitanum_DevToolsActive();
 }
 extern "C" void Vitanum_PoketchOverlayAvailable(int available){sPoketchAvailable.store(!!available);}
 extern "C" int Vitanum_PoketchOverlayInput(unsigned buttons,int x,int y,int allow,int *dsX,int *dsY){
+ // Underground uses L for its own radar and must never start the dev Pokétch grant task.
+ allow=allow&&!sUndergroundCamera.load();
  bool context=allow&&PoketchOverlayContext();
  if(allow && Vitanum_DevToolsContext()==1 && (buttons&0x200u) && !(sPoketchOverlay.previous&0x200u) && !(buttons&8u) && !context){if(sPoketchOpenPending)sPoketchOpenPending=false;else if(Vitanum_RequestPoketchGrant())sPoketchOpenPending=true;}
  if(sPoketchOpenPending&&context){sPoketchOverlay.from=0;sPoketchOverlay.open=1;sPoketchOverlay.gate=0;sPoketchOverlay.start=SDL_GetTicks();sPoketchOpenPending=false;}
@@ -58,7 +178,11 @@ static void EnsureG3TargetWidth(unsigned targetWidth);
 extern "C" unsigned Vitanum_G3Width(void) { return sG3Width; }
 extern "C" unsigned Vitanum_G3Height(void) { return sG3Height; }
 extern "C" int Vitanum_WidescreenEnabled(void) {
-    return (sWidescreenFileFlag || Vitanum_QoLEnabled(VITANUM_QOL_WIDESCREEN)) ? 1 : 0;
+    return 1;
+}
+// Underground presents the original touch screen, which still carries the main 3D engine.
+extern "C" void Vitanum_SetUndergroundCamera(int underground) {
+    sUndergroundCamera.store(underground != 0);
 }
 extern "C" void Vitanum_SetFieldCamera(const void *cam) {
     sFieldCamera.store(cam);
@@ -77,7 +201,7 @@ static bool sSyncPresentation;
 static bool sQANoDisplayWait;
 
 extern "C" int Vitanum_DevToolsContext(void) {
-    if (sNamingScreenActive.load() || sFirstRunScreenActive.load() || sDevMenuScreenActive.load() || sMenuScreens.load()) return 0;
+    if (Vitanum_FocusedMode() || sDressScreen.load() || sCapsuleScreen.load() || sScratchScreen.load() || sPCStorageScreen.load() || sNamingScreenActive.load() || sFirstRunScreenActive.load() || sDevMenuScreenActive.load() || sMenuScreens.load()) return 0;
     if (sBattleActive.load()) return 2;
     return sFieldCamera.load() && !sBagScreenActive.load() ? 1 : 0;
 }
@@ -134,7 +258,7 @@ SIM_config_type *SIM_GetConfigPtr() { return &s_SIM_config; }
 BOOL SIM_GetScreensSwapped() {
     if (sNamingScreenActive.load() || sFirstRunScreenActive.load() || sDevMenuScreenActive.load()) return TRUE;
     if (sBagScreenActive.load() || sMenuScreens.load()) return FALSE;
-    if (sBattleSubmenuScreenActive.load()) return TRUE;
+    if (sMiningScreenActive.load() || sPoffinScreenActive.load() || sBattleSubmenuScreenActive.load()) return TRUE;
     int overrideValue = sScreenOverride.load();
     return overrideValue < 0 ? s_SIM_config.swapScreens : overrideValue;
 }
@@ -150,11 +274,42 @@ void Vitanum_SetBagScreen(int active) { sBagScreenActive.store(!!active); }
 extern "C" void Vitanum_SetShopScreen(int active) { sShopScreenActive.store(!!active); }
 void Vitanum_SetMenuScreen(unsigned kind,int active) {
     if(kind>3)return;
-    if(active)sMenuScreens.fetch_or(1u<<kind);
-    else sMenuScreens.fetch_and(~(1u<<kind));
+    const unsigned bit = 1u << kind;
+    unsigned previous = active ? sMenuScreens.fetch_or(bit) : sMenuScreens.fetch_and(~bit);
+    if (!!(previous & bit) != !!active) sMenuContextChanged.store(true);
 }
+void Vitanum_SetMiningShake(int x, int y)
+{
+    // Native scrolling subtracts these offsets from the visible scene.
+    x = -x * VITANUM_MINING_WALL_W / VITANUM_MINING_DS_WALL_W;
+    y = -y * VITANUM_MINING_HEIGHT / 192;
+    sMiningShake.store((unsigned)(x + 128) | ((unsigned)(y + 128) << 8));
+}
+
+void Vitanum_GetMiningShake(int *x, int *y)
+{
+    const unsigned shift = sMiningShake.load();
+    *x = (int)(shift & 255) - 128;
+    *y = (int)(shift >> 8) - 128;
+}
+
+void Vitanum_SetMiningScreen(int active)
+{
+    Vitanum_SetMiningShake(0, 0);
+    if (sMiningScreenActive.exchange(!!active) != !!active)
+        sMenuContextChanged.store(true);
+}
+
+
+static bool sBattleArenaPresented;
+static unsigned sHeldDockMode;
+static int sHeldDockTicks;
+
 void Vitanum_SetBattleSubmenuScreen(int active) {
-    sBattleSubmenuScreenActive.store(!!active);
+    if (sBattleSubmenuScreenActive.exchange(!!active) != !!active && sBattleActive.load()) {
+        sHeldDockMode = 0;
+        sHeldDockTicks = 0;
+    }
     Vitanum_Log(active ? "battle: original submenu focused in center" : "battle: restored original arena view");
 }
 extern "C" int Vitanum_IsBattleSubmenuActive(void) {
@@ -166,6 +321,8 @@ void Vitanum_SetBattleActive(int active) {
     if (!active) {
         Vitanum_ReleaseBagFrameCache();
         sBattleHudShown = false;
+        sHeldDockMode = 0;
+        sHeldDockTicks = 0;
         sMenuScreens.fetch_and(~(1u << 2));
     }
     if (active) Vitanum_BattleControlsSetDockMode(1);
@@ -235,7 +392,345 @@ static void DrawScreenQuad() {
 #include "vita_native_composition.inc"
 int Vitanum_FieldUIAllowed(void) { return sNativeComposition && Vitanum_WidescreenEnabled(); }
 
+void Vitanum_SetDressScreen(unsigned mode, unsigned used, unsigned total)
+{
+    sDressScreen.store(mode | ((used & 31u) << 3) | ((total & 31u) << 8));
+}
+
+#include "town_map_view.h"
+#include "trainer_case_view.h"
+#include "arcade_view.h"
+#include "dance_view.h"
+#include "acting_view.h"
+#include "poffin_case_view.h"
+
+static std::atomic<int> sPoffinCaseView{VITANUM_POFFIN_VIEW_OFF};
+static bool sPoffinCasePreviewVisible;
+
+void Vitanum_SetPoffinCaseView(int mode)
+{
+    sPoffinCaseView.store(mode);
+}
+
+int Vitanum_PoffinCaseView(void)
+{
+    return Vitanum_FieldUIAllowed() ? sPoffinCaseView.load() : VITANUM_POFFIN_VIEW_OFF;
+}
+
+static std::atomic<bool> sActingActive{false}, sActingRoster{false};
+static std::atomic<int> sActingMenu{VITANUM_ACTING_STAGE};
+
+int Vitanum_ActingActive(void)
+{
+    return sActingActive.load() && Vitanum_FieldUIAllowed();
+}
+
+int Vitanum_ActingMenu(void)
+{
+    return Vitanum_ActingActive() ? sActingMenu.load() : VITANUM_ACTING_STAGE;
+}
+
+void Vitanum_SetActingActive(int active)
+{
+    sActingMenu.store(VITANUM_ACTING_STAGE);
+    sActingRoster.store(false);
+    sActingActive.store(active != 0);
+}
+
+void Vitanum_SetActingMenu(int menu)
+{
+    sActingMenu.store(menu);
+}
+
+void Vitanum_SetActingRoster(int visible)
+{
+    sActingRoster.store(visible != 0);
+}
+
+static std::atomic<bool> sDanceActive{false}, sDanceControls{false};
+
+int Vitanum_DanceActive(void)
+{
+    return sDanceActive.load() && Vitanum_FieldUIAllowed();
+}
+
+int Vitanum_DanceControls(void)
+{
+    return sDanceControls.load() && Vitanum_DanceActive();
+}
+
+void Vitanum_SetDanceActive(int active)
+{
+    sDanceControls.store(false);
+    sDanceActive.store(active != 0);
+}
+
+void Vitanum_SetDanceControls(int visible)
+{
+    sDanceControls.store(visible != 0);
+}
+
+int Vitanum_DanceMarkerX(int nativeX)
+{
+    if (!Vitanum_DanceControls()) return nativeX;
+    // Convert the current beat position from the compact timing lane back into
+    // the unchanged stage coordinates for the original bouncing marker sprite.
+    return ((VITANUM_DANCE_BEAT_X - VITANUM_CENTER_VIEW.x)*256
+        + nativeX*VITANUM_DANCE_BEAT_W + VITANUM_CENTER_VIEW.width/2) / VITANUM_CENTER_VIEW.width;
+}
+
+static std::atomic<bool> sArcadeActive{false}, sArcadeStopReady{false};
+
+int Vitanum_ArcadeActive(void)
+{
+    return sArcadeActive.load() && Vitanum_FieldUIAllowed();
+}
+
+void Vitanum_SetArcadeActive(int active)
+{
+    sArcadeStopReady.store(false);
+    sArcadeActive.store(active != 0);
+}
+
+int Vitanum_ArcadeStopReady(void)
+{
+    return sArcadeStopReady.load();
+}
+
+void Vitanum_SetArcadeStopReady(int ready)
+{
+    sArcadeStopReady.store(ready != 0);
+}
+
+static bool sTrainerCaseActive, sTrainerCaseOpen;
+static u32 sTrainerCaseChanged;
+
+int Vitanum_TrainerCaseActive(void)
+{
+    return sTrainerCaseActive && Vitanum_FieldUIAllowed();
+}
+
+void Vitanum_SetTrainerCaseActive(int active)
+{
+    sTrainerCaseActive = active != 0;
+    sTrainerCaseOpen = false;
+    sTrainerCaseChanged = SDL_GetTicks() - 201u;
+}
+
+void Vitanum_SetTrainerCaseOpen(int open)
+{
+    sTrainerCaseOpen = open != 0;
+    sTrainerCaseChanged = SDL_GetTicks();
+}
+
+int Vitanum_TrainerCaseTouchReady(void)
+{
+    return sTrainerCaseOpen && SDL_GetTicks() - sTrainerCaseChanged >= 200u;
+}
+
+unsigned Vitanum_TownMapMode()
+{
+    return Vitanum_FieldUIAllowed() ? Vitanum_TownMapFrame()->state : 0;
+}
+
+unsigned Vitanum_DressMode()
+{
+    return Vitanum_FieldUIAllowed() ? sDressScreen.load() & 7u : 0;
+}
+
+void Vitanum_SetCapsuleScreen(unsigned mode, unsigned fade)
+{
+    sCapsuleScreen.store(mode | (fade << 2));
+}
+
+unsigned Vitanum_CapsuleMode()
+{
+    return Vitanum_FieldUIAllowed() ? sCapsuleScreen.load() & 3u : 0;
+}
+
+void Vitanum_SetCapsuleDrag(int dragging)
+{
+    sCapsuleDrag.store(dragging != 0);
+}
+
+int Vitanum_CapsuleDragging()
+{
+    return sCapsuleDrag.load();
+}
+
+void Vitanum_SetScratchScreen(unsigned mode, unsigned color, unsigned card, int prompt, int moving)
+{
+    const unsigned state = (mode & 3u) | ((color & 3u) << 2) | ((card & 3u) << 4)
+        | (prompt ? VITANUM_SCRATCH_PICK_PROMPT : 0u) | (moving ? VITANUM_SCRATCH_CARD_MOVING : 0u);
+    sScratchScreen.store(mode ? state : 0u);
+}
+
+unsigned Vitanum_ScratchMode()
+{
+    return Vitanum_FieldUIAllowed() ? sScratchScreen.load() & 3u : 0;
+}
+
+void Vitanum_SetPCStorageScreen(int mode)
+{
+    sPCDialActive.store(false);
+    sPCWideOverlayActive.store(false);
+    sPCStorageScreen.store(mode);
+}
+
+extern "C" void Vitanum_SetPCWideOverlayActive(int active)
+{
+    sPCWideOverlayActive.store(!!active);
+}
+
+void Vitanum_SetPCDialActive(int active)
+{
+    sPCDialActive.store(!!active);
+}
+
+int Vitanum_PCStorageMode()
+{
+    return Vitanum_FieldUIAllowed() ? sPCStorageScreen.load() : 0;
+}
+
+int Vitanum_PCDialActive()
+{
+    return sPCDialActive.load();
+}
+
+int Vitanum_MiningLayoutActive(void)
+{
+    return sMiningScreenActive.load() && Vitanum_FieldUIAllowed();
+}
+
+void Vitanum_SetPoffinScreen(int active)
+{
+    if (!active)
+        sPoffinPromptActive.store(false);
+    sPoffinScreenActive.store(!!active);
+}
+
+void Vitanum_SetPoffinPrompt(int active)
+{
+    sPoffinPromptActive.store(!!active);
+}
+
+static bool PoffinLayoutActive()
+{
+    return sPoffinScreenActive.load() && Vitanum_FieldUIAllowed();
+}
+
+int Vitanum_PoffinPromptActive(void)
+{
+    return sPoffinPromptActive.load() && PoffinLayoutActive();
+}
+
+extern "C" const uint32_t *Vitanum_MiningStonePixels(unsigned *revision);
+extern "C" const uint32_t *Vitanum_MiningToolsPixels(unsigned *revision);
+extern "C" const uint32_t *Vitanum_MiningTextPixels(unsigned *revision);
+
+static void UpdateMiningTexture(GLuint &texture, unsigned &uploaded, int w, int h,
+    const uint32_t *pixels, unsigned revision)
+{
+    if (texture && uploaded == revision) return;
+    glActiveTexture(GL_TEXTURE0);
+    if (!texture) {
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    } else {
+        glBindTexture(GL_TEXTURE_2D, texture);
+        uint32_t *destination = (uint32_t *)vglGetTexDataPointer(GL_TEXTURE_2D);
+        if (destination) memcpy(destination, pixels, (size_t)w * h * sizeof(*pixels));
+        else glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    }
+    uploaded = revision;
+}
+
+// Clip an offset viewport at the LCD edge and crop its texture by the same amount.
+static void BlitMiningRect(GLuint texture, int x, int y, int width, int height,
+    float u0, float u1, float v0, float v1, bool blend = false)
+{
+    const int left = x < 0 ? 0 : x;
+    const int bottom = y < 0 ? 0 : y;
+    const int right = x + width > 960 ? 960 : x + width;
+    const int top = y + height > VITANUM_MINING_HEIGHT ? VITANUM_MINING_HEIGHT : y + height;
+    if (right <= left || top <= bottom) return;
+    FastBlitBattleQuad(texture, left, bottom, right - left, top - bottom,
+        u0 + (u1 - u0) * (left - x) / width, u0 + (u1 - u0) * (right - x) / width,
+        v0 + (v1 - v0) * (bottom - y) / height, v0 + (v1 - v0) * (top - y) / height, blend);
+}
+
+static void PresentMiningScreen()
+{
+    constexpr int left = VITANUM_MINING_WALL_X;
+    constexpr int right = left + VITANUM_MINING_WALL_W;
+    constexpr int height = VITANUM_MINING_HEIGHT;
+    constexpr int tools = VITANUM_MINING_TOOLS_W;
+    constexpr float split = VITANUM_MINING_DS_WALL_W / 256.0f;
+    constexpr float stoneColumn = 46.5f / VITANUM_MINING_DS_TOOLS_W;
+    constexpr float seamColumn = 1.5f / VITANUM_MINING_DS_TOOLS_W;
+    constexpr float stoneTop = 1.0f - 40.0f / 192.0f;
+    constexpr int stoneTopHeight = height * 40 / 192;
+    static GLuint stoneTexture = 0, textTextures[3] = {}, toolTextures[3] = {};
+    static unsigned toolRevisions[3] = {}, toolSlot = 0;
+    static unsigned stoneRevision = 0, textRevisions[3] = {};
+    static unsigned textSlot = 0;
+    unsigned revision;
+    const uint32_t *stone = Vitanum_MiningStonePixels(&revision);
+    UpdateMiningTexture(stoneTexture, stoneRevision, VITANUM_MINING_DS_TOOLS_W, 192, stone, revision);
+
+    int dx, dy;
+    Vitanum_GetMiningShake(&dx, &dy);
+    // Display coordinates are top-down. The GL viewport is bottom-up.
+    dy = -dy;
+    if (dx || dy) {
+        constexpr float fillRow = 0.5f;
+        FastBlitBattleQuad(stoneTexture, 0, 0, 960, height,
+            stoneColumn, stoneColumn, fillRow, fillRow, false);
+    }
+    BlitMiningRect(stoneTexture, dx, dy, left, height,
+        stoneColumn, stoneColumn, 0, 1);
+    BlitMiningRect(stoneTexture, right + tools + dx, dy, 960 - right - tools, height,
+        stoneColumn, stoneColumn, 0, 1);
+    BlitMiningRect(stoneTexture, left - tools + dx, height - stoneTopHeight + dy,
+        tools, stoneTopHeight, 1, 0, stoneTop, 1);
+    BlitMiningRect(stoneTexture, left - 4 + dx, dy, 4, height - stoneTopHeight,
+        seamColumn, seamColumn, 0, stoneTop);
+
+    BlitMiningRect(sNativeSceneTexture, left + dx, dy, VITANUM_MINING_WALL_W, height,
+        0, split, 0, 1);
+    BlitMiningRect(sNativeSceneTexture, right + dx, dy, tools, height,
+        split, 1, 0, 1);
+
+    const uint32_t *toolPixels = Vitanum_MiningToolsPixels(&revision);
+    if (!toolTextures[toolSlot] || toolRevisions[toolSlot] != revision)
+        toolSlot = (toolSlot + 1) % 3;
+    GLuint &toolTexture = toolTextures[toolSlot];
+    UpdateMiningTexture(toolTexture, toolRevisions[toolSlot],
+        VITANUM_MINING_DS_TOOLS_W, 192, toolPixels, revision);
+    if ((s_reg_G2_BLDCNT & 0xc2u) != 0xc2u || (s_reg_G2_BLDY & 31u) < 16u)
+        BlitMiningRect(toolTexture, right + dx, dy, tools, height, 0, 1, 0, 1, true);
+
+    // Native text sits above the wall and tools at matching DS coordinates.
+    // Its upload is separate so the rock brightness and shake cannot hide it.
+    if (const uint32_t *text = Vitanum_MiningTextPixels(&revision)) {
+        constexpr int textHeight = height * VITANUM_MINING_DS_TEXT_H / 192;
+        if (!textTextures[textSlot] || textRevisions[textSlot] != revision)
+            textSlot = (textSlot + 1) % 3;
+        GLuint &textTexture = textTextures[textSlot];
+        UpdateMiningTexture(textTexture, textRevisions[textSlot], 256, VITANUM_MINING_DS_TEXT_H, text, revision);
+        constexpr int textWidth = VITANUM_MINING_WALL_W + VITANUM_MINING_TOOLS_W;
+        FastBlitBattleQuad(textTexture, (960 - textWidth) / 2, 0, textWidth, textHeight,
+            0, 1, 0, 1, true);
+    }
+}
+
 #include "vita_battle_view.inc"
+#include "vita_poffin_view.inc"
 
 static GLuint sSolidFadeProgram;static GLint sSolidFadeColor=-1;
 static void EnsureSolidFadeProgram(){
@@ -257,12 +752,10 @@ void *SIM_RenderInit(void *) {
     vglSetupRuntimeShaderCompiler(SHARK_OPT_FAST, 0, 0, 0);
     vglSetSemanticBindingMode(VGL_MODE_GLOBAL);
     s_SIM_config.internalResolutionScale = 1;
-    if (FILE *wf = fopen("widescreen.enabled", "rb")) {
-        fclose(wf);
-        sWidescreenFileFlag = true;
-        Vitanum_Log("16:9 widescreen 3D overworld ON (widescreen.enabled)");
-    }
-    bool lowresG3 = false;
+    /* Permanent 16:9 widescreen: always enabled for Project VITAnum */
+    sWidescreenFileFlag = true;
+    Vitanum_Log("16:9 widescreen 3D overworld ON (permanent default)");
+    bool lowresG3 = Vitanum_AutoTestEnabled();
     if (FILE *lf = fopen("g3-lowres.enabled", "rb")) {
         fclose(lf);
         lowresG3 = true;
@@ -336,6 +829,7 @@ static bool sNativeSceneWasWide;
 static bool sNativeFallbackWide;
 static bool sFast3DActive;
 static bool sFast3DHandled;
+static bool Vitanum_IsFast3DActive() { return sFast3DActive; }
 static bool sG3NeedsBind;
 static bool sG3NeedsClear;
 
@@ -364,10 +858,122 @@ extern void G2SIM_RenderBattleWideOAM(u8 oamPrioMask, u8 *dstPrio[4], u8 *outDra
 extern int G2SIM_RenderBattleWideBG2(u8 *dst330x144);
 }
 
+static void DrawNativeMenuFade();
+#include "vita_pc_storage.inc"
+
+static void DrawNativeScreenTint(float color, float alpha, GLuint framebuffer, int width, int height);
+
+static void DrawScratchRaster(bool isSub, bool topHalf, const int *priority,
+    const bool *plotted, unsigned objects, const float *backdrop);
+
+static void DrawCapsuleRaster(bool isSub, bool topHalf, bool bg0Is3D,
+    const int *priority, const bool *plotted, unsigned objects, const float *backdrop, bool transparent = false, float bg1Opacity = 1.0f);
+
+#include "underground_radar_state.inc"
+#include "auto_view.inc"
+
 static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, bool needRasterMask,
     u16 bldcnt, bool hasSpecialObj, const int *bgPrio, const bool *bgPlotted, u8 oamDrawnMask,
     const float *backdropVec, int mbMode, float mbFactor)
 {
+    if (sUndergroundRadarRaster && isSub) {
+        DrawCapsuleRaster(isSub, topHalf, false, bgPrio, bgPlotted, oamDrawnMask, backdropVec);
+        return true;
+    }
+    if (sWideMenuRaster >= 0 && Vitanum_PoffinCaseView()) {
+        const bool feeding = Vitanum_PoffinCaseView() == VITANUM_POFFIN_VIEW_FEED;
+        const bool controls[] = {bgPlotted[0], false, false, false};
+        const bool noBackground[] = {false, false, false, false};
+        if (!isSub) {
+            sPoffinCasePreviewVisible = !feeding && (oamDrawnMask & (1u << 1));
+        }
+        const bool *layers = feeding ? noBackground : (isSub ? controls : bgPlotted);
+        DrawCapsuleRaster(isSub, topHalf, bg0Is3D, bgPrio, layers,
+            oamDrawnMask, backdropVec, feeding || isSub);
+        sFast3DHandled = true;
+        return true;
+    }
+    if (sWideMenuRaster >= 0 && Vitanum_ActingActive()) {
+        DrawCapsuleRaster(isSub, topHalf, bg0Is3D, bgPrio, bgPlotted, oamDrawnMask, backdropVec);
+        sFast3DHandled = true;
+        return true;
+    }
+    if (sWideMenuRaster >= 0 && Vitanum_DanceActive()) {
+        // Sub BG0 owns the animated button caps and OBJ owns their native text.
+        // Leave out BG2, which is the separate DS checkerboard.
+        const bool pads[] = {bgPlotted[0], false, false, false};
+        DrawCapsuleRaster(isSub, topHalf, bg0Is3D, bgPrio, isSub ? pads : bgPlotted,
+            oamDrawnMask, backdropVec, isSub);
+        sFast3DHandled = true;
+        return true;
+    }
+    if (sWideMenuRaster >= 0 && Vitanum_ArcadeActive()) {
+        const bool noBackground[] = {false, false, false, false};
+        DrawCapsuleRaster(isSub, topHalf, false, bgPrio, isSub ? noBackground : bgPlotted,
+            oamDrawnMask, backdropVec, isSub);
+        sFast3DHandled = true;
+        return true;
+    }
+    if (sWideMenuRaster >= 0 && Vitanum_TrainerCaseActive()) {
+        const bool blank[] = {false, false, false, false};
+        const float transparent[] = {0.0f, 0.0f, 0.0f};
+        DrawCapsuleRaster(isSub, topHalf, false, bgPrio, isSub ? bgPlotted : blank,
+            oamDrawnMask, isSub ? backdropVec : transparent, !isSub);
+        sFast3DHandled = true;
+        return true;
+    }
+    if (sWideMenuRaster >= 0 && Vitanum_TownMapMode()) {
+        // The panel owns all text. Capture only live map layers and the overview's sprites.
+        const bool mapLayers[] = {false, false, bgPlotted[2], bgPlotted[3]};
+        DrawCapsuleRaster(isSub, topHalf, false, bgPrio, mapLayers, isSub ? 0 : oamDrawnMask, backdropVec);
+        sFast3DHandled = true;
+        return true;
+    }
+    if (sWideMenuRaster >= 0 && (Vitanum_CapsuleMode() || Vitanum_DressMode())) {
+        if (Vitanum_DressMode() && topHalf) sDressTopObjects = oamDrawnMask;
+        DrawCapsuleRaster(isSub, topHalf, bg0Is3D, bgPrio, bgPlotted, oamDrawnMask, backdropVec);
+        sFast3DHandled = true;
+        return true;
+    }
+    if (const int pcMode = Vitanum_PCStorageMode()) {
+        DrawPCStorageEngine(isSub, topHalf, bg0Is3D, bgPrio, bgPlotted, oamDrawnMask, pcMode);
+        sFast3DHandled = true;
+        return true;
+    }
+    if (sWideMenuRaster >= 0 && Vitanum_ScratchMode()) {
+        DrawScratchRaster(isSub, topHalf, bgPrio, bgPlotted, oamDrawnMask, backdropVec);
+        sFast3DHandled = true;
+        return true;
+    }
+    if (sFocusRaster) {
+        const int focus = Vitanum_FocusedMode();
+        if (isSub && focus == VITANUM_FOCUS_CHAT) sFocusChatArrows = (oamDrawnMask & 1u) != 0;
+        const bool berryBlend = !isSub && focus == VITANUM_FOCUS_BERRY && (bldcnt & 0xc2u) == 0x42u;
+        const float berryOpacity = berryBlend ? std::min(s_reg_G2_BLDALPHA & 31u, 16u) / 16.0f : 1.0f;
+        DrawCapsuleRaster(isSub, topHalf, bg0Is3D, bgPrio, bgPlotted,
+            oamDrawnMask, backdropVec, false, berryOpacity);
+        const unsigned brightness = isSub ? s_reg_GXS_DB_MASTER_BRIGHT : s_reg_GX_MASTER_BRIGHT;
+        unsigned fade = brightness >> 14, amount = brightness & 31u;
+        const unsigned blend = (bldcnt >> 6) & 3u;
+        const bool rowanButtons = isSub && Vitanum_FocusedMode() == VITANUM_FOCUS_ROWAN && (bldcnt & 4u);
+        if (!fade && ((bldcnt & 63u) == 63u || rowanButtons) && (blend == 2u || blend == 3u)) {
+            fade = blend == 2 ? 1 : 2;
+            amount = (isSub ? s_reg_G2S_DB_BLDY : s_reg_G2_BLDY) & 31u;
+        }
+        if ((fade == 1 || fade == 2) && amount) {
+            DrawNativeScreenTint(fade == 1 ? 1.0f : 0.0f, std::min(amount, 16u) / 16.0f,
+                sWideMenuFbos[sWideMenuRaster][sWideMenuSlot], 256, 192);
+            glUseProgram(g2shaderProgramID);
+        }
+        sFast3DHandled = true;
+        return true;
+    }
+    const VitanumWideMenu *wideMenu = Vitanum_WideMenu();
+    if (sWideMenuRaster >= 0 && (wideMenu->kind == 1 || wideMenu->kind == 2)) {
+        DrawCapsuleRaster(isSub, topHalf, bg0Is3D, bgPrio, bgPlotted, oamDrawnMask, backdropVec);
+        sFast3DHandled = true;
+        return true;
+    }
     if(sWideMenuRaster>=0){
         g_vitanumBattleWideStage=0;
         glBindFramebuffer(GL_FRAMEBUFFER,sWideMenuFbos[sWideMenuRaster][sWideMenuSlot]);glBindRenderbuffer(GL_RENDERBUFFER,0);glViewport(0,0,256,192);glDisable(GL_SCISSOR_TEST);glDisable(GL_BLEND);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);glUseProgram(g2shaderProgramID);
@@ -513,8 +1119,8 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
         glViewport(0, 0, 960, 544);
         /* Shared full-width dark banner + stage backdrop (un-faded here; single fullscreen 960x544 fade quad runs LAST!) */
         {
-            const bool stageLive = bgPlotted[3] || (view->mode && view->lifetime);
-            glClearColor(stageLive ? (0x0E / 255.0f) : 0.0f, stageLive ? (0x11 / 255.0f) : 0.0f, stageLive ? (0x14 / 255.0f) : 0.0f, 1.0f);
+            const bool dockLive = (view->mode && view->lifetime) || sHeldDockTicks > 0;
+            glClearColor(dockLive ? (0x0E / 255.0f) : 0.0f, dockLive ? (0x11 / 255.0f) : 0.0f, dockLive ? (0x14 / 255.0f) : 0.0f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT);
         }
         glEnable(GL_SCISSOR_TEST);
@@ -679,8 +1285,6 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
                     0.0f, 1.0f, 0.0f, 1.0f, true);
             }
         }
-        static unsigned sHeldDockMode = 0;
-        static int sHeldDockTicks = 0;
         unsigned effMode = (view->mode && view->lifetime) ? view->mode : 0;
         if (effMode) {
             sBattleHudShown = true;
@@ -693,9 +1297,10 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             sHeldDockMode = 0;
         }
         if (!effMode) {
-            /* Keep live BG1 dialogue box ALWAYS anchored at x=12 (never teleports between center and left!) */
+            /* Center the live BG1 dialogue box cleanly in the 960x124 banner when the
+             * command dock is closed (no empty black right half!). */
             if (bgPlotted[1]) {
-                FastBlitBattleQuad(s_bgTextureId[1], 12, 14, 512, 96,
+                FastBlitBattleQuad(s_bgTextureId[1], 180, 10, 600, 104,
                     0.0f, 1.0f, dlgVMin, dlgVMin + dlgVSpan, true);
             }
         } else if (effMode == VITANUM_BATTLE_ACTIONS || effMode == VITANUM_BATTLE_CHOICES) {
@@ -710,6 +1315,7 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             /* Moves (2x2 Platinum move cards + real BG1-framed Move Info) / Targets / Choices */
             DrawBattleDockOverlay(view, true);
         }
+        sBattleArenaPresented = bgPlotted[3] && (wideOamDrawn || s_numG3DrawsThisFrame > 0);
         /* Single fullscreen 960x544 fade quad drawn LAST on top of both battle stage & dock
          * so battle<->menu and battle-entry transitions fade uniformly with ZERO y=124 seam! */
         if ((mbMode == 1 || mbMode == 2) && mbFactor > 0.0f) {
@@ -734,20 +1340,27 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
         return true;
     }
     const bool wide3D = sFast3DActive && !isSub && bg0Is3D;
+    const bool box3D = !isSub && !wide3D && bg0Is3D;
     const bool pure2D = !bg0Is3D;
     /* Handle pure fullscreen brightness fade (G2_SetBlendBrightness, bldMode 2 or 3) right inside
-     * the wide3D fast path so building exit/entry fades NEVER stretch the area title card! */
+     * the 3D fast path so building exit/entry fades NEVER stretch the area title card! Also handle
+     * simple BG2 haze/fog alpha-blending (e.g. Spear Pillar) and 3D BG0 alpha-blending (e.g. Champion
+     * / Elite Four VS cut-ins) natively in DS priority order with 1-sampler passes. */
     const unsigned bldMode = (bldcnt >> 6) & 3u;
-    const bool simpleBrightFade = wide3D && (bldMode == 2u || bldMode == 3u) && ((bldcnt & 0x01u) != 0);
+    const unsigned bldFirst = bldcnt & 0x3Fu;
+    const bool simpleBrightFade = (wide3D || box3D) && (bldMode == 2u || bldMode == 3u) && ((bldFirst & 0x01u) != 0);
+    const bool simpleBg2Alpha = wide3D && (bldMode == 1u) && (bldFirst == 0x04u);
+    const bool simple3DAlpha = (wide3D || box3D) && (bldMode == 1u) && (bldFirst == 0x01u);
+    const bool bldHandled = (bldMode == 0u) || simpleBrightFade || simpleBg2Alpha || simple3DAlpha;
     if (simpleBrightFade && mbMode == 0) {
         u16 bldy = s_reg_G2_BLDY & 0x1Fu;
         if (bldy > 16u) bldy = 16u;
         mbMode = (bldMode == 2u) ? 1 : 2;
         mbFactor = (float)bldy;
     }
-    if (!sNativeComposition || IsBattleSplitFrame() || needRasterMask || ((bldcnt & 0xC0) != 0 && !simpleBrightFade) || hasSpecialObj || (!wide3D && !pure2D)) {
+    if (Vitanum_MiningLayoutActive() || PoffinLayoutActive() || !sNativeComposition || IsBattleSplitFrame() || (!wide3D && (sMenuScreens.load() & (1u << 2))) || needRasterMask || !bldHandled || hasSpecialObj || (!wide3D && !box3D && !pure2D)) {
         if (sNativeComposition) {
-            const bool useWideFallback = wide3D && sNativeSceneWideFramebuffer != 0;
+            const bool useWideFallback = wide3D && !PoffinLayoutActive() && sNativeSceneWideFramebuffer != 0;
             sNativeFallbackWide = useWideFallback;
             glBindFramebuffer(GL_FRAMEBUFFER, useWideFallback ? sNativeSceneWideFramebuffer : sNativeSceneFramebuffer);
             glViewport(0, 0, useWideFallback ? 340 : 256, 192);
@@ -755,13 +1368,14 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             glClear(GL_COLOR_BUFFER_BIT);
             glUseProgram(g2shaderProgramID);
             GLint wideLoc = glGetUniformLocation(g2shaderProgramID, "widescreenMode");
-            if (wideLoc >= 0) glUniform1f(wideLoc, useWideFallback ? 1.0f : 0.0f);
+            if (wideLoc != -1) glUniform1f(wideLoc, useWideFallback ? 1.0f : 0.0f);
         }
         return false;
     }
     // Direct 1-sampler layered composition in a SINGLE FBO 0 pass:
     // Completely skips the 10-sampler g2_compositor and FBO 1 on 16:9 3D overworld
-    // (even with banners/dialogue/Start Menu!) AND on pure 2D screens (Intro/Menus)!
+    // (including Spear Pillar / weather haze + dialogue!), 4:3 3D cut-ins (VS mugshots!),
+    // AND pure 2D screens (Intro/Menus)!
     if (mbMode == 2 && mbFactor >= 16.0f) {
         /* Fully faded to black (e.g. building exit/entry map teardown): clear FBO 0 directly
          * so stale 3D/4:3 frames never flash during camera handoff! */
@@ -774,7 +1388,28 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
         return true;
     }
     if (wide3D) {
-        PresentDirect3D(g3RenderTextureId, topHalf, sG3Width, sG3Height / 2, true, mbMode, mbFactor);
+        float bg2Alpha = 1.0f;
+        if (simpleBg2Alpha) {
+            unsigned eva = s_reg_G2_BLDALPHA & 0x1Fu;
+            if (eva > 16u) eva = 16u;
+            bg2Alpha = (float)eva / 16.0f;
+        }
+        bool hasBehind3D = false;
+        for (int bg = 1; bg <= 3; ++bg) {
+            if (bgPlotted[bg] && bgPrio[bg] > bgPrio[0]) hasBehind3D = true;
+        }
+        for (int p = bgPrio[0] + 1; p <= 3; ++p) {
+            if (oamDrawnMask & (1u << p)) hasBehind3D = true;
+        }
+        const bool opaqueBg2Behind3D = hasBehind3D && bgPlotted[2] && bgPrio[2] > bgPrio[0]
+            && bg2Alpha >= 0.99f && !bgPlotted[1] && !bgPlotted[3] && !(oamDrawnMask & 0xCu);
+        if (hasBehind3D) {
+            if (!opaqueBg2Behind3D) {
+                ClearFbo0WithBackdrop(backdropVec, mbMode, mbFactor);
+            }
+        } else {
+            PresentDirect3D(g3RenderTextureId, topHalf, sG3Width, sG3Height / 2, true, mbMode, mbFactor);
+        }
         /* Extend the official Mart panel from its clean outermost columns.
          * x=5 crosses the white item-icon inset. Keep the full 192-row UV
          * mapping and center Y/height, scissoring to native rows 141..191,
@@ -782,41 +1417,143 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
         if (sShopScreenActive.load() && bgPlotted[1]) {
             const float vMin = topHalf ? 0.5f : 0.0f;
             const int panelHeight = (VITANUM_CENTER_VIEW.height * 51 + 96) / 192;
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-            glBindRenderbuffer(GL_RENDERBUFFER, 0);
-            glUseProgram(sNativeSceneProgram);
-            glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE);
-            glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, s_bgTextureId[1]);
-            EnsurePresentationUniforms();
-            if (sPresLocTex >= 0) glUniform1i(sPresLocTex, 0);
-            if (sPresLocSrc >= 0) glUniform2f(sPresLocSrc, 256.0f, 192.0f);
-            if (sPresLocArea >= 0) glUniform1f(sPresLocArea, 0.0f);
-            if (sPresLocHeal >= 0) glUniform1f(sPresLocHeal, 0.0f);
-            if (sPresLocMBMode >= 0) glUniform1f(sPresLocMBMode, (float)mbMode);
-            if (sPresLocMBFac >= 0) glUniform1f(sPresLocMBFac, mbFactor);
-            if (sPresLocKeepA >= 0) glUniform1f(sPresLocKeepA, 1.0f);
-            if (sPresLocEdgeCap >= 0) glUniform1f(sPresLocEdgeCap, 0.0f);
-            glBindVertexArray(0); glBindBuffer(GL_ARRAY_BUFFER, 0);
-            glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glDisableVertexAttribArray(2);
-            glEnable(GL_SCISSOR_TEST);
-            glScissor(0, VITANUM_CENTER_VIEW.y, 960, panelHeight);
-            PresentSubRectWithProgram(s_bgTextureId[1], 0.5f / 256.0f, 0.5f / 256.0f,
-                vMin, 0.5f, 0, VITANUM_CENTER_VIEW.y, VITANUM_CENTER_VIEW.x,
-                VITANUM_CENTER_VIEW.height, mbMode, mbFactor);
             const int right = VITANUM_CENTER_VIEW.x + VITANUM_CENTER_VIEW.width;
-            PresentSubRectWithProgram(s_bgTextureId[1], 255.5f / 256.0f, 255.5f / 256.0f,
-                vMin, 0.5f, right, VITANUM_CENTER_VIEW.y, 960 - right,
-                VITANUM_CENTER_VIEW.height, mbMode, mbFactor);
-            glDisable(GL_SCISSOR_TEST);
-            glDisable(GL_BLEND);
+            if (mbMode == 0 || mbFactor <= 0.0f) {
+                const float v0 = vMin + 0.5f / 384.0f;
+                const float v1 = vMin + 0.5f - 0.5f / 384.0f;
+                glEnable(GL_SCISSOR_TEST);
+                glScissor(0, VITANUM_CENTER_VIEW.y, 960, panelHeight);
+                FastBlitBattleQuad(s_bgTextureId[1], 0, VITANUM_CENTER_VIEW.y,
+                    VITANUM_CENTER_VIEW.x, VITANUM_CENTER_VIEW.height,
+                    0.5f / 256.0f, 0.5f / 256.0f, v0, v1, true);
+                FastBlitBattleQuad(s_bgTextureId[1], right, VITANUM_CENTER_VIEW.y,
+                    960 - right, VITANUM_CENTER_VIEW.height,
+                    255.5f / 256.0f, 255.5f / 256.0f, v0, v1, true);
+                glDisable(GL_SCISSOR_TEST);
+            } else {
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glBindRenderbuffer(GL_RENDERBUFFER, 0);
+                glUseProgram(sNativeSceneProgram);
+                glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE);
+                glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, s_bgTextureId[1]);
+                EnsurePresentationUniforms();
+                if (sPresLocTex >= 0) glUniform1i(sPresLocTex, 0);
+                if (sPresLocSrc >= 0) glUniform2f(sPresLocSrc, 256.0f, 192.0f);
+                if (sPresLocArea >= 0) glUniform1f(sPresLocArea, 0.0f);
+                if (sPresLocHeal >= 0) glUniform1f(sPresLocHeal, 0.0f);
+                if (sPresLocMBMode >= 0) glUniform1f(sPresLocMBMode, (float)mbMode);
+                if (sPresLocMBFac >= 0) glUniform1f(sPresLocMBFac, mbFactor);
+                if (sPresLocKeepA >= 0) glUniform1f(sPresLocKeepA, 1.0f);
+                if (sPresLocEdgeCap >= 0) glUniform1f(sPresLocEdgeCap, 0.0f);
+                glBindVertexArray(0); glBindBuffer(GL_ARRAY_BUFFER, 0);
+                glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glDisableVertexAttribArray(2);
+                glEnable(GL_SCISSOR_TEST);
+                glScissor(0, VITANUM_CENTER_VIEW.y, 960, panelHeight);
+                PresentSubRectWithProgram(s_bgTextureId[1], 0.5f / 256.0f, 0.5f / 256.0f,
+                    vMin, 0.5f, 0, VITANUM_CENTER_VIEW.y, VITANUM_CENTER_VIEW.x,
+                    VITANUM_CENTER_VIEW.height, mbMode, mbFactor);
+                PresentSubRectWithProgram(s_bgTextureId[1], 255.5f / 256.0f, 255.5f / 256.0f,
+                    vMin, 0.5f, right, VITANUM_CENTER_VIEW.y, 960 - right,
+                    VITANUM_CENTER_VIEW.height, mbMode, mbFactor);
+                glDisable(GL_SCISSOR_TEST);
+                glDisable(GL_BLEND);
+            }
         }
         for (int prio = 3; prio >= 0; --prio) {
-            for (int bg = 3; bg >= 1; --bg) {
+            for (int bg = 3; bg >= 0; --bg) {
+                if (bg == 0) {
+                    if (hasBehind3D && bgPrio[0] == prio) {
+                        PresentDirect3DLayer(g3RenderTextureId, topHalf, sG3Width, sG3Height / 2, true, mbMode, mbFactor, true);
+                    }
+                    continue;
+                }
                 if (bgPlotted[bg] && bgPrio[bg] == prio) {
-                    /* Keep BG1/BG2/BG3 unstretched (location banners like Verity Lakefront live on BG3!).
-                     * Full-screen encounter wipes with windows/blends use the 16:9 sNativeSceneWideFramebuffer path. */
+                    /* BG2 on the 3D overworld holds full-screen weather (Blizzard, Sandstorm,
+                     * Spear Pillar haze, Flash darkness cutout) and encounter wipes — present full 960x544.
+                     * Keep BG1/BG3 unstretched for UI & banners. */
+                    if (bg == 2 && !sShopScreenActive.load()) {
+                        if (simpleBg2Alpha) {
+                            PresentDirect2DLayerWideAlpha(s_bgTextureId[bg], topHalf, mbMode, mbFactor, bg2Alpha);
+                        } else {
+                            PresentDirect2DLayerWide(s_bgTextureId[bg], topHalf, mbMode, mbFactor);
+                        }
+                    } else {
+                        if (bg == 3 && !sShopScreenActive.load() && !Vitanum_DevToolsActive() && !Vitanum_DevRoomUIActive()) {
+                            DrawOverworldDialoguePortrait(mbMode, mbFactor);
+                        }
+                        PresentDirect2DLayer(s_bgTextureId[bg], topHalf, mbMode, mbFactor);
+                    }
+                }
+            }
+            if (oamDrawnMask & (1u << prio)) {
+                if (prio == 1 && !sShopScreenActive.load() && gVitanumWeatherParticleCount > 0) {
+                    PresentDirect2DLayerWideTiled(s_objTextureId[prio], topHalf, mbMode, mbFactor);
+                } else {
+                    PresentDirect2DLayer(s_objTextureId[prio], topHalf, mbMode, mbFactor);
+                }
+            }
+        }
+        /* Zero-cost visual feedback for overworld poison tick (Field_DoPoisonEffect
+         * sets HBlank G3X_SetHOffset; keeping it in the fast path avoids 10-sampler
+         * g2_compositor fallback & 256x192 CPU raster mask hitches every 4 steps). */
+        if ((s_reg_G2_BG0OFS & 0x1FFu) != 0 && !(mbMode == 2 && mbFactor >= 12.0f)) {
+            EnsureSolidFadeProgram();
+            static const float pq[] = { -1,-1,0, -1,1,0, 1,-1,0, 1,-1,0, -1,1,0, 1,1,0 };
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, 960, 544);
+            glUseProgram(sSolidFadeProgram);
+            if (sSolidFadeColor >= 0) glUniform4f(sSolidFadeColor, 0.55f, 0.08f, 0.75f, 0.14f);
+            glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE);
+            glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glBindVertexArray(0); glBindBuffer(GL_ARRAY_BUFFER, 0);
+            glEnableVertexAttribArray(0); glDisableVertexAttribArray(1); glDisableVertexAttribArray(2);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), pq);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+            glDisable(GL_BLEND);
+        }
+    } else if (box3D) {
+        /* 4:3 3D scenes (Champion / Elite Four / Gym Leader VS cut-ins, 3D overlays):
+         * pure black pillarboxes outside the 4:3 viewport, master-brightened DS backdrop inside,
+         * and exact DS priority-ordered composition for 3D BG0, 2D BGs, and OAM layers! */
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+        glViewport(0, 0, 960, 544);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        {
+            float r = backdropVec[0], g = backdropVec[1], b = backdropVec[2];
+            float master = mbFactor / 16.0f;
+            if (master < 0.0f) master = 0.0f;
+            if (master > 1.0f) master = 1.0f;
+            if (mbMode == 1) {
+                r += (1.0f - r) * master;
+                g += (1.0f - g) * master;
+                b += (1.0f - b) * master;
+            } else if (mbMode == 2) {
+                r *= (1.0f - master);
+                g *= (1.0f - master);
+                b *= (1.0f - master);
+            }
+            if (r > 0.001f || g > 0.001f || b > 0.001f) {
+                glEnable(GL_SCISSOR_TEST);
+                glScissor(VITANUM_CENTER_VIEW.x, VITANUM_CENTER_VIEW.y,
+                    VITANUM_CENTER_VIEW.width, VITANUM_CENTER_VIEW.height);
+                glClearColor(r, g, b, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glDisable(GL_SCISSOR_TEST);
+            }
+        }
+        for (int prio = 3; prio >= 0; --prio) {
+            for (int bg = 3; bg >= 0; --bg) {
+                if (bg == 0) {
+                    if (bgPrio[0] == prio) {
+                        PresentDirect3DLayer(g3RenderTextureId, topHalf, sG3Width, sG3Height / 2, false, mbMode, mbFactor, true);
+                    }
+                    continue;
+                }
+                if (bgPlotted[bg] && bgPrio[bg] == prio) {
                     PresentDirect2DLayer(s_bgTextureId[bg], topHalf, mbMode, mbFactor);
                 }
             }
@@ -879,13 +1616,15 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
 }
 
 static bool IsWidescreenFrame() {
-    if (!Vitanum_WidescreenEnabled()) return false;
+    if (!Vitanum_WidescreenEnabled() || Vitanum_FocusedMode() || Vitanum_PoffinCaseView() || Vitanum_ActingActive() || Vitanum_DanceActive() || Vitanum_ArcadeActive() || Vitanum_TrainerCaseActive() || Vitanum_TownMapMode() || Vitanum_DressMode() || Vitanum_CapsuleMode() || Vitanum_PCStorageMode() || Vitanum_ScratchMode()) return false;
     const void *fieldCam = sFieldCamera.load();
     if (!fieldCam || sActiveCameraPtr.load() != fieldCam) return false;
     if (sNamingScreenActive.load() || sFirstRunScreenActive.load() || sDevMenuScreenActive.load()
         || sBattleSubmenuScreenActive.load() || sBagScreenActive.load() || sMenuScreens.load() != 0)
         return false;
-    if (SIM_GetScreensSwapped()) return false;
+    const bool swapped = SIM_GetScreensSwapped() != FALSE;
+    const bool mainOnTop = (s_reg_GX_POWCNT & 0x8000u) != 0;
+    if (swapped && !(sUndergroundCamera.load() && mainOnTop != swapped)) return false;
     // Main engine BG0 must be in 3D mode.
     if ((s_reg_GX_DISPCNT & 8) == 0) return false;
     return true;
@@ -914,9 +1653,118 @@ static void EnsureG3TargetWidth(unsigned targetWidth) {
 
 #include "vita_poketch_overlay.inc"
 #include "vita_wide_menu.inc"
+#include "vita_scratch_stage.inc"
+#include "ds_focus_present.inc"
+#include "vita_capsule_view.inc"
+#include "vita_dress_up_view.inc"
+#include "vita_town_map_view.inc"
+#include "vita_trainer_case_view.inc"
+#include "vita_arcade_view.inc"
+#include "vita_dance_view.inc"
+#include "vita_acting_view.inc"
+#include "vita_poffin_case_view.inc"
+#include "vita_underground_radar.inc"
+#include "vita_press_start.inc"
+
+static void DrawFpsCounterOverlay() {
+    static u64 sFpsWindowStart = 0;
+    static u32 sFpsFrameCount = 0;
+    static int sFpsDisplayed = -1;
+    static int sFpsDrawnValue = -2;
+    static GLuint sFpsTex = 0;
+    static u32 sFpsPixels[64 * 16];
+
+    const u64 now = SDL_GetPerformanceCounter();
+    const u64 freq = SDL_GetPerformanceFrequency();
+    if (!sFpsWindowStart) sFpsWindowStart = now;
+    ++sFpsFrameCount;
+    const u64 elapsed = now - sFpsWindowStart;
+    if (elapsed >= freq / 2u) {
+        sFpsDisplayed = (int)((sFpsFrameCount * freq + elapsed / 2u) / elapsed);
+        if (sFpsDisplayed > 999) sFpsDisplayed = 999;
+        sFpsFrameCount = 0;
+        sFpsWindowStart = now;
+    }
+    if (!SIM_GetFpsCounterEnabled()) return;
+
+    const int val = (sFpsDisplayed >= 0) ? sFpsDisplayed : 0;
+    if (!sFpsTex || sFpsDrawnValue != val) {
+        sFpsDrawnValue = val;
+        /* Crisp 5x7 bitmap font for '0'..'9', 'F', 'P', 'S', ' ' */
+        static const u8 kDigits[13][7] = {
+            {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, /* 0 */
+            {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}, /* 1 */
+            {0x0E,0x11,0x01,0x06,0x08,0x10,0x1F}, /* 2 */
+            {0x0E,0x11,0x01,0x06,0x01,0x11,0x0E}, /* 3 */
+            {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, /* 4 */
+            {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}, /* 5 */
+            {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, /* 6 */
+            {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}, /* 7 */
+            {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}, /* 8 */
+            {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}, /* 9 */
+            {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}, /* F */
+            {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}, /* P */
+            {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}, /* S */
+        };
+        /* Fill dark rounded pill background (RGBA8) */
+        const u32 bg = 0xC810141Au;
+        const u32 border = 0xD8506070u;
+        const u32 fg = (val >= 28) ? 0xFF68F088u : (val >= 20 ? 0xFF4CE0FFu : 0xFF5C5CFFu);
+        for (int y = 0; y < 16; ++y) {
+            for (int x = 0; x < 64; ++x) {
+                const bool corner = (y == 0 || y == 15) && (x == 0 || x == 63);
+                const bool edge = (y == 0 || y == 15 || x == 0 || x == 63);
+                sFpsPixels[y * 64 + x] = corner ? 0u : (edge ? border : bg);
+            }
+        }
+        char buf[12];
+        snprintf(buf, sizeof(buf), "%d FPS", val);
+        int totalW = 0;
+        for (const char *c = buf; *c; ++c) totalW += (*c == ' ') ? 4 : 6;
+        if (totalW > 0) totalW -= 1;
+        int penX = (64 - totalW) / 2;
+        if (penX < 3) penX = 3;
+        for (const char *c = buf; *c && penX + 5 < 62; ++c) {
+            int gi = -1;
+            if (*c >= '0' && *c <= '9') gi = *c - '0';
+            else if (*c == 'F') gi = 10;
+            else if (*c == 'P') gi = 11;
+            else if (*c == 'S') gi = 12;
+            if (gi >= 0) {
+                for (int r = 0; r < 7; ++r) {
+                    const u8 bits = kDigits[gi][r];
+                    const int py = 4 + r;
+                    for (int col = 0; col < 5; ++col) {
+                        if (bits & (0x10u >> col)) {
+                            sFpsPixels[(py + 1) * 64 + penX + col + 1] = 0xFF06080Au;
+                            sFpsPixels[py * 64 + penX + col] = fg;
+                        }
+                    }
+                }
+            }
+            penX += (*c == ' ') ? 4 : 6;
+        }
+        glActiveTexture(GL_TEXTURE0);
+        if (!sFpsTex) {
+            glGenTextures(1, &sFpsTex);
+            glBindTexture(GL_TEXTURE_2D, sFpsTex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, sFpsPixels);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        } else {
+            glBindTexture(GL_TEXTURE_2D, sFpsTex);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 64, 16, GL_RGBA, GL_UNSIGNED_BYTE, sFpsPixels);
+        }
+    }
+    /* Crisp 2x top-right HUD pill (128x32 at x=820, y=502 in GL Y-up space). */
+    FastBlitBattleQuad(sFpsTex, 820, 502, 128, 32, 0.0f, 1.0f, 1.0f, 0.0f, true);
+}
 
 void *SIM_Render(void *) {
     Vitanum_FreezePoint("render-begin");
+    const int vcountAtRenderStart = sceDisplayGetVcount();
     ++sRenderFrame;
     sPresentationRasterPrepared=false;
     RefreshPresentationSync();
@@ -925,6 +1773,7 @@ void *SIM_Render(void *) {
     if (Vitanum_WidescreenEnabled() && sG3Width < 512) EnsureG3TargetWidth(512);
     const bool wide = IsWidescreenFrame();
     const bool useNativeComp = sNativeComposition;
+    if (!Vitanum_ScratchMode()) sScratchSettledSlot = -1;
     Vitanum_FreezePoint("render-g3");
     G3SIM_DrawItems();
     CaptureG3Persistence();
@@ -955,7 +1804,12 @@ void *SIM_Render(void *) {
     }
     /* The field canvas is opaque. Keep original IRQ/tasks below, but do not
      * rasterize and present a second screen whose pixels are fully covered. */
-    if (!Vitanum_FieldUIActive()) {
+    if (!sPressStartActive.load()) ReleasePressStartTexture();
+    if (sPressStartActive.load()) {
+        sNativeSceneValid = false;
+        sLastFrameHadG3Draws = false;
+        PresentPressStart();
+    } else if (!Vitanum_FieldUIActive()) {
     if (!useNativeComp) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
@@ -963,7 +1817,11 @@ void *SIM_Render(void *) {
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     }
-    if (useNativeComp && !Vitanum_WideMenu()->kind && !IsBattleSplitFrame() && sLastFrameHadG3Draws && sNativeSceneValid
+    if (sMenuContextChanged.exchange(false)) {
+        sNativeSceneValid = false;
+        sLastFrameHadG3Draws = false;
+    }
+    if (useNativeComp && !Vitanum_FocusedMode() && !Vitanum_PoffinCaseView() && !Vitanum_ActingActive() && !Vitanum_DanceActive() && !Vitanum_ArcadeActive() && !Vitanum_TrainerCaseActive() && !Vitanum_TownMapMode() && !Vitanum_DressMode() && !Vitanum_CapsuleMode() && !Vitanum_ScratchMode() && !Vitanum_PCStorageMode() && !Vitanum_MiningLayoutActive() && !PoffinLayoutActive() && !Vitanum_WideMenu()->kind && !IsBattleSplitFrame() && sLastFrameHadG3Draws && sNativeSceneValid
         && sNativeSceneWasWide == wide && s_numG3DrawsThisFrame == 0) {
         sLastFrameHadG3Draws = false;
         PresentNativeScene(false, sNativeSceneWasWide);
@@ -998,20 +1856,29 @@ void *SIM_Render(void *) {
         }
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
-        /* Ready-gated smooth GPU fade transition for Battle <-> Bag / Party:
-         * Never reveals the destination screen until 3D + BG3 + UI are actually live,
-         * then fades in smoothly over 130 ms across all 960x544 pixels! */
+        /* Only the native battle handoff waits for the destination to be composed.
+         * Keep the existing fade for dev-room and original-screen applications. */
         static bool sWasSubmenu = false;
         static int sFadePhase = 0; /* 0=idle, 1=hold-black-until-ready, 2=fade-in */
         static int sHoldFrames = 0;
         static u32 sFadeInStartMs = 0;
         const bool curSubmenu = sBattleSubmenuScreenActive.load();
+        const bool nativeBattle = useNativeComp && sBattleActive.load();
+        static bool sBattleFade = false;
+        bool submenuPresented = false;
+        sBattleArenaPresented = false;
+        if (sBattleFade && !nativeBattle) {
+            sBattleFade = false;
+            sFadePhase = 0;
+            sWasSubmenu = curSubmenu;
+        }
         if (sWasSubmenu != curSubmenu) {
             sWasSubmenu = curSubmenu;
+            sBattleFade = nativeBattle;
             sFadePhase = 1;
             sHoldFrames = 0;
         }
-        if (sFadePhase == 1) {
+        if (sFadePhase == 1 && !sBattleFade) {
             ++sHoldFrames;
             /* Hold black while entering Submenu (2 frames) or returning to Battle until G3 + dock are ready (up to 15 frames) */
             bool ready = false;
@@ -1039,6 +1906,7 @@ void *SIM_Render(void *) {
             const VitanumBattleSubmenu *bsub = Vitanum_BattleSubmenu();
             if (useNativeComp && curSubmenu && bsub->active != VITANUM_SUBMENU_NONE && bsub->pixels) {
                 DrawBattleSubmenuFullscreen(bsub);
+                submenuPresented = true;
                 sFast3DHandled = true;
             } else {
                 BeginPresentationRaster();
@@ -1047,12 +1915,58 @@ void *SIM_Render(void *) {
                 // Only one physical DS screen occupies the fixed Vita viewport. Rasterize
                 // that engine once, avoiding a second full-viewport draw for the hidden
                 // screen. Its game logic and registers continue to update normally.
-                if(Vitanum_WideMenu()->kind){g_vitanumBattleWideStage=0;EnsureWideMenuTargets();sWideMenuSlot=(sWideMenuSlot+1)%3;sWideMenuRaster=0;DrawEngine(FALSE);sWideMenuRaster=-1;}
+                if (const int poffinCase = Vitanum_PoffinCaseView()) {
+                    g_vitanumBattleWideStage = 0;
+                    PresentPoffinCaseView(poffinCase);
+                } else if (Vitanum_ActingActive()) {
+                    g_vitanumBattleWideStage = 0;
+                    PresentActing();
+                } else if (Vitanum_DanceActive()) {
+                    g_vitanumBattleWideStage = 0;
+                    PresentDance();
+                } else if (Vitanum_ArcadeActive()) {
+                    g_vitanumBattleWideStage = 0;
+                    PresentBattleArcade();
+                } else if (Vitanum_TrainerCaseActive()) {
+                    g_vitanumBattleWideStage = 0;
+                    PresentTrainerCase();
+                } else if (Vitanum_TownMapMode()) {
+                    g_vitanumBattleWideStage = 0;
+                    PresentTownMap(*Vitanum_TownMapFrame());
+                } else if (Vitanum_DressMode()) {
+                    g_vitanumBattleWideStage = 0;
+                    PresentDressScreen(sDressScreen.load());
+                } else if (const unsigned capsuleMode = Vitanum_CapsuleMode()) {
+                    g_vitanumBattleWideStage = 0;
+                    PresentCapsuleScreen(capsuleMode);
+                } else if (Vitanum_ScratchMode()) {
+                    g_vitanumBattleWideStage = 0;
+                    PresentScratchScreen(sScratchScreen.load());
+                } else if (Vitanum_PCStorageMode()) {
+                    g_vitanumBattleWideStage = 0;
+                    DrawEngine(FALSE);
+                    DrawEngine(TRUE);
+                } else if(Vitanum_WideMenu()->kind){
+                    const VitanumWideMenu *wm = Vitanum_WideMenu();
+                    g_vitanumBattleWideStage=0;EnsureWideMenuTargets();sWideMenuSlot=(sWideMenuSlot+1)%3;
+                    if (wm->kind == 2 && !wm->custom) {
+                        /* Pokedex entry: only rasterize main engine when page==0 (main body shown); sub is always needed for body/footer */
+                        if (!wm->page) { sWideMenuRaster=0; DrawEngine(FALSE); }
+                        sWideMenuRaster=1; DrawEngine(TRUE);
+                    } else {
+                        sWideMenuRaster=0; DrawEngine(FALSE);
+                    }
+                    sWideMenuRaster=-1;}
+                else if (Vitanum_MiningLayoutActive()) DrawEngine(FALSE);
+                else if (const int focusMode = Vitanum_FocusedMode()) {
+                    g_vitanumBattleWideStage = 0;
+                    PresentFocusedApplication(focusMode);
+                }
                 else DrawEngine((s_reg_GX_POWCNT & 0x8000) ? SIM_GetScreensSwapped() : !SIM_GetScreensSwapped());
                 G2SIM_EndRaster();
             }
         }
-        if (sFadePhase == 2) {
+        if (sFadePhase == 2 && !sBattleFade) {
             u32 elapsed = SDL_GetTicks() - sFadeInStartMs;
             if (elapsed >= 200u) {
                 sFadePhase = 0;
@@ -1083,7 +1997,9 @@ void *SIM_Render(void *) {
                 sNativeSceneValid = true;
                 sNativeSceneWasWide = sNativeFallbackWide;
                 sNativeFallbackWide = false;
-                if (IsBattleSplitFrame()) PresentBattleSplitScreen();
+                if (Vitanum_MiningLayoutActive()) PresentMiningScreen();
+                else if (PoffinLayoutActive()) PresentPoffinScreen();
+                else if (IsBattleSplitFrame()) PresentBattleSplitScreen();
                 else if (!sNativeSceneWasWide && (sMenuScreens.load() & (1u << 2))) {
                     /* Preserve the complete native entry. Tile a clean 8x8
                      * region of its live BG3 checker artwork in the wings;
@@ -1184,6 +2100,34 @@ void *SIM_Render(void *) {
                 glUseProgram(g2shaderProgramID);
             }
         }
+        if (sBattleFade) {
+            if (sFadePhase == 1) {
+                const bool ready = curSubmenu ? submenuPresented : sBattleArenaPresented;
+                /* Original-screen cases such as the catching tutorial have no wide
+                 * submenu canvas. Keep a bounded fallback for those paths. */
+                if (++sHoldFrames >= 15 || ready) {
+                    sFadePhase = 2;
+                    sFadeInStartMs = SDL_GetTicks();
+                    if (Vitanum_QAEnabled()) {
+                        fprintf(stderr, "[battle fade] %s %s after %d frames\n",
+                            curSubmenu ? "submenu" : "arena", ready ? "ready" : "fallback", sHoldFrames);
+                    }
+                }
+            }
+            if (sFadePhase == 1) {
+                DrawNativeScreenTint(0.0f, 1.0f, 0, 960, 544);
+            } else if (sFadePhase == 2) {
+                const u32 elapsed = SDL_GetTicks() - sFadeInStartMs;
+                constexpr u32 fadeMs = 200;
+                if (elapsed >= fadeMs) {
+                    sFadePhase = 0;
+                    sBattleFade = false;
+                } else {
+                    const float remaining = 1.0f - (float)elapsed / fadeMs;
+                    DrawNativeScreenTint(0.0f, remaining * remaining, 0, 960, 544);
+                }
+            }
+        }
     }
     } else {
         sLastFrameHadG3Draws=false;sNativeSceneValid=false;g_vitanumBattleWideStage=0;
@@ -1214,16 +2158,55 @@ void *SIM_Render(void *) {
             else for(int row=0;row<192;++row)glTexSubImage2D(GL_TEXTURE_2D,0,0,191-row,340,1,GL_RGBA,GL_UNSIGNED_BYTE,pixels+row*340);
             uploaded=revision;
         }
-        unsigned master=s_reg_GX_MASTER_BRIGHT,mode=(master>>14)&3,amount=master&31;
-        if(!mode){unsigned bld=s_reg_G2_BLDCNT,bmode=(bld>>6)&3;if((bld&63)==63&&(bmode==2||bmode==3)){mode=bmode==2?1:2;amount=s_reg_G2_BLDY&31;}}
-        /* The original game owns fade timing. Apply its current registers once
-         * over the ENTIRE widescreen canvas, including borders and popup menus. */
+        unsigned master=s_reg_GX_MASTER_BRIGHT,mode=(master>>14)&3;
+        float fadeAmount=(float)((master&31)>16?16:(master&31));
+        if(!mode){
+            unsigned bld=s_reg_G2_BLDCNT,bmode=(bld>>6)&3;
+            if((bld&0x39u)==0x39u&&(bmode==2||bmode==3)){
+                mode=bmode==2?1:2;
+                unsigned amt=s_reg_G2_BLDY&31;
+                fadeAmount=(float)(amt>16?16:amt);
+            }
+        }
+        if(!mode){
+            float winColor=0.0f,winAlpha=0.0f;
+            if(Vitanum_GetWindowFade(&winColor,&winAlpha)){
+                mode=(winColor>0.5f)?1u:2u;
+                fadeAmount=winAlpha*16.0f;
+            }
+        }
+        /* The original game owns fade timing (brightness AND window fades like Party/Bag).
+         * Apply its current fade once over the ENTIRE widescreen canvas! */
         PresentQuadWithProgram(textures[slot],340,192,0,0,960,544,false,0,1,false,
-            mode,(float)(amount>16?16:amount),false,true);
+            mode,fadeAmount,false,true);
     }
 
     DrawWideMenu();
+    DrawUndergroundRadar();
     DrawPoketchOverlay();
+    DrawFpsCounterOverlay();
+
+    if (Vitanum_DevRoomUIActive()) {
+        unsigned revision=0;
+        const uint32_t *pixels=Vitanum_DevRoomUIPixels(&revision);
+        static GLuint drTex=0;static unsigned drUploaded=0;
+        if (pixels) {
+            glActiveTexture(GL_TEXTURE0);
+            if (!drTex) {
+                glGenTextures(1,&drTex);glBindTexture(GL_TEXTURE_2D,drTex);
+                glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,480,272,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+                drUploaded=revision;
+            } else if (drUploaded!=revision) {
+                glBindTexture(GL_TEXTURE_2D,drTex);
+                glTexSubImage2D(GL_TEXTURE_2D,0,0,0,480,272,GL_RGBA,GL_UNSIGNED_BYTE,pixels);drUploaded=revision;
+            }
+            FastBlitBattleQuad(drTex,0,0,960,544,0,1,1,0,false);
+        }
+    }
 
     if (Vitanum_DevToolsActive()) {
         unsigned revision=0;
@@ -1277,11 +2260,16 @@ void *SIM_Render(void *) {
     if (sSyncPresentation) glFinish();
     Vitanum_FreezePoint("display-present");
     vglSwapBuffers(GL_FALSE);
-    /* Wait for exact 1 hardware VBlank (60 Hz) without stalling the GPU pipeline:
-     * fixes battle 2x speedup and eliminates 16.7ms/33.3ms VBlank-slip microstutters! */
+    /* Wait for hardware VBlank ONLY if VBlank has not already advanced during this
+     * SIM_Render() (prevents double-VBlank 50ms/66.7ms stalls when vglSwapBuffers
+     * or heavy dual-engine composition already crossed a VBlank boundary). */
     if (s_SIM_config.vsyncEnabled && !sQANoDisplayWait && slowdown == 1) {
         Vitanum_FreezePoint("display-vblank");
-        sceDisplayWaitVblankStart();
+        if (RenderProfileEnabled()) sRenderProfile.waitStart = SDL_GetPerformanceCounter();
+        if (sceDisplayGetVcount() == vcountAtRenderStart) {
+            sceDisplayWaitVblankStart();
+        }
+        if (RenderProfileEnabled()) sRenderProfile.waitTicks = SDL_GetPerformanceCounter() - sRenderProfile.waitStart;
     }
     RenderProfileMark(PROFILE_SWAP);
     static bool firstPresent = true;
@@ -1296,6 +2284,22 @@ void *SIM_Render(void *) {
     Vitanum_G3TraceBeginFrame(sRenderFrame + 1);
     RenderProfileMark(PROFILE_RESTORE);
     RenderProfileEnd();
+    const int testTiming = Vitanum_DevTestTiming();
+    if (testTiming) {
+        static u64 previousTestFrame;
+        static const double msPerTick = 1000.0 / SDL_GetPerformanceFrequency();
+        const u64 now = SDL_GetPerformanceCounter();
+        if (testTiming == 2 && previousTestFrame)
+            Vitanum_DevTestFrame((now - previousTestFrame) * msPerTick);
+        previousTestFrame = now;
+    }
+    if (Vitanum_AutoTestEnabled()) {
+        static u64 previousAutoFrame;
+        static const double msPerTick = 1000.0 / SDL_GetPerformanceFrequency();
+        const u64 now = SDL_GetPerformanceCounter();
+        if (previousAutoFrame) Vitanum_AutoSuiteFrame((now - previousAutoFrame) * msPerTick);
+        previousAutoFrame = now;
+    }
     Vitanum_FreezeFrameComplete();
     return nullptr;
 }

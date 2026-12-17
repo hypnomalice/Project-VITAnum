@@ -1,0 +1,39 @@
+diff --git a/src/game_version.c b/src/game_version.c
+index e80a9878c8bc1afdec79857aab78e0b319fa05b7..a341b043078fb6edb583838057acede38fdc0af8 100644
+--- a/src/game_version.c
++++ b/src/game_version.c
+@@ -17,7 +17,12 @@
+         fclose(settings);
+     }
+     unsigned char header[16];
++#ifdef SDK_BUILD_VITA
++    extern FILE *RomImport_OpenAsset(const char *path);
++    FILE *file = RomImport_OpenAsset("header.bin");
++#else
+     FILE *file = fopen("assets/header.bin", "rb");
++#endif
+     gGameLanguage = LANGUAGE_ENGLISH;
+     if (file != NULL) {
+         if (fread(header, 1, sizeof(header), file) == sizeof(header)
+diff --git a/src/port/rom_import.cpp b/src/port/rom_import.cpp
+index 5bc0cf1c62218b2ad7a2a6ef163d075caf8e0ada..d10069e172786eccdb0e6844e74cff7da3a989c6 100644
+--- a/src/port/rom_import.cpp
++++ b/src/port/rom_import.cpp
+@@ -418,10 +418,16 @@
+     catch (const std::exception &) { return 0; }
+ }
+ 
++static const char *sReadOnlyAssetRoot = "assets/";
++
++extern "C" void RomImport_SetReadOnlyAssetRoot(const char *root) {
++    sReadOnlyAssetRoot = root;
++}
++
+ extern "C" FILE *RomImport_OpenAsset(const char *path) {
+     // The working directory is the external executable/AppImage directory.
+     try {
+-        std::string assetPath = std::string("assets/") + path;
++        std::string assetPath = std::string(sReadOnlyAssetRoot) + path;
+         return std::fopen(assetPath.c_str(), "rb");
+     } catch (...) { return nullptr; }
+ }

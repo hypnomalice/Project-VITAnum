@@ -505,6 +505,8 @@ static charcode_t AsciiToCharCode(char c)
     if (c >= 'A' && c <= 'Z') return (charcode_t)(CHAR_A + (c - 'A'));
     if (c >= 'a' && c <= 'z') return (charcode_t)(CHAR_a + (c - 'a'));
     if (c == ' ') return CHAR_SPACE;
+    if (c == '\n') return CHAR_CR;
+    if (c == '.') return CHAR_PERIOD;
     if (c == '-') return (charcode_t)0x01BE;
     return CHAR_EOS;
 }
@@ -526,32 +528,57 @@ void Vitanum_AdaptDSPromptString(String *string)
     if (string == NULL) return;
     const charcode_t *src = String_GetData(string);
     u32 len = String_Length(string);
-    if (src == NULL || len < 6 || len >= 480) return;
+    if (src == NULL || len < 6 || len >= 960) return;
 
     const BOOL classic = Vitanum_QoLEnabled(VITANUM_QOL_CLASSIC_CONTROLS);
     const struct { const char *from; const char *to; } rules[] = {
-        { "the Touch Screen",  "the screen" },
-        { "Touch Screen",      "the screen" },
-        { "the bottom screen", "the screen" },
-        { "bottom screen",     "the screen" },
-        { "Bottom Screen",     "the screen" },
-        { "Nintendo DS",       "PS Vita" },
-        { "stylus",            "screen" },
-        { "Control Pad",       "D-Pad" },
-        { "A Button",          classic ? "O Button" : "X Button" },
-        { "B Button",          classic ? "X Button" : "O Button" },
-        { "X Button",          "Triangle" },
-        { "Y Button",          "Square" },
+        { "The lower screen is called\nthe Touch Screen.\n\nThe Touch Screen", "The screen" },
+        { "the\nTouch Screen below", "the\nscreen" },
+        { "the Touch Screen below",  "the screen" },
+        { "Touch Screen below",      "screen" },
+        { "The Touch Screen",        "The screen" },
+        { "the Touch Screen",        "the screen" },
+        { "the\nTouch Screen",       "the\nscreen" },
+        { "Touch Screen",            "the screen" },
+        { "The lower screen",        "The screen" },
+        { "the lower screen",        "the screen" },
+        { "the\nlower screen",       "the\nscreen" },
+        { "Lower Screen",            "the screen" },
+        { "lower screen",            "the screen" },
+        { "The bottom screen",       "The screen" },
+        { "the bottom screen",       "the screen" },
+        { "the\nbottom screen",      "the\nscreen" },
+        { "Bottom Screen",           "the screen" },
+        { "bottom screen",           "the screen" },
+        { "The top screen",          "The screen" },
+        { "the top screen",          "the screen" },
+        { "the\ntop screen",         "the\nscreen" },
+        { "Top Screen",              "the screen" },
+        { "top screen",              "the screen" },
+        { "The upper screen",        "The screen" },
+        { "the upper screen",        "the screen" },
+        { "the\nupper screen",       "the\nscreen" },
+        { "Upper Screen",            "the screen" },
+        { "upper screen",            "the screen" },
+        { "upper radar screen",      "radar screen" },
+        { "lower Touch Radar",       "Touch Radar" },
+        { "Nintendo DS",             "PS Vita" },
+        { "stylus",                  "screen" },
+        { "Control Pad",             "D-Pad" },
+        { "A Button",                classic ? "O Button" : "X Button" },
+        { "B Button",                classic ? "X Button" : "O Button" },
+        { "X Button",                "Triangle" },
+        { "Y Button",                "Square" },
     };
 
-    charcode_t out[512];
+    charcode_t out[1024];
     u32 o = 0;
     BOOL changed = FALSE;
-    for (u32 i = 0; i < len && o < 508; ) {
+    for (u32 i = 0; i < len && o < 1020; ) {
         if (src[i] == CHAR_FORMAT_ARG) {
             const charcode_t *next = CharCode_SkipFormatArg(src + i);
             u32 skip = (next > src + i) ? (u32)(next - (src + i)) : 1u;
-            while (skip-- && i < len && o < 508) out[o++] = src[i++];
+            while (skip-- && i < len && o < 1020) out[o++] = src[i++];
             continue;
         }
         BOOL matched = FALSE;
@@ -559,7 +586,7 @@ void Vitanum_AdaptDSPromptString(String *string)
             u32 mlen = 0;
             if (MatchAsciiAt(src, len, i, rules[r].from, &mlen)) {
                 const char *rep = rules[r].to;
-                for (u32 k = 0; rep[k] != '\0' && o < 508; ++k) {
+                for (u32 k = 0; rep[k] != '\0' && o < 1020; ++k) {
                     out[o++] = AsciiToCharCode(rep[k]);
                 }
                 i += mlen;
@@ -577,3 +604,5 @@ void Vitanum_AdaptDSPromptString(String *string)
         String_CopyChars(string, out);
     }
 }
+
+#include "custom_encounters.c"

@@ -82,6 +82,28 @@ def opacity_class_fragment(text: str) -> str:
 ''')
 
 
+def pack_fog_uniforms(text: str) -> str:
+    # Replace the 32-entry uniform arrays and 5-iteration binary search with a
+    # 1-tap hardware GL_LINEAR 256x1 LUT texture (fogLutTex on GL_TEXTURE2) and
+    # a single vec4 fogRange(firstZ, invSpan, 0, 0). On Vita's SGX543MP4+,
+    # dynamic indexing into vec4[8] uniform arrays compiles to massive select
+    # chains that tank foggy areas like Eterna Forest to ~5 FPS.
+    decl_b = "uniform float fogDepthBoundary[32];"
+    decl_d = "uniform float fogDensity[32];"
+    if text.count(decl_b) != 1 or text.count(decl_d) != 1:
+        raise ValueError("Review the G3 fog table declarations")
+    text = text.replace(decl_b, "uniform sampler2D fogLutTex;")
+    text = text.replace(decl_d, "uniform vec4 fogRange;")
+    # Vertex coords were multiplied by clip W. The interpolated W cancels
+    # perspective without relying on the Vita translator's fragment W.
+    start = text.index("        float fog_maxdist")
+    stop = text.index("        gl_FragColor = mix(shadedColor, fogColor, fogFactor);", start)
+    return text[:start] + """        float depthNdc = coords.z / coords.w;
+        float fogU = clamp((depthNdc - fogRange.x) * fogRange.y, 0.0, 1.0);
+        float fogFactor = texture2D(fogLutTex, vec2(fogU * 0.99609375 + 0.001953125, 0.5)).r;
+""" + text[stop:]
+
+
 def adapt(text: str, name: str) -> str:
     match = re.fullmatch(r'\s*R""\((.*)\)""\s*', text, re.S)
     if not match:
@@ -101,14 +123,10 @@ def adapt(text: str, name: str) -> str:
             raise ValueError("Review the original affine coordinate output")
         text = text.replace(original, original + "\n    coords *= position.w;")
     if name == "g3_fragment":
+        text=pack_fog_uniforms(text)
         text=ds_sampling_fragment(text)
         text=ds_metadata_fragment(text)
         text=opacity_class_fragment(text)
-        # A regular varying interpolates (value/W) / (1/W). Multiplying the
-        # vertex value by W and fragment value by gl_FragCoord.w recovers the
-        # original noperspective screen/depth coordinates exactly.
-        text = re.sub(r"\bcoords\.", "affineCoords.", text)
-        text = text.replace("void main()\n{", "void main()\n{\n    vec4 affineCoords = coords * gl_FragCoord.w;")
     if name == "g2_fragment":
         # Metadata channels carry nonnegative byte values. Explicit rounding
         # avoids a fractional result surviving a native round instruction and

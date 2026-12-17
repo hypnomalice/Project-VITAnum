@@ -146,9 +146,12 @@ static void RenderG3Layers() {
             glUniform2f(glGetUniformLocation(program,"dsTextureSize"),
                 draw.tex.textureSSize?draw.tex.textureSSize:1,draw.tex.textureTSize?draw.tex.textureTSize:1);
             if(record.fog) {
+                float layerFogRange[4];
+                Vitanum_UploadFogLutFromArrays(record.fogBoundary, record.fogDensity, layerFogRange);
+                sVitanumFogValid = false;
                 glUniform4f(glGetUniformLocation(program,"fogColor"),record.fogColor[0],record.fogColor[1],record.fogColor[2],record.fogColor[3]);
-                glUniform1fv(glGetUniformLocation(program,"fogDepthBoundary"),32,record.fogBoundary);
-                glUniform1fv(glGetUniformLocation(program,"fogDensity"),32,record.fogDensity);
+                glUniform4f(glGetUniformLocation(program,"fogRange"),layerFogRange[0],layerFogRange[1],layerFogRange[2],layerFogRange[3]);
+                glUniform1i(glGetUniformLocation(program,"fogLutTex"),2);
             }
             if(draw.wbuffer) {
                 // In the tested native path a DEPTH output can bypass shader

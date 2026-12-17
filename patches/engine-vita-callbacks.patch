@@ -123,7 +123,7 @@ index 8baa1d736135e43bdbf7c87176b909ed974e108d..e150505cb915cc221dc4b457f97cf7b6
  }
  
 diff --git a/src/overlay076/ov76_0223D338.c b/src/overlay076/ov76_0223D338.c
-index e039c07f6fa749c1a303cf42a9eeaa80046babfd..ddbb5379fa5f1214ef697174bfdefa646db47d0a 100644
+index e039c07f6fa749c1a303cf42a9eeaa80046babfd..64757033a1b8f2e1ffbcb343cd196978342b07d8 100644
 --- a/src/overlay076/ov76_0223D338.c
 +++ b/src/overlay076/ov76_0223D338.c
 @@ -1,3 +1,5 @@
@@ -132,7 +132,22 @@ index e039c07f6fa749c1a303cf42a9eeaa80046babfd..ddbb5379fa5f1214ef697174bfdefa64
  #include "overlay076/ov76_0223D338.h"
  
  #include <nitro.h>
-@@ -224,11 +226,11 @@ const UnkStruct_ov76_0223BF74 Unk_ov76_0223EF3C[] = {
+@@ -45,6 +47,14 @@
+ #include "vram_transfer.h"
+ #include "yes_no_touch_menu.h"
+ 
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_FieldUIAllowed(void);
++extern void Vitanum_SetCapsuleScreen(unsigned mode, unsigned fade);
++extern void Vitanum_SetCapsuleDrag(int dragging);
++extern int Vitanum_GetCapsuleDragPoint(int *x, int *y);
++enum { CAPSULE_EDITOR = 1, CAPSULE_TEST, CAPSULE_PROMPT, CAPSULE_FADE_STEPS = 3 };
++#endif
++
+ typedef struct {
+     int unk_00;
+     ManagedSprite *unk_04;
+@@ -224,11 +234,11 @@ const UnkStruct_ov76_0223BF74 Unk_ov76_0223EF3C[] = {
      { 3, (const u32)ov76_0223D530 },
      { 4, (const u32)ov76_0223D540 },
      #else
@@ -149,6 +164,150 @@ index e039c07f6fa749c1a303cf42a9eeaa80046babfd..ddbb5379fa5f1214ef697174bfdefa64
      #endif
  };
  
+@@ -244,7 +254,43 @@ static BOOL (*const Unk_ov76_0223EE04[])(UnkStruct_ov76_0223DE00 *cbmw) = {
+ BOOL ov76_0223D550(UnkStruct_ov76_0223DE00 *param0)
+ {
+     BOOL v0 = Unk_ov76_0223EE04[param0->unk_3CC](param0);
++#ifdef SDK_BUILD_VITA
++    unsigned mode = 0, fade = 0;
++    ManagedSprite *held = NULL;
++    s16 nativeX = 0, nativeY = 0;
++    int displayX, displayY;
++    if (v0 && param0->unk_3CC == 1 && Vitanum_FieldUIAllowed()) {
++        mode = CAPSULE_EDITOR;
++        if (param0->unk_3D4 == 5) {
++            if (param0->unk_3DC == 0) {
++                fade = param0->unk_3E0;
++            } else {
++                mode = CAPSULE_TEST;
++                if (param0->unk_3DC == 1 || param0->unk_3DC == 8)
++                    fade = param0->unk_3E0;
++            }
++        } else if (param0->unk_3D4 == 4) {
++            fade = param0->unk_3DC;
++        } else if (param0->unk_3D4 == 7 && param0->unk_3DC >= 2 && param0->unk_3DC <= 4) {
++            mode = CAPSULE_PROMPT;
++        }
++        const unsigned slot = param0->unk_D4.unk_00;
++        if (mode == CAPSULE_EDITOR && slot < SEALS_PER_CAPSULE
++            && Vitanum_GetCapsuleDragPoint(&displayX, &displayY)) {
++            held = param0->unk_324[slot].unk_08;
++            ManagedSprite_GetPositionXY(held, &nativeX, &nativeY);
++            // Reserve an unused lower-screen OBJ cell for the held seal only during OAM submission.
++            ManagedSprite_SetPositionXY(held, 240, 176);
++        }
++    }
++    Vitanum_SetCapsuleScreen(mode, fade);
++    Vitanum_SetCapsuleDrag(held != NULL);
++#endif
+     SpriteSystem_DrawSprites(param0->unk_D4.unk_0C);
++#ifdef SDK_BUILD_VITA
++    if (held != NULL)
++        ManagedSprite_SetPositionXY(held, nativeX, nativeY);
++#endif
+ 
+     return v0;
+ }
+@@ -561,6 +607,9 @@ void ov76_0223DA34(u32 param0, enum TouchScreenButtonState param1, void *param2)
+         if (param1 == TOUCH_BUTTON_PRESSED) {
+             if (v0->unk_3D4 != 5) {
+                 v0->unk_3D4 = 5;
++#ifdef SDK_BUILD_VITA
++                v0->unk_3E0 = 0;
++#endif
+                 Sound_PlayEffect(SEQ_SE_DP_DECIDE_sseq);
+             }
+ 
+@@ -823,15 +872,34 @@ static BOOL ov76_0223DF94(UnkStruct_ov76_0223DE00 *param0)
+         param0->unk_3D4++;
+         break;
+     case 4:
++#ifdef SDK_BUILD_VITA
++        if (Vitanum_FieldUIAllowed() && param0->unk_3DC > 0 && --param0->unk_3DC == 0)
++            ov76_0223DCB8(param0, 1);
++#endif
+         break;
+     case 5: {
++        BOOL wide = FALSE;
++#ifdef SDK_BUILD_VITA
++        wide = Vitanum_FieldUIAllowed();
++#endif
+         switch (param0->unk_3DC) {
+         case 0:
++#ifdef SDK_BUILD_VITA
++            if (wide) {
++                ov76_0223DCB8(param0, 0);
++                if (param0->unk_3E0 < CAPSULE_FADE_STEPS) {
++                    param0->unk_3E0++;
++                    break;
++                }
++            }
++#endif
+             GXLayers_EngineAToggleLayers(GX_PLANEMASK_OBJ, 1);
+-            PaletteData_StartFade(param0->unk_D4.unk_14, 0x2, (1 << 0) | (1 << 1) | (1 << 3) | (1 << 11), 0, 0, 10, 0);
+-            PaletteData_StartFade(param0->unk_D4.unk_14, 0x8, 0xFFFF, 0, 0, 10, 0);
++            if (!wide) {
++                PaletteData_StartFade(param0->unk_D4.unk_14, 0x2, (1 << 0) | (1 << 1) | (1 << 3) | (1 << 11), 0, 0, 10, 0);
++                PaletteData_StartFade(param0->unk_D4.unk_14, 0x8, 0xFFFF, 0, 0, 10, 0);
++                param0->unk_3E0 = 0;
++            }
+             ov76_0223DCB8(param0, 0);
+-            param0->unk_3E0 = 0;
+             ov76_0223D3CC(param0);
+             ov76_0223DD88(param0);
+             ov76_0223DF70(param0, 1);
+@@ -843,6 +911,10 @@ static BOOL ov76_0223DF94(UnkStruct_ov76_0223DE00 *param0)
+                 break;
+             }
+ 
++            if (wide && param0->unk_3E0 > 0 && --param0->unk_3E0 > 0) {
++                break;
++            }
++
+             {
+                 BallThrow v0;
+ 
+@@ -925,7 +997,7 @@ static BOOL ov76_0223DF94(UnkStruct_ov76_0223DE00 *param0)
+             param0->unk_3DC++;
+             break;
+         case 6:
+-            if ((++param0->unk_3E0) < 30) {
++            if ((++param0->unk_3E0) < (wide ? 12 : 30)) {
+                 break;
+             }
+ 
+@@ -955,8 +1027,11 @@ static BOOL ov76_0223DF94(UnkStruct_ov76_0223DE00 *param0)
+             BOOL v6 = ov76_0223DEF4(param0);
+ 
+             if ((ov12_022377F8(param0->unk_D4.unk_158) == 0) && (v6 == 0)) {
+-                PaletteData_StartFade(param0->unk_D4.unk_14, 0x2, (1 << 0) | (1 << 1) | (1 << 3) | (1 << 11), 0, 10, 0, 0);
+-                PaletteData_StartFade(param0->unk_D4.unk_14, 0x8, 0xFFFF, 0, 10, 0, 0);
++                if (!wide) {
++                    PaletteData_StartFade(param0->unk_D4.unk_14, 0x2, (1 << 0) | (1 << 1) | (1 << 3) | (1 << 11), 0, 10, 0, 0);
++                    PaletteData_StartFade(param0->unk_D4.unk_14, 0x8, 0xFFFF, 0, 10, 0, 0);
++                }
++                param0->unk_3E0 = 0;
+                 ov76_0223DF70(param0, 1);
+                 ov76_0223DF84(param0);
+                 ov12_0223783C(param0->unk_D4.unk_158);
+@@ -968,9 +1043,15 @@ static BOOL ov76_0223DF94(UnkStruct_ov76_0223DE00 *param0)
+                 break;
+             }
+ 
++#ifdef SDK_BUILD_VITA
++            if (wide && param0->unk_3E0 < CAPSULE_FADE_STEPS) {
++                param0->unk_3E0++;
++                break;
++            }
++#endif
+             GXLayers_EngineAToggleLayers(GX_PLANEMASK_OBJ, 0);
+-            ov76_0223DCB8(param0, 1);
+-            param0->unk_3DC = 0;
++            ov76_0223DCB8(param0, !wide);
++            param0->unk_3DC = wide ? 3 : 0;
+             param0->unk_3D4 = 4;
+             ov76_0223CA30(&param0->unk_D4.unk_18[0], 0xFFFF);
+             break;
 diff --git a/src/underground/menus.c b/src/underground/menus.c
 index c3d56c28ce5b9911380b446167ead9d6ec585f3e..5c182304c30dde21667d1147f93af00ad2863f3f 100644
 --- a/src/underground/menus.c

@@ -90,6 +90,54 @@ int main(void) {
     open(VITANUM_BATTLE_STOP,1,18);assert(Vitanum_BattleControlsInput(2,1)==-1);
     Vitanum_BattleControlsTouch(900,400);assert(Vitanum_BattleControlsInput(0,0)==0);release();
     Vitanum_BattleControlsClear();assert(!v->mode && !v->lifetime);
+
+    /* Widescreen dock: directions follow the visible bottom row, and every
+     * painted card maps back to its original action or move index. */
+    Vitanum_BattleControlsSetDockMode(1);
+    open(VITANUM_BATTLE_ACTIONS,15,1);
+    assert(Vitanum_BattleControlsInput(0x81,0)==1);
+    assert(Vitanum_BattleControlsInput(0x11,0)==3);
+    assert(Vitanum_BattleControlsInput(0x11,0)==2);
+    assert(Vitanum_BattleControlsInput(0x41,0)==0);
+    open(VITANUM_BATTLE_ACTIONS,13,1);
+    assert(Vitanum_BattleControlsInput(0x81,0)==3);
+    for (unsigned mode=VITANUM_BATTLE_ACTIONS;mode<=VITANUM_BATTLE_MOVES;++mode) {
+        open(mode,mode==VITANUM_BATTLE_ACTIONS ? 15 : 31,mode);
+        Vitanum_BattleControlsTouch(400,450);
+        assert(Vitanum_BattleControlsInput(0,0)==-1);release();
+        for (int cell=0;cell<4;++cell) {
+            VitanumBattleDockRect box=Vitanum_BattleDockCell(mode,cell);
+            Vitanum_BattleControlsTouch(box.x+box.w/2,420+box.y+box.h/2);
+            assert(Vitanum_BattleControlsInput(0,0)==Vitanum_BattleCellIndex(mode,cell));release();
+        }
+    }
+    assert(Vitanum_BattleControlsInput(2,0)==0);
+    /* All card interiors, outer edges, and gaps in the actual 960x124 dock. */
+    for (unsigned mode=1; mode<=6; ++mode) {
+        open(mode,31,mode);
+        int count=Vitanum_BattleCellCount(mode);
+        if (mode==VITANUM_BATTLE_STOP) assert(count==1);
+        for (int y=0; y<124; ++y) for (int x=0; x<960; ++x) {
+            int expected=-1;
+            if (mode==VITANUM_BATTLE_TARGETS && x>=832 && x<948 && y>=4 && y<44) expected=4;
+            for (int i=0;i<count;++i) {
+                VitanumBattleDockRect r=Vitanum_BattleDockCell(mode,i);
+                assert(r.x>=0 && r.y>=0 && r.x+r.w<=960 && r.y+r.h<=124);
+                if (x>=r.x && x<r.x+r.w && y>=r.y && y<r.y+r.h) {
+                    assert(expected==-1);
+                    expected=Vitanum_BattleCellIndex(mode,i);
+                }
+            }
+            Vitanum_BattleControlsTouch(x,y+420);
+            assert(Vitanum_BattleControlsInput(0,0)==expected);
+            release();
+        }
+    }
+    open(VITANUM_BATTLE_ACTIONS,1,1);
+    Vitanum_BattleControlsTouch(882,513);
+    assert(Vitanum_BattleControlsInput(0,0)==-1);release();
+    Vitanum_BattleControlsTouch(872,449);
+    assert(Vitanum_BattleControlsInput(0,0)==-1);release();
 }
 ''')
         binary=p/'check'

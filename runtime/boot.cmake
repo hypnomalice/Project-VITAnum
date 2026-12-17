@@ -42,12 +42,12 @@ set_property(TARGET platinum_game PROPERTY SOURCES "${RESIDENT_GAME_SOURCES}")
 add_library(platinum_game_hooks STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/port/debug_field.c"
     platform/mod_compat.c platform/resident_overlays.c
-    platform/first_run.c platform/qol_runtime.c platform/dev_menu.c platform/qa_game.c platform/qa_battle.c platform/battle_view.c first_run_settings.c)
+    platform/first_run.c platform/press_start_art.c platform/qol_runtime.c platform/dev_menu.c platform/qa_game.c platform/qa_battle.c platform/auto_test.c platform/auto_suite.c platform/auto_fixtures.c platform/battle_view.c first_run_settings.c)
 set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/battle/battle_subscreen.c"
     APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}")
 set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/applications/bag/main.c"
     APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}")
-foreach(MENU_SOURCE applications/party_menu/main.c applications/pokemon_summary_screen/main.c applications/pokemon_summary_screen/subscreen.c)
+foreach(MENU_SOURCE applications/title_screen.c applications/party_menu/main.c applications/pokemon_summary_screen/main.c applications/pokemon_summary_screen/subscreen.c)
     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/${MENU_SOURCE}"
         APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}")
 endforeach()
@@ -56,28 +56,49 @@ get_target_property(GAME_COMPILE_DEFINITIONS platinum_game COMPILE_DEFINITIONS)
 target_include_directories(platinum_game_hooks PRIVATE ${GAME_INCLUDE_DIRS} "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(platinum_game_hooks PRIVATE ${GAME_COMPILE_DEFINITIONS})
 target_link_libraries(platinum_game_hooks PUBLIC platinum_fx)
-target_compile_features(vitanum PRIVATE cxx_std_17)
-target_compile_options(vitanum PRIVATE -fno-strict-aliasing -fno-toplevel-reorder)
-target_link_options(vitanum PRIVATE "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/vitanum.map")
-target_link_options(vitanum PRIVATE "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce_gap.ld")
-set_property(TARGET vitanum APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sce_gap.ld")
-target_include_directories(vitanum PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/platform")
-target_link_libraries(vitanum PRIVATE platinum_game
-    "-Wl,--start-group"
-    platinum_frontend platinum_registers platinum_runtime_util platinum_game_support
-    platinum_game_hooks platinum_trainer_ai platinum_dwc platinum_wifi platinum_voice
-    platinum_nitro platinum_nitrosystem platinum_renderer platinum_audio platinum_fx
-    vitanum_assets vitanum_crypto vitanum_view
-    "${VITANUM_DEPENDENCY_PREFIX}/lib/libvitaGL.a"
-    "${VITANUM_DEPENDENCY_PREFIX}/lib/libvitashark.a"
-    "${VITANUM_DEPENDENCY_PREFIX}/lib/libSceShaccCgExt.a"
-    "${VITANUM_DEPENDENCY_PREFIX}/lib/libmathneon.a"
-    "${VITANUM_DEPENDENCY_PREFIX}/lib/libenet.a"
-    SDL2::SDL2-static pthread z m
-    "-Wl,--end-group"
-    taihen_stub SceShaccCg_stub SceKernelDmacMgr_stub SceNet_stub SceNetCtl_stub)
+function(vitanum_link_game target)
+    target_compile_features(${target} PRIVATE cxx_std_17)
+    target_compile_options(${target} PRIVATE -fno-strict-aliasing -fno-toplevel-reorder)
+    target_link_options(${target} PRIVATE "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
+    target_link_options(${target} PRIVATE "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce_gap.ld")
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sce_gap.ld")
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/platform")
+    target_link_libraries(${target} PRIVATE platinum_game
+        "-Wl,--start-group"
+        platinum_frontend platinum_registers platinum_runtime_util platinum_game_support
+        platinum_game_hooks platinum_trainer_ai platinum_dwc platinum_wifi platinum_voice
+        platinum_nitro platinum_nitrosystem platinum_renderer platinum_audio platinum_fx
+        vitanum_assets vitanum_crypto vitanum_view
+        "${VITANUM_DEPENDENCY_PREFIX}/lib/libvitaGL.a"
+        "${VITANUM_DEPENDENCY_PREFIX}/lib/libvitashark.a"
+        "${VITANUM_DEPENDENCY_PREFIX}/lib/libSceShaccCgExt.a"
+        "${VITANUM_DEPENDENCY_PREFIX}/lib/libmathneon.a"
+        "${VITANUM_DEPENDENCY_PREFIX}/lib/libenet.a"
+        SDL2::SDL2-static pthread z m
+        "-Wl,--end-group"
+        taihen_stub SceShaccCg_stub SceKernelDmacMgr_stub SceNet_stub SceNetCtl_stub)
+endfunction()
 
 include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
+file(RELATIVE_PATH VITANUM_BRANDING_DIR "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/branding")
+function(vitanum_package package title executable version name)
+    # VitaSDK appends package flags to variables in its caller.
+    vita_create_vpk(${package} ${title} ${executable}
+        VERSION ${version} NAME "${name}"
+        FILE
+            "${VITANUM_BRANDING_DIR}/sce_sys/icon0.png" "sce_sys/icon0.png"
+            "${VITANUM_BRANDING_DIR}/sce_sys/pic0.png" "sce_sys/pic0.png"
+            "${VITANUM_BRANDING_DIR}/sce_sys/livearea/contents/bg0.png" "sce_sys/livearea/contents/bg0.png"
+            "${VITANUM_BRANDING_DIR}/sce_sys/livearea/contents/startup.png" "sce_sys/livearea/contents/startup.png"
+            "${VITANUM_BRANDING_DIR}/sce_sys/livearea/contents/template.xml" "sce_sys/livearea/contents/template.xml")
+endfunction()
+
+vitanum_link_game(vitanum)
 vita_create_self(eboot.bin vitanum UNSAFE)
-vita_create_vpk(vitanum-boot.vpk VITANUM01 eboot.bin
-    VERSION 00.02 NAME "Project VITAnum (Boot Test)")
+vitanum_package(vitanum-boot.vpk VITANUM01 eboot.bin 00.02 "Project VITAnum (Boot Test)")
+
+add_executable(vitanum_autotest platform/vita_main.cpp)
+target_compile_definitions(vitanum_autotest PRIVATE VITANUM_AUTOTEST)
+vitanum_link_game(vitanum_autotest)
+vita_create_self(vitanum-autotest.bin vitanum_autotest UNSAFE)
+vitanum_package(vitanum-autotest.vpk VITAQA001 vitanum-autotest.bin 00.02 "VITAnum Auto Test")

@@ -1,0 +1,56 @@
+diff --git a/src/applications/frontier/battle_arcade/main.c b/src/applications/frontier/battle_arcade/main.c
+index 1f3b2bd918a9ab1838f068bdbd46674a5230e7e4..3abe58d23587eac8bfce3a6b9cd1cbf3ce5172bb 100644
+--- a/src/applications/frontier/battle_arcade/main.c
++++ b/src/applications/frontier/battle_arcade/main.c
+@@ -1,5 +1,9 @@
+ #include "applications/frontier/battle_arcade/main.h"
+ 
++#ifdef SDK_BUILD_VITA
++#include "../../../../../runtime/platform/arcade_view.h"
++#endif
++
+ #include <nitro.h>
+ #include <string.h>
+ 
+@@ -337,6 +341,9 @@ BOOL BattleArcadeApp_Init(ApplicationManager *appMan, int *state)
+     app->startingCursorPos = LCRNG_Next() % GRID_SIZE;
+ 
+     LoadAssets(app);
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetArcadeActive(TRUE);
++#endif
+ 
+     if (BattleArcade_IsMultiPlayerChallenge(app->challengeType) == TRUE) {
+         sub_0209BA80(app);
+@@ -407,12 +414,18 @@ BOOL BattleArcadeApp_Main(ApplicationManager *appMan, int *state)
+     }
+ 
+     SpriteList_Update(app->spriteMan.spriteList);
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetArcadeStopReady(*state == STATE_OPERATE_ROULETTE && app->subState == 6);
++#endif
+ 
+     return FALSE;
+ }
+ 
+ BOOL BattleArcadeApp_Exit(ApplicationManager *appMan, int *state)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetArcadeActive(FALSE);
++#endif
+     BattleArcadeApp *app = ApplicationManager_Data(appMan);
+     *app->cursorPosPtr = app->cursorPos;
+ 
+@@ -1462,7 +1475,11 @@ static void UpdateItemSprites(BattleArcadeApp *app)
+ 
+ static BOOL CheckStopButtonPressed(BattleArcadeApp *app)
+ {
+-    if (TouchScreen_CheckPressedHitTableID(sStopButtonHitBox) == TOUCH_BUTTON_PRESSED) {
++    BOOL stop = TouchScreen_CheckPressedHitTableID(sStopButtonHitBox) == TOUCH_BUTTON_PRESSED;
++#ifdef SDK_BUILD_VITA
++    stop = stop || (Vitanum_ArcadeActive() && (gSystem.pressedKeys & PAD_BUTTON_A));
++#endif
++    if (stop) {
+         PressStopButton(app);
+         return TRUE;
+     }

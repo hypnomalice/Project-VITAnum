@@ -241,9 +241,9 @@ static void SetCompositorUniforms(GLuint program, const TraceUniforms &u) {
  * Variant 0 is unmodified and checks that this harness reproduces the
  * displayed result. Nothing here reaches the display framebuffer. */
 static void RunCompositorDebug(const TraceUniforms &u) {
-    static const char *finalLine = "return float4(rgb, 1);";
+    static const char *finalLine = "return float4(rgb, outAlpha);";
     const char *outputs[] = {
-        "return float4(rgb, 1);",
+        "return float4(rgb, outAlpha);",
         "return float4(float(windowMask) / 255.0, float(objPriority + 1) / 255.0, float(frontLayer) / 255.0, float(backLayer) / 255.0);",
         "return float4(effects ? 1.0 : 0.0, firstTarget ? 1.0 : 0.0, secondTarget ? 1.0 : 0.0, float(mode) / 255.0);",
         "return obj;",
@@ -426,14 +426,34 @@ static void CaptureRasterInputs(BOOL isSub, const GLint *order, const GLint *pri
     }
 }
 
+static std::atomic<int> sSweepCaptureIndex{-1};
+extern "C" void Vitanum_RequestSweepCapture(int index) {
+    sSweepCaptureIndex.store(index);
+}
+
+extern "C" int Vitanum_ZeroDemoShouldCaptureFrame(void);
+extern "C" void Vitanum_ZeroDemoRecordFrame(const u8 *rgba960x544);
+
 static void CaptureBootFrame() {
+    if (Vitanum_ZeroDemoShouldCaptureFrame()) {
+        static std::vector<u8> sDemoPixels;
+        if (sDemoPixels.size() != 960 * 544 * 4) sDemoPixels.resize(960 * 544 * 4);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glReadPixels(0, 0, 960, 544, GL_RGBA, GL_UNSIGNED_BYTE, sDemoPixels.data());
+        glFinish();
+        SDL_Delay(2);
+        glReadPixels(0, 0, 960, 544, GL_RGBA, GL_UNSIGNED_BYTE, sDemoPixels.data());
+        Vitanum_ZeroDemoRecordFrame(sDemoPixels.data());
+        return;
+    }
     const u32 frame = sRenderFrame;
     const bool traced = RasterTraceNow();
-    if (!CaptureBootEnabled()) return;
-    FILE *qaRequest=fopen("qa-capture.request","rb");
-    const bool qaCapture=qaRequest!=nullptr;
+    const int sweepIndex = sSweepCaptureIndex.exchange(-1);
+    if (sweepIndex < 0 && !CaptureBootEnabled()) return;
+    FILE *qaRequest = (sweepIndex < 0) ? fopen("qa-capture.request","rb") : nullptr;
+    const bool qaCapture = qaRequest != nullptr;
     if (qaRequest) fclose(qaRequest);
-    if (!qaCapture && !traced && frame != 1 && frame != 30 && frame != 60 && frame != 300 && frame != 900
+    if (sweepIndex < 0 && !qaCapture && !traced && frame != 1 && frame != 30 && frame != 60 && frame != 300 && frame != 900
         && frame != 1800 && frame != 3600 && frame != 6000) return;
     const size_t bytes = 960 * 544 * 4;
     void *pixels = malloc(bytes);
@@ -453,7 +473,8 @@ static void CaptureBootFrame() {
         (unsigned int)s_reg_GX_POWCNT);
     if (traced) WriteTraceFile("display.rgba", pixels, bytes);
     char pending[64], finalName[64];
-    if (qaCapture) snprintf(finalName,sizeof(finalName),"qa-current.rgba");
+    if (sweepIndex >= 0) snprintf(finalName, sizeof(finalName), "sweep-%05d.rgba", sweepIndex);
+    else if (qaCapture) snprintf(finalName,sizeof(finalName),"qa-current.rgba");
     else snprintf(finalName, sizeof(finalName), "frame-%06u.rgba", (unsigned int)frame);
     snprintf(pending, sizeof(pending), "%s.pending", finalName);
     FILE *file = fopen(pending, "wb");

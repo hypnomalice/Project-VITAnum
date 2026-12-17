@@ -19,6 +19,8 @@ static uint16_t hw;
 static int sRowanBallTouch,releases;
 static int SIM_GetScreensSwapped(void){return 0;}
 static void Vitanum_RouteDisplayContact(int*c,int x,int y,int swap,int rowan,VitanumTouchPoint*p){(void)c;(void)swap;(void)rowan;(void)p;assert(x<0&&y<0);++releases;}
+static int captured;
+static void Vitanum_CaptureTouchSample(const void *data){assert(data==&s_tpData);++captured;}
 static unsigned result,tapResult,previousResult;static int resultX,resultY;
 static void route(int devOwns,int poketchOwns,unsigned buttons,unsigned briefTapButtons,int poketchX,int poketchY){unsigned previousButtons=0x52;int x=600,y=300,contact=0;
 '''+branch+r'''
@@ -26,7 +28,7 @@ result=buttons;tapResult=briefTapButtons;resultX=x;resultY=y;previousResult=prev
 int main(void){
 route(0,1,0x252,0x250,240,64);assert(result==0x52&&tapResult==0x50&&previousResult==0x52);assert(s_tpData.x==240&&s_tpData.y==64&&s_tpData.touch&&resultX<0&&resultY<0&&releases==1);
 route(0,0,0x52,0,-1,-1);assert(result==0x52&&resultX==600&&resultY==300);
-result=0xbeef;route(1,1,0x252,0x250,240,64);assert(result==0xbeef&&!s_reg_PAD_PRESSED&&!s_reg_PAD_EXTRA_PRESSED&&s_reg_PAD_KEYINPUT==0x3ff&&s_reg_PAD_EXTRA_KEYINPUT==0xc00);
+result=0xbeef;route(1,1,0x252,0x250,240,64);assert(captured==1&&result==0xbeef&&!s_reg_PAD_PRESSED&&!s_reg_PAD_EXTRA_PRESSED&&s_reg_PAD_KEYINPUT==0x3ff&&s_reg_PAD_EXTRA_KEYINPUT==0xc00);
 VitanumPoketchState s={0};int x,y;VitanumPoketch_Input(&s,0x212,-1,-1,1,0,&x,&y);assert(s.open);VitanumPoketch_Input(&s,0x12,-1,-1,1,160,&x,&y);assert(s.open);VitanumPoketch_Input(&s,0x212,-1,-1,1,170,&x,&y);assert(!s.open);VitanumPoketch_Input(&s,0x12,-1,-1,1,330,&x,&y);assert(!s.gate&&!s.open);VitanumPoketch_Input(&s,0x212,-1,-1,1,331,&x,&y);assert(s.open);
 puts("Actual controller-routing branch preserves held direction/run and normal button history, isolates watch touch, consumes only L, preserves modal developer controls, and permits repeated toggles without releasing movement.");return 0;}
 '''

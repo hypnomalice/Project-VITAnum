@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import shutil
 import zipfile
+from vpk_members import validate_members
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -125,13 +126,8 @@ def main() -> None:
     if (base / "runner/Vita3K.exe").is_file():
         (base / "runner/config.yml").write_text(config)
     if args.vpk:
-        expected_members = {"eboot.bin", "sce_sys/param.sfo"}
         with zipfile.ZipFile(args.vpk) as archive:
-            members = [info for info in archive.infolist() if not info.is_dir()]
-            if {info.filename for info in members} != expected_members or len(members) != 2:
-                raise ValueError("The boot-test VPK must contain only executable code and metadata")
-            if any(info.file_size > 64 * 1024 * 1024 for info in members):
-                raise ValueError("Unexpected boot-test package member size")
+            members = validate_members(archive)
             files = {info.filename: archive.read(info) for info in members}
         if not files["eboot.bin"].startswith(b"SCE\0") or not files["sce_sys/param.sfo"].startswith(b"\0PSF"):
             raise ValueError("The VPK executable/metadata headers did not verify")
@@ -143,7 +139,7 @@ def main() -> None:
             temporary = target.with_name(target.name + ".pending")
             temporary.write_bytes(data)
             temporary.replace(target)
-        print("Installed the validated code-and-metadata-only VPK into the isolated test profile.")
+        print("Installed the validated VPK, including shell artwork when present, into the isolated test profile.")
     (base / "provenance.json").write_text(json.dumps({
         "rom_sha256": rom_hash, "shader_compiler_sha256": MODULE_HASH,
         "shader_compiler_source": "https://github.com/AnimMouse/SceShaccCg",

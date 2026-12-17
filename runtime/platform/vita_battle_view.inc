@@ -281,33 +281,63 @@ static void EnsureBattleUiProgram() {
     glDeleteShader(vs);glDeleteShader(fs);
 }
 
+static GLuint EnsureOpacityBlitProgram()
+{
+    static GLuint program;
+    if (program) return program;
+    const char *vertex = "void main(float3 position : POSITION, float2 texCoord : TEXCOORD0, out float4 p : POSITION, out float2 uv : TEXCOORD0) { p=float4(position.xy,0,1); uv=texCoord; }";
+    const char *fragment = "sampler2D sideTexture; float opacity; float4 main(float2 uv : TEXCOORD0) : COLOR0 { float4 c=tex2D(sideTexture,uv); c.a*=opacity; return c; }";
+    GLuint vs = glCreateShader(GL_CG_VERTEX_SHADER_EXT), fs = glCreateShader(GL_CG_FRAGMENT_SHADER_EXT);
+    program = glCreateProgram();
+    if (!CompileNativeShader(vs, vertex) || !CompileNativeShader(fs, fragment) || !LinkNativeProgram(program, vs, fs))
+        Vitanum_Fatal("Layer opacity shader failed");
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    return program;
+}
+
 /* Ultra-fast 1-fetch SGX543 blit (ZERO discard, ZERO branches, 100% GPU occupancy!)
  * Replaces the heavy 106-line presentation_vita.glsl uber-shader across all 6-8 battle layers! */
-static void FastBlitBattleQuad(GLuint tex, int vx, int vy, int vw, int vh,
-    float u0, float u1, float v0, float v1, bool blendAlpha)
+static void FastBlitTexturedTriangles(GLuint tex, int vx, int vy, int vw, int vh,
+    const float *vertices, GLsizei vertexCount, bool blendAlpha, GLuint framebuffer = 0, float opacity = 1.0f)
 {
     EnsureBattleUiProgram();
     static GLint sFastLocTex = -2;
     if (sFastLocTex == -2) sFastLocTex = glGetUniformLocation(sBattleSideProgram, "sideTexture");
-    const float quad[] = {
-        -1,-1,0, u0,v0,  -1,1,0, u0,v1,  1,-1,0, u1,v0,
-         1,-1,0, u1,v0,  -1,1,0, u0,v1,  1, 1,0, u1,v1
-    };
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glViewport(vx, vy, vw, vh);
-    glUseProgram(sBattleSideProgram);
+    if (opacity < 1.0f) {
+        const GLuint program = EnsureOpacityBlitProgram();
+        static const GLint textureLocation = glGetUniformLocation(program, "sideTexture");
+        static const GLint opacityLocation = glGetUniformLocation(program, "opacity");
+        glUseProgram(program);
+        glUniform1i(textureLocation, 0);
+        glUniform1f(opacityLocation, opacity);
+    } else {
+        glUseProgram(sBattleSideProgram);
+        if (sFastLocTex >= 0) glUniform1i(sFastLocTex, 0);
+    }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
-    if (sFastLocTex >= 0) glUniform1i(sFastLocTex, 0);
     glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE);
     if (blendAlpha) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
     else { glDisable(GL_BLEND); }
     glBindVertexArray(0); glBindBuffer(GL_ARRAY_BUFFER, 0);
     glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glDisableVertexAttribArray(2);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), quad);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), quad + 3);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), vertices);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), vertices + 3);
+    glDrawArrays(GL_TRIANGLES, 0, vertexCount);
     if (blendAlpha) glDisable(GL_BLEND);
+}
+
+static void FastBlitBattleQuad(GLuint tex, int vx, int vy, int vw, int vh,
+    float u0, float u1, float v0, float v1, bool blendAlpha)
+{
+    const float quad[] = {
+        -1,-1,0, u0,v0,  -1,1,0, u0,v1,  1,-1,0, u1,v0,
+         1,-1,0, u1,v0,  -1,1,0, u0,v1,  1, 1,0, u1,v1
+    };
+    FastBlitTexturedTriangles(tex, vx, vy, vw, vh, quad, 6, blendAlpha);
 }
 
 static GLuint sBattleSubmenuTextures[3];

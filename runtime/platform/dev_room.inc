@@ -22,12 +22,125 @@
 #include "generated/items.h"
 #define DEV_ROOM_MAP MAP_HEADER_UNKNOWN_324
 #define DEV_ROOM_SCRIPT 0xf100u
+#define DEV_ROOM_CUSTOM_NPC_COUNT 16
+#define DEV_ROOM_MAX_OBJECTS (6 + 1 + DEV_ROOM_CUSTOM_NPC_COUNT)
 static Location sDevRoomReturn,sDevRoomSpawn;
-static int sDevRoomBootChecked,sDevRoomHaveReturn;
+static int sDevRoomBootChecked,sDevRoomHaveReturn,sDevRoomMapActive;
 static Billboard *sDevRoomGrass[16];
 static FieldEffectManager *sDevRoomGrassOwner;
-static ObjectEvent sDevRoomObjects[6];
+static ObjectEvent sDevRoomObjects[DEV_ROOM_MAX_OBJECTS];
 static WildEncounters sDevRoomEncounters;
+
+#include "dev_room_ui.inc"
+
+typedef struct {
+    const char *id;
+    const char *name;
+    const char *mmodelRel;
+    unsigned gfxId;
+    int mmodelMember;
+    int x, z, dir;
+} DevRoomCustomNpcSpec;
+
+static const DevRoomCustomNpcSpec sDevRoomCustomNpcs[DEV_ROOM_CUSTOM_NPC_COUNT] = {
+    /* Row 1: Main Boss & Event Cast (z=10, facing South, north of spawn) */
+    { "zero",     "Zero",         "zero/bin/zero_mmodel.nsbtx",         OBJ_EVENT_GFX_ACE_TRAINER_F,      13,  11, 10, FACE_DOWN },
+    { "kaine",    "Kaine",        "kaine/bin/kaine_mmodel.nsbtx",       OBJ_EVENT_GFX_ACE_TRAINER_M,      10,  13, 10, FACE_DOWN },
+    { "accord",   "Accord",       "accord/bin/accord_mmodel.nsbtx",     OBJ_EVENT_GFX_ACE_TRAINER_SNOW_F, 67,  15, 10, FACE_DOWN },
+    { "zinnia",   "Zinnia",       "zinnia/bin/zinnia_mmodel.nsbtx",     OBJ_EVENT_GFX_ACE_TRAINER_SNOW_M, 66,  17, 10, FACE_DOWN },
+    { "victoria", "Victoria",     "victoria/bin/victoria_mmodel.nsbtx", OBJ_EVENT_GFX_ARGENTA,            379, 19, 10, FACE_DOWN },
+    { "serra",    "Serra",        "serra/bin/serra_mmodel.nsbtx",       OBJ_EVENT_GFX_ARTIST,             42,  21, 10, FACE_DOWN },
+    /* Row 2: South Foyer Cast (z=16, facing North, south of spawn) */
+    { "aizen",    "Aizen",        "gallery/aizen_mmodel.nsbtx",         OBJ_EVENT_GFX_BARRY,              127, 10, 16, FACE_UP },
+    { "rukia",    "Rukia",        "gallery/rukia_mmodel.nsbtx",         OBJ_EVENT_GFX_BATTLE_GIRL,        6,   12, 16, FACE_UP },
+    { "rina",     "Rina Tennoji", "gallery/rina_mmodel.nsbtx",          OBJ_EVENT_GFX_BEAUTY,             12,  14, 16, FACE_UP },
+    { "yohane",   "Yohane",       "gallery/yohane_mmodel.nsbtx",        OBJ_EVENT_GFX_BERTHA,             114, 16, 16, FACE_UP },
+    { "kisikil",  "Ki-sikil",     "gallery/kisikil_mmodel.nsbtx",       OBJ_EVENT_GFX_BLACK_BELT,         49,  18, 16, FACE_UP },
+    { "lilla",    "Lil-la",       "gallery/lilla_mmodel.nsbtx",         OBJ_EVENT_GFX_BUCK,               123, 20, 16, FACE_UP },
+    /* Row 3: East Wing Cast (z=13, facing South, right of Music PC) */
+    { "devola",   "Devola",       "gallery/devola_mmodel.nsbtx",        OBJ_EVENT_GFX_BUG_CATCHER,        4,   19, 13, FACE_DOWN },
+    { "popola",   "Popola",       "gallery/popola_mmodel.nsbtx",        OBJ_EVENT_GFX_BYRON,              111, 21, 13, FACE_DOWN },
+    { "maya",     "Maya",         "gallery/maya_mmodel.nsbtx",          OBJ_EVENT_GFX_CAITLIN,            382, 23, 13, FACE_DOWN },
+    { "suisei",   "Suisei",       "gallery/suisei_mmodel.nsbtx",        OBJ_EVENT_GFX_CAMERAMAN,          21,  27, 13, FACE_DOWN },
+};
+
+static struct { u8 *data; u32 size; int loaded; } sDevRoomMmodelCache[1 + DEV_ROOM_CUSTOM_NPC_COUNT];
+
+static int devRoomLoadMmodelSlot(int slot, const char *rel, const u8 **outData, u32 *outSize)
+{
+    if (!sDevRoomMmodelCache[slot].loaded) {
+        sDevRoomMmodelCache[slot].loaded = 1;
+        static const char *kRoots[3] = {
+            "app0:assets/custom/",
+            "assets/custom/",
+            "ux0:data/VITAnum/assets/custom/",
+        };
+        char path[256];
+        for (int i = 0; i < 3; ++i) {
+            snprintf(path, sizeof(path), "%s%s", kRoots[i], rel);
+            FILE *f = fopen(path, "rb");
+            if (f) {
+                fseek(f, 0, SEEK_END);
+                long sz = ftell(f);
+                fseek(f, 0, SEEK_SET);
+                if (sz > 0 && sz < 65536) {
+                    u8 *buf = malloc((size_t)sz);
+                    if (buf && fread(buf, 1, (size_t)sz, f) == (size_t)sz) {
+                        sDevRoomMmodelCache[slot].data = buf;
+                        sDevRoomMmodelCache[slot].size = (u32)sz;
+                    } else if (buf) {
+                        free(buf);
+                    }
+                }
+                fclose(f);
+                if (sDevRoomMmodelCache[slot].data) break;
+            }
+        }
+    }
+    if (!sDevRoomMmodelCache[slot].data) return 0;
+    *outData = sDevRoomMmodelCache[slot].data;
+    *outSize = sDevRoomMmodelCache[slot].size;
+    return 1;
+}
+
+int Vitanum_DevRoomNarcOverride(int narcID, int memberIndex, const u8 **outData, u32 *outSize)
+{
+    if (!sDevRoomMapActive || narcID != NARC_INDEX_DATA__MMODEL__MMODEL) return 0;
+    /* Slot 0: Music Player PC (OBJ_EVENT_GFX_AARON = 113) — ALWAYS active in Dev Room */
+    if (memberIndex == 113) {
+        return devRoomLoadMmodelSlot(0, "gallery/jukebox_pc_mmodel.nsbtx", outData, outSize);
+    }
+    /* Slots 1..16: Custom NPCs — ONLY when Custom Content is enabled */
+    if (!Vitanum_CustomContentEnabled()) return 0;
+    for (int i = 0; i < DEV_ROOM_CUSTOM_NPC_COUNT; ++i) {
+        if (memberIndex == sDevRoomCustomNpcs[i].mmodelMember) {
+            return devRoomLoadMmodelSlot(1 + i, sDevRoomCustomNpcs[i].mmodelRel, outData, outSize);
+        }
+    }
+    return 0;
+}
+
+void Vitanum_DevRoomOpenSheetForDemo(int idx)
+{
+    if (idx >= 0 && idx < DEV_ROOM_CUSTOM_NPC_COUNT) {
+        drOpenSpriteSheet(sDevRoomCustomNpcs[idx].id, sDevRoomCustomNpcs[idx].name);
+    }
+}
+
+void Vitanum_DevRoomOpenJukeForDemo(int playTrackIdx)
+{
+    drOpenJukebox();
+    if (playTrackIdx >= 0 && playTrackIdx < DEV_JUKE_TRACK_COUNT) {
+        sDevUI.jukeCursor = playTrackIdx;
+        drJukePlayTrack(playTrackIdx);
+        sDevUI.revision++;
+    }
+}
+
+void Vitanum_DevRoomCloseUIForDemo(void)
+{
+    drClose();
+}
 extern void Vitanum_SetBattleSubmenuScreen(int active);
 extern int Vitanum_DevMiningBegin(FieldTask *task);
 extern int Vitanum_DevMiningActive(void);
@@ -44,6 +157,9 @@ static void devRoomReadReturn(void){
  if(!sDevRoomHaveReturn){Location_Set(&sDevRoomReturn,MAP_HEADER_SANDGEM_TOWN_POKECENTER_1F,0,8,12,FACE_UP);sDevRoomHaveReturn=1;}
 }
 const Location *Vitanum_DevRoomContinue(void *ptr){
+ extern const Location *Vitanum_ZeroDemoContinue(void *field);
+ const Location *zeroDemo=Vitanum_ZeroDemoContinue(ptr);
+ if(zeroDemo)return zeroDemo;
  FieldSystem *f=ptr;if(!f||sDevRoomBootChecked)return NULL;sDevRoomBootChecked=1;
  FILE *flag=fopen("dev-room-next-load.enabled","rb");int enabled=flag!=NULL;if(flag)fclose(flag);
  if(!enabled&&f->location->mapHeaderID!=DEV_ROOM_MAP)return NULL;
@@ -53,12 +169,35 @@ const Location *Vitanum_DevRoomContinue(void *ptr){
  if(enabled)remove("dev-room-next-load.enabled");return &sDevRoomSpawn;
 }
 void Vitanum_DevRoomMapData(void *ptr){
- FieldSystem *f=ptr;if(!devRoomMap(f))return;MapHeaderData *d=f->mapHeaderData;
+ extern void Vitanum_CustomMapData(void *field);Vitanum_CustomMapData(ptr);
+ FieldSystem *f=ptr;
+ sDevRoomMapActive = devRoomMap(f) ? 1 : 0;
+ if(!sDevRoomMapActive)return;
+ MapHeaderData *d=f->mapHeaderData;
  const unsigned gfx[6]={OBJ_EVENT_GFX_POKEMON_BREEDER_F,OBJ_EVENT_GFX_CLOWN,OBJ_EVENT_GFX_GENTLEMAN,OBJ_EVENT_GFX_WALL_BLOCKING_ROTOMS_ROOM,OBJ_EVENT_GFX_SCIENTIST_M,OBJ_EVENT_GFX_DIALGA};
  const int xs[6]={7,13,19,1,15,25},zs[6]={8,7,8,14,18,14};
  memset(sDevRoomObjects,0,sizeof(sDevRoomObjects));
- for(unsigned i=0;i<6;++i){ObjectEvent *o=&sDevRoomObjects[i];o->localID=100+i;o->graphicsID=gfx[i];o->movementType=MOVEMENT_TYPE_LOOK_SOUTH;o->script=DEV_ROOM_SCRIPT+i;o->dir=i==3?FACE_RIGHT:FACE_DOWN;o->x=xs[i];o->z=zs[i];}
- d->objectEvents=sDevRoomObjects;d->numObjectEvents=6;d->localObjectEvents=sDevRoomObjects;d->numLocalObjectEvents=6;d->numWarpEvents=d->numCoordEvents=d->numBgEvents=0;d->warpEvents=NULL;d->coordEvents=NULL;d->bgEvents=NULL;memset(d->initScripts,0,sizeof(d->initScripts));d->objectViewX=d->objectViewZ=-1;d->objectViewRadius=-1;
+ unsigned nObj=0;
+ for(unsigned i=0;i<6;++i){ObjectEvent *o=&sDevRoomObjects[nObj++];o->localID=100+i;o->graphicsID=gfx[i];o->movementType=MOVEMENT_TYPE_LOOK_SOUTH;o->script=DEV_ROOM_SCRIPT+i;o->dir=i==3?FACE_RIGHT:FACE_DOWN;o->x=xs[i];o->z=zs[i];}
+ /* Music Player PC right in front of spawn (15, 12) — always available in Dev & Tester VPK */
+ {
+  ObjectEvent *pc=&sDevRoomObjects[nObj++];
+  pc->localID=106;pc->graphicsID=OBJ_EVENT_GFX_AARON;pc->movementType=MOVEMENT_TYPE_NONE;pc->script=DEV_ROOM_SCRIPT+6;pc->dir=FACE_DOWN;pc->x=15;pc->z=12;
+ }
+ /* Custom NPC Sprite Gallery — ONLY spawned when Custom Content is enabled */
+ if(Vitanum_CustomContentEnabled()){
+  for(unsigned i=0;i<DEV_ROOM_CUSTOM_NPC_COUNT;++i){
+   ObjectEvent *o=&sDevRoomObjects[nObj++];
+   o->localID=107+i;
+   o->graphicsID=sDevRoomCustomNpcs[i].gfxId;
+   o->movementType=MOVEMENT_TYPE_NONE;
+   o->script=DEV_ROOM_SCRIPT+7+i;
+   o->dir=sDevRoomCustomNpcs[i].dir;
+   o->x=sDevRoomCustomNpcs[i].x;
+   o->z=sDevRoomCustomNpcs[i].z;
+  }
+ }
+ d->objectEvents=sDevRoomObjects;d->numObjectEvents=nObj;d->localObjectEvents=sDevRoomObjects;d->numLocalObjectEvents=nObj;d->numWarpEvents=d->numCoordEvents=d->numBgEvents=0;d->warpEvents=NULL;d->coordEvents=NULL;d->bgEvents=NULL;memset(d->initScripts,0,sizeof(d->initScripts));d->objectViewX=d->objectViewZ=-1;d->objectViewRadius=-1;
  memset(&d->wildEncounters,0,sizeof(d->wildEncounters));d->wildEncounters.grassEncounters.encounterRate=35;
  for(unsigned i=0;i<MAX_GRASS_ENCOUNTERS;++i){d->wildEncounters.grassEncounters.encounters[i].species=i&1?SPECIES_STARLY:SPECIES_RATTATA;d->wildEncounters.grassEncounters.encounters[i].level=5;}
 }
@@ -75,10 +214,21 @@ void *Vitanum_DevRoomEncounterData(void *ptr,void *original){
  for(unsigned i=0;i<MAX_DUAL_SLOT_ENCOUNTERS;++i){sDevRoomEncounters.dualSlotRubyEncounters[i]=species;sDevRoomEncounters.dualSlotSapphireEncounters[i]=species;sDevRoomEncounters.dualSlotEmeraldEncouters[i]=species;sDevRoomEncounters.dualSlotFireredEncounters[i]=species;sDevRoomEncounters.dualSlotLeafgreenEncounters[i]=species;}
  return &sDevRoomEncounters;
 }
-void Vitanum_DevRoomMapExit(void *ptr){FieldSystem *f=ptr;if(sDevRoomGrassOwner&&f&&f->fieldEffMan==sDevRoomGrassOwner){for(unsigned i=0;i<16;++i){if(sDevRoomGrass[i])Billboard_Delete(sDevRoomGrass[i]);sDevRoomGrass[i]=NULL;}sDevRoomGrassOwner=NULL;devCrackFree();}}
+void Vitanum_DevRoomMapExit(void *ptr){
+ FieldSystem *f=ptr;
+ sDevRoomMapActive=0;
+ drClose();
+ if(sDevUI.jukePlayingActive){
+  sDevUI.jukePlayingActive=0;
+  sDevUI.jukePlayingIdx=-1;
+  Vitanum_CustomBGM_Stop(0);
+ }
+ if(sDevRoomGrassOwner&&f&&f->fieldEffMan==sDevRoomGrassOwner){for(unsigned i=0;i<16;++i){if(sDevRoomGrass[i])Billboard_Delete(sDevRoomGrass[i]);sDevRoomGrass[i]=NULL;}sDevRoomGrassOwner=NULL;devCrackFree();}
+}
 static void devRoomTeleportTick(FieldSystem *f);
+static void DevTestLaunchPending(FieldSystem *f);
 void Vitanum_DevRoomFieldTick(void *ptr){
- FieldSystem *f=ptr;devRoomTeleportTick(f);if(!devRoomMap(f)||!f->runningFieldMap||!f->fieldEffMan||sDevRoomGrassOwner==f->fieldEffMan)return;
+ FieldSystem *f=ptr;extern void Vitanum_ZeroDemoFieldTick(void *field);extern void Vitanum_EmeraldRealmFieldTick(void *field);Vitanum_ZeroDemoFieldTick(f);Vitanum_EmeraldRealmFieldTick(f);DevTestLaunchPending(f);devRoomTeleportTick(f);Vitanum_DevMenuFieldTick(f);if(!devRoomMap(f)||!f->runningFieldMap||!f->fieldEffMan||sDevRoomGrassOwner==f->fieldEffMan)return;
  if(!FieldEffectManager_HasRenderer(f->fieldEffMan,19))FieldEffectManager_InitRenderer(f->fieldEffMan,19);
  devCrackInit();sDevRoomGrassOwner=f->fieldEffMan;
  for(unsigned i=0;i<16;++i){VecFx32 pos={(6+(int)i%4)*16*FX32_ONE+8*FX32_ONE,0,(11+(int)i/4)*16*FX32_ONE+18*FX32_ONE};sDevRoomGrass[i]=ov5_021DF84C(f->fieldEffMan,0,&pos);if(sDevRoomGrass[i])Billboard_SetFrameNum(sDevRoomGrass[i],12*FX32_ONE);}
@@ -109,8 +259,37 @@ static BOOL devRoomTask(FieldTask *task){
  }return FALSE;
 }
 int Vitanum_DevRoomScript(void *ptr,unsigned script,void *object){
- FieldSystem *f=ptr;(void)object;if(!devRoomMap(f)||script<DEV_ROOM_SCRIPT||script>=DEV_ROOM_SCRIPT+6)return 0;
- if(FieldSystem_IsRunningTask(f))return 1;DevRoomTask *d=Heap_Alloc(HEAP_ID_FIELD2,sizeof(*d));memset(d,0,sizeof(*d));d->action=script-DEV_ROOM_SCRIPT;FieldSystem_CreateTask(f,devRoomTask,d);return 1;
+ extern int Vitanum_CustomScript(void *field,unsigned script,void *object);
+ if(Vitanum_CustomScript(ptr,script,object))return 1;
+ FieldSystem *f=ptr;(void)object;if(!devRoomMap(f)||script<DEV_ROOM_SCRIPT||script>=DEV_ROOM_SCRIPT+DEV_ROOM_MAX_OBJECTS)return 0;
+ if(FieldSystem_IsRunningTask(f))return 1;
+ if(script==DEV_ROOM_SCRIPT+6){
+  Sound_PlayEffect(SE_CONFIRM_sseq);
+  drOpenJukebox();
+  DevRoomUITaskEnv *e=Heap_Alloc(HEAP_ID_FIELD2,sizeof(*e));
+  if(e){memset(e,0,sizeof(*e));e->mode=2;e->waitRelease=1;FieldSystem_CreateTask(f,devRoomUITask,e);}
+  return 1;
+ }
+ if(script>=DEV_ROOM_SCRIPT+7 && script<DEV_ROOM_SCRIPT+7+DEV_ROOM_CUSTOM_NPC_COUNT){
+  unsigned idx=script-(DEV_ROOM_SCRIPT+7);
+  Sound_PlayEffect(SE_CONFIRM_sseq);
+  if(drOpenSpriteSheet(sDevRoomCustomNpcs[idx].id,sDevRoomCustomNpcs[idx].name)){
+   DevRoomUITaskEnv *e=Heap_Alloc(HEAP_ID_FIELD2,sizeof(*e));
+   if(e){memset(e,0,sizeof(*e));e->mode=1;e->waitRelease=1;FieldSystem_CreateTask(f,devRoomUITask,e);}
+  }
+  return 1;
+ }
+ DevRoomTask *d=Heap_Alloc(HEAP_ID_FIELD2,sizeof(*d));memset(d,0,sizeof(*d));d->action=script-DEV_ROOM_SCRIPT;FieldSystem_CreateTask(f,devRoomTask,d);return 1;
+}
+
+int Vitanum_AutoTestDevRoom(FieldSystem *field, int action)
+{
+    if (!Vitanum_AutoTestEnabled() || action < 0 || action > 3 || FieldSystem_IsRunningTask(field)) return FALSE;
+    DevRoomTask *fixture = Heap_Alloc(HEAP_ID_FIELD2, sizeof(*fixture));
+    if (!fixture) return FALSE;
+    *fixture = (DevRoomTask){.action = action};
+    FieldSystem_CreateTask(field, devRoomTask, fixture);
+    return TRUE;
 }
 
 int Vitanum_DevRoomActive(const void *ptr){return devRoomMap(ptr);}
@@ -151,3 +330,5 @@ void Vitanum_DevRoomDraw(void *ptr){
  G3_TexCoord(0,32*FX32_ONE);G3_Vtx(-FX32_ONE,0,0);
  G3_End();G3_PopMtx(1);
 }
+
+#include "dev_test_run_field.inc"
