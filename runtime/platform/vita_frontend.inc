@@ -747,16 +747,10 @@ static void EnsureSolidFadeProgram(){
  sSolidFadeProgram=glCreateProgram();CompileNativeShader(vs,vsrc);CompileNativeShader(fs,fsrc);LinkNativeProgram(sSolidFadeProgram,vs,fs);glDeleteShader(vs);glDeleteShader(fs);sSolidFadeColor=glGetUniformLocation(sSolidFadeProgram,"fadeCol");
 }
 
+#include "boot_screen.inc"
+
 void *SIM_RenderInit(void *) {
-    vglSetDisplayBufferCount(3);
-    vglInitExtended(0, 960, 544, 32 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
-    vglWaitVblankStart(GL_TRUE);
-    {
-        extern uint32_t vsync_interval;
-        vsync_interval = 1; /* Exact 60 Hz hardware VSync; main.c handles 30 Hz 2-VBlank phase-lock */
-    }
-    vglSetupRuntimeShaderCompiler(SHARK_OPT_FAST, 0, 0, 0);
-    vglSetSemanticBindingMode(VGL_MODE_GLOBAL);
+    EnsureBootVitaGLInitialized();
     s_SIM_config.internalResolutionScale = 1;
     /* Permanent 16:9 widescreen: always enabled for Project VITAnum */
     sWidescreenFileFlag = true;
@@ -786,9 +780,9 @@ void *SIM_RenderInit(void *) {
         sG3Height = 768u;
         Vitanum_Log("2x-vertical 3D rendering ON (512x384 per screen, crisp pixel-area scale)");
     }
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    Vitanum_BootScreen_Update(sBootIsFirstRun ? 88 : 58, "Warming display shaders...", nullptr);
     if (!InitializeGraphics()) Vitanum_Fatal("Original game shader initialization failed; see boot.log");
+    Vitanum_BootScreen_Update(sBootIsFirstRun ? 93 : 78, "Preparing graphics buffers...", nullptr);
     // The 3D target is revisited across render passes and virtual VBlanks.
     // Preserve occlusion until the game requests its explicit geometry clear.
     vglSetFramebufferStoreLoadMode(g3FrameBuffer, GL_TRUE, GL_TRUE);
@@ -809,7 +803,14 @@ void *SIM_RenderInit(void *) {
     Vitanum_RunG3ResolveProbe();
     EnsureSolidFadeProgram(); /* Compile once during startup, never in a fade frame. */
     EnsurePoketchTargets();EnsureBattleUiProgram();EnsureWideMenuTargets();
+    Vitanum_BootScreen_Update(97, "Starting audio engine...", nullptr);
     SIM_Audio_Init(44100);
+    Vitanum_BootScreen_Update(100, "Starting Pok\xE9mon Platinum...", nullptr);
+    Vitanum_BootScreen_Shutdown();
+    glBindFramebuffer(GL_FRAMEBUFFER, g3FrameBuffer);
+    glUseProgram(g3shaderProgramID);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
     Vitanum_Log("graphics and audio initialized");
     return nullptr;
 }

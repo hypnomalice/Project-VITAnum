@@ -21,6 +21,9 @@ extern "C" void GameSpeed_SetFixed30Hz(BOOL enabled);
 extern "C" FILE *RomImport_OpenAsset(const char *);
 extern "C" void RomImport_SetReadOnlyAssetRoot(const char *);
 extern "C" int RomImport_InitDirectRom(const char *);
+extern "C" void Vitanum_BootScreen_Init(int isFirstRun);
+extern "C" void Vitanum_BootScreen_Update(int pct, const char *status, const char *subNote);
+extern "C" void Vitanum_BootScreen_Shutdown(void);
 
 extern "C" int Vitanum_AutoTestEnabled(void)
 {
@@ -80,6 +83,8 @@ int main(int, char **)
     const double tInv = 1000.0 / (double)SDL_GetPerformanceFrequency();
     if (!Vitanum_PlatformInit()) Vitanum_Fatal("Platform initialization failed");
     fprintf(stderr, "[boot] platformInit=%.1fms\n", (SDL_GetPerformanceCounter() - tBoot0) * tInv);
+    const int isFirstBoot = Vitanum_AutoTestEnabled() ? 0 : !Vitanum_HasVerifiedGameData("platinum.nds", ".");
+    Vitanum_BootScreen_Init(isFirstBoot);
     char error[512];
     if (Vitanum_AutoTestEnabled()) {
         if (!Vitanum_HasVerifiedGameData("ux0:data/VITAnum/platinum.nds", "ux0:data/VITAnum")) {
@@ -95,6 +100,7 @@ int main(int, char **)
     }
     fprintf(stderr, "[boot] importGameData=%.1fms\n", (SDL_GetPerformanceCounter() - tBoot0) * tInv);
     Vitanum_Log("supported ROM verified and game resources prepared");
+    Vitanum_BootScreen_Update(isFirstBoot ? 82 : 35, "Preloading game archives...", nullptr);
     Vitanum_PrewarmReadOnlyNARCs();
     {
         VitanumFirstRunSettings frs;

@@ -2,7 +2,7 @@ diff --git a/src/game_version.c b/src/game_version.c
 index e80a9878c8bc1afdec79857aab78e0b319fa05b7..a341b043078fb6edb583838057acede38fdc0af8 100644
 --- a/src/game_version.c
 +++ b/src/game_version.c
-@@ -17,7 +17,12 @@
+@@ -17,7 +17,12 @@ void GameLanguage_Init(void)
          fclose(settings);
      }
      unsigned char header[16];
@@ -16,10 +16,32 @@ index e80a9878c8bc1afdec79857aab78e0b319fa05b7..a341b043078fb6edb583838057acede3
      if (file != NULL) {
          if (fread(header, 1, sizeof(header), file) == sizeof(header)
 diff --git a/src/port/rom_import.cpp b/src/port/rom_import.cpp
-index 5bc0cf1c62218b2ad7a2a6ef163d075caf8e0ada..d10069e172786eccdb0e6844e74cff7da3a989c6 100644
+index 5bc0cf1c62218b2ad7a2a6ef163d075caf8e0ada..d5edf47c8abbbdc52da95344c47e9ef70b674453 100644
 --- a/src/port/rom_import.cpp
 +++ b/src/port/rom_import.cpp
-@@ -418,10 +418,16 @@
+@@ -323,9 +323,21 @@ void extract(const char *filename, const fs::path &destination) {
+             }
+             if (SDL_RWclose(file.release())) fail("Unable to finish writing a ROM asset.");
+             progress("Extracting assets: " + std::to_string(i + 1) + " / " + std::to_string(assets.size()));
++#ifdef SDK_BUILD_VITA
++            {
++                extern "C" void Vitanum_BootScreen_OnExtractProgress(unsigned current, unsigned total);
++                Vitanum_BootScreen_OnExtractProgress((unsigned)(i + 1), (unsigned)assets.size());
++            }
++#endif
+         }
+         if (cancel) fail("ROM import canceled.");
+         progress("Installing extracted assets...");
++#ifdef SDK_BUILD_VITA
++        {
++            extern "C" void Vitanum_BootScreen_Update(int pct, const char *status, const char *subNote);
++            Vitanum_BootScreen_Update(80, "Finalizing Sinnoh data...", nullptr);
++        }
++#endif
+         installed.reserve(assets.size());
+         for (const auto &asset : assets) {
+             safeDestination(root, asset.path);
+@@ -418,10 +430,16 @@ extern "C" int RomImport_UseExecutableDirectory(void) {
      catch (const std::exception &) { return 0; }
  }
  
