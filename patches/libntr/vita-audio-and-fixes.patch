@@ -120,7 +120,7 @@ index c0a5bd7ef90c0843c5ead0fdec07621ac7c9efde..9ffb1c81f92ba4d6792439cd53db13c6
      arenaLo += size;
      arenaLo = (u8 *)OSi_ROUND(arenaLo, align);
 diff --git a/libraries/sim/src/sim_audio.cpp b/libraries/sim/src/sim_audio.cpp
-index fd76477a0380e1877e5b2779eec6662d999cea60..7edac1144d45b5957cc1ad66eddd95f0c8993596 100644
+index fd76477a0380e1877e5b2779eec6662d999cea60..e800a9cb44a106e64860a31fb936d8d93f828f6f 100644
 --- a/libraries/sim/src/sim_audio.cpp
 +++ b/libraries/sim/src/sim_audio.cpp
 @@ -5,6 +5,9 @@
@@ -143,11 +143,22 @@ index fd76477a0380e1877e5b2779eec6662d999cea60..7edac1144d45b5957cc1ad66eddd95f0
  void SIM_Audio_Callback(void *userdata, Uint8 *stream, int len)
  {
      #ifdef SDK_TRACY_ENABLE
-@@ -171,6 +177,10 @@ void SIM_Audio_Callback(void *userdata, Uint8 *stream, int len)
+@@ -171,6 +177,21 @@ void SIM_Audio_Callback(void *userdata, Uint8 *stream, int len)
      s16 * tempbuf = (s16*)stream;
      blip_read_samples(s_BlipLeft, tempbuf, avail, TRUE);
      blip_read_samples(s_BlipRight, tempbuf+1, avail, TRUE);
 +    #ifdef SDK_BUILD_VITA
++    {
++        /* DS SPU PanOutput uses >>10 (~-18 dB headroom), leaving Vita output noticeably
++         * quieter than system UI/other apps. Apply clean +4.9 dB (1.75x) saturated gain. */
++        const int totalSamples = avail * 2;
++        for (int i = 0; i < totalSamples; ++i) {
++            s32 v = ((s32)tempbuf[i] * 7) >> 2;
++            if (v > 32767) v = 32767;
++            else if (v < -32768) v = -32768;
++            tempbuf[i] = (s16)v;
++        }
++    }
 +    Vitanum_CustomBGM_Mix(tempbuf, len / 4, s_requestedAudioSpec.freq);
 +    Vitanum_ZeroDemoRecordAudio(tempbuf, len / 4);
 +    #endif

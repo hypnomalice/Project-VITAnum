@@ -1207,9 +1207,11 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
                 }
             }
             if (bg0Is3D && bgPrio[0] == prio) {
-                /* Full 960x420 3D battle layer using 1-fetch SGX543 blit (no 4-tap area shader overhead!) */
-                FastBlitBattleQuad(g3RenderTextureId, 0, 124, 960, 420,
-                    0.0f, 1.0f, stageVMin, stageVMin + stageVSpan, true);
+                /* Full 960x420 3D battle layer with 1-tap hardware sharp-bilinear (crisp
+                 * pixel art on battle sprites with zero non-integer shimmer!). */
+                PresentQuadWithProgram(g3RenderTextureId, (float)sG3Width, (float)(sG3Height / 2) * (stageVSpan * 2.0f),
+                    0, 124, 960, 420, 2,
+                    stageVMin, stageVSpan, false, 0, 0.0f, true, false);
                 /* When OBJ_WINDOW masks BG2 onto a Pokemon silhouette (stat buff/debuff arrows),
                  * DS hides BG0 inside OBJ_WINDOW so BG2 blends on top of the Pokemon; composite it right here above BG0! */
                 if (bg2ObjWnd && bgPlotted[2] && wideBg2Drawn) {

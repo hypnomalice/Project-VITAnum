@@ -1,5 +1,5 @@
 diff --git a/src/applications/options_menu.c b/src/applications/options_menu.c
-index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c03443890 100644
+index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecce8c109d5 100644
 --- a/src/applications/options_menu.c
 +++ b/src/applications/options_menu.c
 @@ -90,6 +90,9 @@ enum OptionsMenuEntryID {
@@ -12,7 +12,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
  #endif
      ENTRY_CLOSE,
  
-@@ -104,13 +107,22 @@ typedef struct OptionsMenuPage {
+@@ -104,13 +107,24 @@ typedef struct OptionsMenuPage {
  } OptionsMenuPage;
  
  static const OptionsMenuPage sMainPages[] = {
@@ -23,7 +23,9 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
 +#endif
      { "Gameplay 2", 4, { ENTRY_EXP_SHARE, ENTRY_MOVEMENT_SPEED, ENTRY_BATTLE_SPEED, ENTRY_HIDE_POKEMON } },
      { "Sound", 1, { ENTRY_SOUND_MODE } },
++#ifndef SDK_BUILD_VITA
      { "Display", 7, { ENTRY_MONITOR, ENTRY_WINDOW_SIZE, ENTRY_RESOLUTION_SCALE, ENTRY_FPS, ENTRY_VSYNC, ENTRY_SCREEN_LAYOUT, ENTRY_SWAP_SCREENS } },
++#endif
      { "Other", 4, { ENTRY_SKIP_INTRO, ENTRY_FPS_COUNTER, ENTRY_CAMERA_DISTANCE, ENTRY_AUTOSAVE } },
  };
  
@@ -35,7 +37,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
  #define MAIN_PAGE_COUNT (sizeof(sMainPages) / sizeof(sMainPages[0]))
  #endif
  
-@@ -187,6 +199,9 @@ typedef struct OptionsMenuData {
+@@ -187,6 +201,9 @@ typedef struct OptionsMenuData {
              OptionsMenuEntry hidePokemon;
              OptionsMenuEntry screenLayout;
              OptionsMenuEntry swapScreens;
@@ -45,7 +47,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
  #endif
              OptionsMenuEntry close;
          };
-@@ -264,7 +279,14 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
+@@ -264,7 +281,14 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
      menuData->options.battleScene = Options_BattleScene(options);
      menuData->options.battleStyle = Options_BattleStyle(options);
      menuData->options.soundMode = Options_SoundMode(options);
@@ -60,7 +62,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
      menuData->options.messageBoxStyle = Options_Frame(options);
  #ifdef SDK_PORT
      menuData->entries.resolutionScale.selected = SIM_GetInternalResolutionScale() - 1;
-@@ -283,6 +305,12 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
+@@ -283,6 +307,12 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
      menuData->entries.battleSpeed.selected = SIM_GetConfigPtr()->battleSpeed;
      menuData->entries.cameraDistance.selected = SIM_GetConfigPtr()->cameraDistance - 1;
      menuData->entries.autosave.selected = FieldAutosave_IsEnabled() ? 0 : 1;
@@ -73,7 +75,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
  #endif
      menuData->heapID = HEAP_ID_OPTIONS_MENU;
      menuData->saveOptions = options;
-@@ -337,6 +365,12 @@ BOOL OptionsMenu_Exit(ApplicationManager *appMan, int *state)
+@@ -337,6 +367,12 @@ BOOL OptionsMenu_Exit(ApplicationManager *appMan, int *state)
          CameraDistance_ApplySettings();
          GameSpeed_ApplySettings();
          SIM_Config_SaveGameConfigFile(SIM_GetConfigPtr());
@@ -86,7 +88,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
  #endif
      }
  
-@@ -958,7 +992,8 @@ static void PrintTitleAndEntries(OptionsMenuData *menuData)
+@@ -958,7 +994,8 @@ static void PrintTitleAndEntries(OptionsMenuData *menuData)
  static u16 MainEntryRow(const OptionsMenuData *menuData, u16 entry)
  {
      const OptionsMenuPage *page = &sMainPages[menuData->mainPage];
@@ -96,7 +98,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
          if (page->entries[row] == entry) {
              return row;
          }
-@@ -989,10 +1024,11 @@ static BOOL ProcessMainPageInput(OptionsMenuData *menuData)
+@@ -989,10 +1026,11 @@ static BOOL ProcessMainPageInput(OptionsMenuData *menuData)
  static void PrintMainEntries(OptionsMenuData *menuData)
  {
      const OptionsMenuPage *page = &sMainPages[menuData->mainPage];
@@ -109,7 +111,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
          u32 entry = page->entries[row];
  
          String *label;
-@@ -1028,6 +1064,10 @@ static void PrintMainEntries(OptionsMenuData *menuData)
+@@ -1028,6 +1066,10 @@ static void PrintMainEntries(OptionsMenuData *menuData)
              label = Mods_StringFromUtf8("FPS COUNTER", menuData->heapID);
          } else if (entry == ENTRY_AUTOSAVE) {
              label = Mods_StringFromUtf8("AUTOSAVE", menuData->heapID);
@@ -120,7 +122,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
          } else {
              label = MessageLoader_GetNewString(menuData->msgLoader, sEntryLabels[entry]);
          }
-@@ -1241,7 +1281,11 @@ static void ApplyModSelections(OptionsMenuData *menuData)
+@@ -1241,7 +1283,11 @@ static void ApplyModSelections(OptionsMenuData *menuData)
  #endif
  
  static const int sNumChoicesPerEntry[MAX_ENTRIES] = {
@@ -132,7 +134,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
      2,
      2,
      2,
-@@ -1264,6 +1308,9 @@ static const int sNumChoicesPerEntry[MAX_ENTRIES] = {
+@@ -1264,6 +1310,9 @@ static const int sNumChoicesPerEntry[MAX_ENTRIES] = {
      2,
      3,
      2,
@@ -142,7 +144,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
  #endif
      0,
  };
-@@ -1305,10 +1352,23 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
+@@ -1305,10 +1354,23 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
              }
  
          }
@@ -167,7 +169,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
                  char resolutionValue[24];
                  u32 scale = j + 1;
                  // Show each screen's render resolution as width x height.
-@@ -1360,6 +1420,13 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
+@@ -1360,6 +1422,13 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
                      "TRUE", "FALSE",
                  };
                  menuData->entries.asArray[i].choices[j] = Mods_StringFromUtf8(fpsCounterValues[j], menuData->heapID);
@@ -181,7 +183,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
              } else
  #endif
              {
-@@ -1392,13 +1459,27 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
+@@ -1392,13 +1461,27 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
      if (entry == ENTRY_FPS) {
          choiceSpacing = 36;
      }
@@ -209,7 +211,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
  #ifdef SDK_PORT
          || entry == ENTRY_RESOLUTION_SCALE
          || entry == ENTRY_WINDOW_SIZE
-@@ -1431,7 +1512,12 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
+@@ -1431,7 +1514,12 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
      if (entry == ENTRY_SOUND_MODE) {
          Sound_SetPlaybackMode(menuData->entries.asArray[entry].selected);
      } else if (entry == ENTRY_BUTTON_MODE) {
@@ -222,7 +224,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
      } else if (entry == ENTRY_TEXT_SPEED) {
          Options_SetTextSpeed(menuData->saveOptions, menuData->entries.asArray[entry].selected);
          PrintEntryDescription(menuData, entry, FALSE);
-@@ -1540,7 +1626,7 @@ static void ProcessMainInput(OptionsMenuData *menuData)
+@@ -1540,7 +1628,7 @@ static void ProcessMainInput(OptionsMenuData *menuData)
          u16 row;
  #ifdef SDK_PORT
          const OptionsMenuPage *page = &sMainPages[menuData->mainPage];
@@ -231,7 +233,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..176b456b6ec74e47d1b98fcc0115598c
          row = MainEntryRow(menuData, menuData->cursor);
          row = (row + count + (JOY_NEW(PAD_KEY_UP) ? -1 : 1)) % count;
          menuData->cursor = page->entries[row];
-@@ -1594,6 +1680,9 @@ static BOOL ChangesWereMade(OptionsMenuData *menuData)
+@@ -1594,6 +1682,9 @@ static BOOL ChangesWereMade(OptionsMenuData *menuData)
          || SIM_GetConfigPtr()->battleSpeed != menuData->entries.battleSpeed.selected
          || SIM_GetConfigPtr()->cameraDistance - 1 != menuData->entries.cameraDistance.selected
          || FieldAutosave_IsEnabled() != (menuData->entries.autosave.selected == 0)

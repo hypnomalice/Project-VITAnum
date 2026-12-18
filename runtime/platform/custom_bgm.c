@@ -77,7 +77,7 @@ static CustomBgmState sBgm;
 static uint16_t sSeamlessSeqID = 0;
 /* Calibrated so -19.5..-20.5 dBFS custom .ogg BGM mixes at ~-22.3..-23.3 dBFS RMS,
  * matching vanilla Platinum battle/overworld BGM loudness cleanly while cry ducking keeps cries clear. */
-static const float kMasterGain = 0.72f;
+static const float kMasterGain = 0.85f;
 static volatile int sCryDuckActive = 0;
 static float sCryDuckGain = 1.0f;
 

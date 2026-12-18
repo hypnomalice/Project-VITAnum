@@ -100,10 +100,14 @@ static void PresentQuadWithProgram(GLuint tex, float srcW, float srcH,
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5*sizeof(float), quad + 3);
     glDrawArrays(GL_TRIANGLES, 0, 6);
     if (useHardwareLinear) {
-        if (tex != g3RenderTextureId) {
+        /* VitaGL/GXM defers draw execution until swap: resetting MAG_FILTER on
+         * g3RenderTextureId or sNativeSceneWideTexture mutates the descriptor before
+         * SGX543 samples the draw, forcing GL_NEAREST on sharp-bilinear UVs and
+         * causing rolling pixelation shimmer during movement! */
+        if (tex != g3RenderTextureId && tex != sNativeSceneWideTexture) {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         }
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     }
     if (blendAlpha) glDisable(GL_BLEND);
 }
