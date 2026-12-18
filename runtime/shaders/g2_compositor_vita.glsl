@@ -81,7 +81,14 @@ void main()
     bool in2D = widescreenMode < 0.5 || (uv2d.x >= 0.0 && uv2d.x <= 1.0);
     vec2 uv2dSafe = vec2(clamp(uv2d.x, 0.0, 1.0), uv2d.y);
 
-    vec4 raster = texture2D(objWindowTexture, uv2dSafe);
+    // DS hardware WIN0/WIN1 use half-open [x1, x2) where x2=255 covers pixels 0..254
+    // (pixel 255 is outside!). Clamp the widescreen window sample to [0.002, 0.994]
+    // (pixels 0..254) so full-width DS windows (like HM cut-ins) extend symmetrically
+    // to both left and right 16:9 edges instead of clipping at x=840.
+    vec2 uvWinSafe = widescreenMode > 0.5
+        ? vec2(clamp(uv2d.x, 0.002, 0.994), uv2d.y)
+        : uv2dSafe;
+    vec4 raster = texture2D(objWindowTexture, uvWinSafe);
     bool objWindowEnabled = Vitanum_bit(dispcnt, 32768.0) > 0.5;
     bool inside = in2D && raster.a > 0.0;
     float windowMask = objWindowEnabled ? Vitanum_field(winout, inside ? 256.0 : 1.0, 64.0) : 63.0;
@@ -124,13 +131,14 @@ void main()
     uv0.x = scroll3D ? wrappedX : uv0.x;
     bool bg0Visible = bg0as3d != 0.0 ? (!scroll3D || wrappedX < 1.0) : in2D;
     bool wideFullBg = widescreenMode > 0.5 && bg0as3d != 0.0;
+    bool wideHmBg3 = widescreenMode > 1.5 && bg0as3d != 0.0;
     vec4 s0 = texture2D(bgTexture0, uv0);
     vec4 s1 = texture2D(bgTexture1, uv2dSafe);
     vec4 s2 = texture2D(bgTexture2, wideFullBg ? fragTexCoord : uv2dSafe);
-    vec4 s3 = texture2D(bgTexture3, uv2dSafe);
+    vec4 s3 = texture2D(bgTexture3, wideHmBg3 ? vec2(uv2d.x - floor(uv2d.x), uv2d.y) : uv2dSafe);
     s1 = in2D ? s1 : vec4(0.0);
     s2 = (wideFullBg || in2D) ? s2 : vec4(0.0);
-    s3 = in2D ? s3 : vec4(0.0);
+    s3 = (wideHmBg3 || in2D) ? s3 : vec4(0.0);
     s0 = bg0Visible ? s0 : vec4(0.0);
 
     vec4 front = backdropColor;

@@ -681,6 +681,29 @@ index 2492b77ae52f3e467d688c8cda66bfbc31945508..f1694d8327a8b9d0b46176fb70724e31
      Pokemon *mon = Pokemon_New(HEAP_ID_FIELD3);
      MigratedPokemon *transferData = SaveData_GetPalParkTransfer(fieldSystem->saveData);
      FieldBattleDTO *dto = FieldBattleDTO_NewPalPark(HEAP_ID_FIELD2, FieldSystem_GetParkBallCount(fieldSystem));
+diff --git a/src/field_move_tasks.c b/src/field_move_tasks.c
+index 29758425efbf29f9a3bc343fafe0ad245d308bf0..360c1c72f7eb8eafbf89cf8c7d6fe1d69e5025a9 100644
+--- a/src/field_move_tasks.c
++++ b/src/field_move_tasks.c
+@@ -892,7 +892,17 @@ int FieldMoves_GetFlyMonSlot(FieldSystem *fieldSystem)
+         return PARTY_SLOT_NONE;
+     }
+ 
+-    return Party_HasMonWithMove(SaveData_GetParty(fieldSystem->saveData), MOVE_FLY);
++    int slot = Party_HasMonWithMove(SaveData_GetParty(fieldSystem->saveData), MOVE_FLY);
++#ifdef SDK_BUILD_VITA
++    if (slot == PARTY_SLOT_NONE) {
++        extern u16 Vitanum_QoL_TryBagHM(FieldSystem *fs, u16 move);
++        u16 bagSlot = Vitanum_QoL_TryBagHM(fieldSystem, MOVE_FLY);
++        if (bagSlot != MAX_PARTY_SIZE) {
++            slot = bagSlot;
++        }
++    }
++#endif
++    return slot;
+ }
+ 
+ FlyContext *FieldMoves_CreateTownMapFlyContext(FieldSystem *fieldSystem, const TownMapContext *mapCtx)
 diff --git a/src/message.c b/src/message.c
 index 1c1609c1a788f8cc9555b0a8850512dd2ca085f7..5ff8284a795fbba59932c554a390cf4c28dd881f 100644
 --- a/src/message.c
@@ -791,6 +814,36 @@ index 20eb35d5e06d771756725d3026a35c0973db69a9..13cc686d124a5f5543a9ae4f1eedc11e
  #endif
      Camera_ClearActive();
      Camera_DeleteHistory(fieldSystem->camera);
+diff --git a/src/overlay005/field_control.c b/src/overlay005/field_control.c
+index b4c6d4e25bbaa02d51fa6339583cda7b16019b97..e8914ef1f764e7da83879593f85f16164964489a 100644
+--- a/src/overlay005/field_control.c
++++ b/src/overlay005/field_control.c
+@@ -222,7 +222,11 @@ BOOL FieldInput_Process(const FieldInput *input, FieldSystem *fieldSystem)
+             playerEvent |= PLAYER_EVENT_USED_STRENGTH;
+         }
+ 
+-        if (Party_HasMonWithMove(SaveData_GetParty(fieldSystem->saveData), MOVE_WATERFALL) != PARTY_SLOT_NONE) {
++        if (Party_HasMonWithMove(SaveData_GetParty(fieldSystem->saveData), MOVE_WATERFALL) != PARTY_SLOT_NONE
++#ifdef SDK_BUILD_VITA
++            || ({ extern int Vitanum_QoL_HasBagHM(FieldSystem *fs, u16 move); Vitanum_QoL_HasBagHM(fieldSystem, MOVE_WATERFALL); })
++#endif
++        ) {
+             playerEvent |= PLAYER_EVENT_USED_WATERFALL;
+         }
+ 
+@@ -705,7 +709,11 @@ u16 Field_TileBehaviorToScript(FieldSystem *fieldSystem, u8 behavior)
+         u32 distortionBehavior = PlayerAvatar_GetDistortionCurrTileBehaviour(fieldSystem->playerAvatar);
+ 
+         if (PlayerAvatar_CanUseSurf(fieldSystem->playerAvatar, distortionBehavior, behavior) && TrainerInfo_HasBadge(info, 3)) {
+-            if (Party_HasMonWithMove(SaveData_GetParty(fieldSystem->saveData), MOVE_SURF) != PARTY_SLOT_NONE) {
++            if (Party_HasMonWithMove(SaveData_GetParty(fieldSystem->saveData), MOVE_SURF) != PARTY_SLOT_NONE
++#ifdef SDK_BUILD_VITA
++                || ({ extern int Vitanum_QoL_HasBagHM(FieldSystem *fs, u16 move); Vitanum_QoL_HasBagHM(fieldSystem, MOVE_SURF); })
++#endif
++            ) {
+                 return SCRIPT_ID(FIELD_MOVES, 4);
+             }
+         }
 diff --git a/src/overlay005/honey_tree.c b/src/overlay005/honey_tree.c
 index f0d9815f737f7084c47d4a630789bf232652fbd3..05092f94620fc2659c02e090445090543ac17bbc 100644
 --- a/src/overlay005/honey_tree.c
@@ -836,6 +889,32 @@ index f0d9815f737f7084c47d4a630789bf232652fbd3..05092f94620fc2659c02e09044509054
      if ((0 < minutesLeft) && (minutesLeft <= (18 * 60))) {
          return TRUE;
      } else {
+diff --git a/src/overlay006/hm_cut_in.c b/src/overlay006/hm_cut_in.c
+index 6f87ebbb9d6c0476fd04dfe3b36b7b0288aba0b3..044604befd1b4c106ec419ad1c05455473f0e882 100644
+--- a/src/overlay006/hm_cut_in.c
++++ b/src/overlay006/hm_cut_in.c
+@@ -2065,6 +2065,10 @@ static void CutIn_CreateWindowTask(HMCutIn *cutIn)
+ {
+     GF_ASSERT(cutIn->windowTask == NULL);
+     cutIn->windowTask = SysTask_ExecuteOnVBlank(SysTask_CutIn_ShowWindow, cutIn, 0x81);
++#ifdef SDK_BUILD_VITA
++    extern void Vitanum_SetHmCutInActive(int active);
++    Vitanum_SetHmCutInActive(1);
++#endif
+ }
+ 
+ static void CutIn_DeleteWindowTask(HMCutIn *cutIn)
+@@ -2073,6 +2077,10 @@ static void CutIn_DeleteWindowTask(HMCutIn *cutIn)
+ 
+     SysTask_Done(cutIn->windowTask);
+     GX_SetVisibleWnd(GX_WNDMASK_NONE);
++#ifdef SDK_BUILD_VITA
++    extern void Vitanum_SetHmCutInActive(int active);
++    Vitanum_SetHmCutInActive(0);
++#endif
+ }
+ 
+ static void SysTask_CutIn_ShowWindow(SysTask *task, void *hmCutInPtr)
 diff --git a/src/overlay006/repel_step_update.c b/src/overlay006/repel_step_update.c
 index aa08859a2bde66a947fcff6e8fcfed96e904cea3..9888fbf364886b8e0136c64e1186782d2a1d96b8 100644
 --- a/src/overlay006/repel_step_update.c

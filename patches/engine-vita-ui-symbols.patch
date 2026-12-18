@@ -1,8 +1,24 @@
 diff --git a/src/start_menu.c b/src/start_menu.c
-index d3bf278199a234edb1558e1b32b83c8b40120b41..73a2ad94fee5d6027e017501b3da524b523616c7 100644
+index d3bf278199a234edb1558e1b32b83c8b40120b41..38f4ce70cc841b48e2952562489ccd12c737ebdd 100644
 --- a/src/start_menu.c
 +++ b/src/start_menu.c
-@@ -792,6 +792,18 @@
+@@ -394,6 +394,15 @@ BOOL StartMenu_UseFieldMoveShortcut(FieldSystem *fieldSystem, enum FieldMoveList
+     FieldMoveErrContext check = (FieldMoveErrContext)FieldMove_GetTaskOrError(FIELD_MOVE_ERROR, move);
+     if (check(&context) != FIELD_MOVE_ERROR_NONE) return FALSE;
+     int slot = Party_HasMonWithMove(SaveData_GetParty(fieldSystem->saveData), moveID);
++#ifdef SDK_BUILD_VITA
++    if (slot == PARTY_SLOT_NONE) {
++        extern u16 Vitanum_QoL_TryBagHM(FieldSystem *fs, u16 move);
++        u16 bagSlot = Vitanum_QoL_TryBagHM(fieldSystem, moveID);
++        if (bagSlot != MAX_PARTY_SIZE) {
++            slot = bagSlot;
++        }
++    }
++#endif
+     if (slot == PARTY_SLOT_NONE) return FALSE;
+ 
+     StartMenu *menu = StartMenu_New();
+@@ -792,6 +801,18 @@ static charcode_t Mods_CodepointToChar(u32 value)
      switch (value) {
      case ' ':
          return CHAR_SPACE;

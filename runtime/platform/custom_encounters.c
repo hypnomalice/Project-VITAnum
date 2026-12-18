@@ -4655,12 +4655,23 @@ static void DemoPrepareSave(SaveData *save)
         } else if (sDemoMode == 3) {
             VarsFlags_ClearFlag(vf, VITANUM_FLAG_DEOXYS_DEFEATED);
         } else if (sDemoMode == 9) {
+            Vitanum_SetActiveQoLMask(Vitanum_GetActiveQoLMask() | VITANUM_QOL_BAG_HMS);
+            SystemVars_SetPlayerStarter(vf, SPECIES_PIPLUP);
+            TrainerInfo *ti9 = SaveData_GetTrainerInfo(save);
+            if (ti9) {
+                TrainerInfo_SetBadge(ti9, BADGE_ID_COAL);
+                TrainerInfo_SetBadge(ti9, BADGE_ID_FOREST);
+                TrainerInfo_SetBadge(ti9, BADGE_ID_COBBLE);
+                TrainerInfo_SetBadge(ti9, BADGE_ID_FEN);
+                TrainerInfo_SetBadge(ti9, BADGE_ID_RELIC);
+            }
             Bag *bag = SaveData_GetBag(save);
             if (bag) {
-                Bag_TryAddItem(bag, ITEM_CHERI_BERRY, 3, HEAP_ID_FIELD2);
-                Bag_TryAddItem(bag, ITEM_PECHA_BERRY, 3, HEAP_ID_FIELD2);
-                Bag_TryAddItem(bag, ITEM_LUM_BERRY, 3, HEAP_ID_FIELD2);
+                Bag_TryAddItem(bag, ITEM_HM02, 1, HEAP_ID_FIELD2);
+                Bag_TryAddItem(bag, ITEM_HM05, 1, HEAP_ID_FIELD2);
+                Bag_TryAddItem(bag, ITEM_HM03, 1, HEAP_ID_FIELD2);
             }
+            FieldOverworldState_SetWeather(SaveData_GetFieldOverworldState(save), OVERWORLD_WEATHER_FOG);
         }
     }
     Party *party = SaveData_GetParty(save);
@@ -4802,7 +4813,6 @@ void Vitanum_ZeroDemoFieldTick(void *fieldPtr)
         DemoPrepareSave(f->saveData);
         if (sDemoMode == 9) {
             Vitanum_SetDialoguePortraitMode(2); /* Start in RIGHT mode */
-            sPendingEmeraldRealm = EMERALD_REALM_SKY_PILLAR_6F;
         } else if (sDemoMode == 6) {
             sPendingEmeraldRealm = EMERALD_REALM_SKY_PILLAR_EXT;
         } else if (sDemoMode == 4) {
@@ -4835,12 +4845,8 @@ void Vitanum_ZeroDemoFieldTick(void *fieldPtr)
     }
 
     if (sDemoMode == 9 && sDemoRecording && !sDemoDone && f->playerAvatar) {
-        static int sVpStage = 0;
-        if (sDemoTick >= 15 && sVpStage == 0 && !FieldSystem_IsRunningTask(f)) {
-            sVpStage = 1;
-            int *st = Heap_Alloc(HEAP_ID_FIELD2, sizeof(int));
-            if (st) { *st = 0; FieldSystem_CreateTask(f, DemoWildBattleTask, st); }
-        }
+        FieldOverworldState_SetWeather(SaveData_GetFieldOverworldState(f->saveData),
+            (sDemoTick < 220) ? OVERWORLD_WEATHER_FOG : FieldOverworldState_GetWeather(SaveData_GetFieldOverworldState(f->saveData)));
         return;
     }
 
@@ -5068,12 +5074,21 @@ unsigned Vitanum_ZeroDemoButtons(unsigned physical)
     u32 t = sDemoTick++;
 
     if (sDemoMode == 9) {
-        if (t >= 560 && t < 564) return PAD_BUTTON_A;   /* Open FIGHT -> Move Select (verify PP padding!) */
-        if (t >= 610) {
+        /* 20: Open Start Menu (X), 60: Open Party (slot 0 = Pokemon on fresh save!)
+         * 130: Click Empoleon (A) -> context menu shows DEFOG & FLY!
+         * 170: Down to DEFOG, 195: Press A -> HM Cut-In plays in full 16:9! */
+        if (t >= 20  && t < 24)  return PAD_BUTTON_X;
+        if (t >= 60  && t < 64)  return PAD_BUTTON_A;
+        if (t >= 130 && t < 134) return PAD_BUTTON_A;
+        if (t >= 170 && t < 174) return PAD_KEY_DOWN; /* -> Surf */
+        if (t >= 184 && t < 188) return PAD_KEY_DOWN; /* -> Defog */
+        if (t >= 200 && t < 204) return PAD_BUTTON_A; /* Activate Defog! */
+        if (t >= 280 && t < 284) return PAD_BUTTON_A; /* Dismiss "EMPOLEON used Defog!" -> HM Cut-In! */
+        if (t >= 480) {
             sDemoDone = 1;
             FILE *done = fopen("portrait-demo.done", "wb");
             if (done) { fprintf(done, "done\n"); fclose(done); }
-            fprintf(stderr, "[portrait-demo] Battle Move PP padding verification complete!\n");
+            fprintf(stderr, "[portrait-demo] BAG+BADGE Defog + 16:9 HM Cut-In verification complete!\n");
         }
         return 0;
     }
@@ -5257,7 +5272,10 @@ void Vitanum_ZeroDemoRecordFrame(const u8 *rgba960x544)
 
     if (sDemoMode == 9) {
         int snapId = -1;
-        if (!(sBirthSnapMask & (1 << 0)) && sDemoTick >= 590) snapId = 0; /* Battle Moves: PP right padding check! */
+        if (!(sBirthSnapMask & (1 << 0)) && sDemoTick >= 155)      snapId = 0; /* Party Menu showing BAG+BADGE DEFOG! */
+        else if (!(sBirthSnapMask & (1 << 1)) && sDemoTick >= 315) snapId = 1; /* 16:9 HM Cut-In frame A! */
+        else if (!(sBirthSnapMask & (1 << 2)) && sDemoTick >= 340) snapId = 2; /* 16:9 HM Cut-In frame B! */
+        else if (!(sBirthSnapMask & (1 << 3)) && sDemoTick >= 445) snapId = 3; /* After Defog — fog cleared! */
         if (snapId >= 0) {
             sBirthSnapMask |= (1 << snapId);
             char fn[64];

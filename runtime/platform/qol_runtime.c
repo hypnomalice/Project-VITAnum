@@ -20,6 +20,7 @@
 #include "bag.h"
 #include "bg_window.h"
 #include "field_message.h"
+#include "field_move_tasks.h"
 #include "field_task.h"
 #include "heap.h"
 #include "item.h"
@@ -191,7 +192,10 @@ u16 Vitanum_QoL_TryBagHM(FieldSystem *fieldSystem, u16 move)
     int badge = -1;
     switch (move) {
     case MOVE_CUT:        hmItem = ITEM_HM01; badge = BADGE_ID_FOREST; break;
+    case MOVE_FLY:        hmItem = ITEM_HM02; badge = BADGE_ID_COBBLE; break;
+    case MOVE_SURF:       hmItem = ITEM_HM03; badge = BADGE_ID_FEN;    break;
     case MOVE_STRENGTH:   hmItem = ITEM_HM04; badge = BADGE_ID_MINE;   break;
+    case MOVE_DEFOG:      hmItem = ITEM_HM05; badge = BADGE_ID_RELIC;  break;
     case MOVE_ROCK_SMASH: hmItem = ITEM_HM06; badge = BADGE_ID_COAL;   break;
     case MOVE_WATERFALL:  hmItem = ITEM_HM07; badge = BADGE_ID_BEACON; break;
     case MOVE_ROCK_CLIMB: hmItem = ITEM_HM08; badge = BADGE_ID_ICICLE; break;
@@ -221,6 +225,30 @@ u16 Vitanum_QoL_TryBagHM(FieldSystem *fieldSystem, u16 move)
         return FirstNonEggSlot(party);
     }
     return FirstNonEggSlot(party);
+}
+
+int Vitanum_QoL_HasBagHM(FieldSystem *fieldSystem, u16 move)
+{
+    return Vitanum_QoL_TryBagHM(fieldSystem, move) != MAX_PARTY_SIZE ? 1 : 0;
+}
+
+int Vitanum_QoL_CanPartyBagHM(FieldSystem *fieldSystem, const void *fieldMoveContextPtr, u16 move)
+{
+    if (!Vitanum_QoL_HasBagHM(fieldSystem, move) || fieldMoveContextPtr == NULL) {
+        return 0;
+    }
+    u16 fieldMove;
+    switch (move) {
+    case MOVE_DEFOG: fieldMove = FIELD_MOVE_DEFOG; break;
+    case MOVE_FLY:   fieldMove = FIELD_MOVE_FLY;   break;
+    case MOVE_SURF:  fieldMove = FIELD_MOVE_SURF;  break;
+    default:         return 0;
+    }
+    FieldMoveErrContext check = (FieldMoveErrContext)FieldMove_GetTaskOrError(FIELD_MOVE_ERROR, fieldMove);
+    if (check == NULL) {
+        return 0;
+    }
+    return check((const FieldMoveContext *)fieldMoveContextPtr) == FIELD_MOVE_ERROR_NONE ? 1 : 0;
 }
 
 typedef struct {

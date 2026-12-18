@@ -1,5 +1,5 @@
 diff --git a/src/applications/party_menu/main.c b/src/applications/party_menu/main.c
-index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..b981016022d8f8ffddb811afae6ad9f3b2e23786 100644
+index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..a84ab87633f59146ea6624c71e333d6c50af4358 100644
 --- a/src/applications/party_menu/main.c
 +++ b/src/applications/party_menu/main.c
 @@ -1,5 +1,13 @@
@@ -70,7 +70,55 @@ index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..b981016022d8f8ffddb811afae6ad9f3
  static void sub_0207E898(void *param0)
  {
      PartyMenuApplication *v0 = param0;
-@@ -3096,3 +3121,7 @@ void PartyMenu_TeardownFormChangeAnim(PartyMenuApplication *application)
+@@ -1811,6 +1836,7 @@ static u8 GetContextMenuEntriesForPartyMon(PartyMenuApplication *application, u8
+ 
+     if (FieldSystem_IsInBattleTowerSalon(application->partyMenu->fieldSystem) == FALSE) {
+         if (application->partyMembers[application->currPartySlot].isEgg == FALSE) {
++            u8 hasDefog = 0, hasFly = 0, hasSurf = 0;
+             for (i = 0; i < 4; i++) {
+                 move = (u16)Pokemon_GetValue(mon, MON_DATA_MOVE1 + i, NULL);
+ 
+@@ -1818,6 +1844,10 @@ static u8 GetContextMenuEntriesForPartyMon(PartyMenuApplication *application, u8
+                     break;
+                 }
+ 
++                if (move == MOVE_DEFOG) hasDefog = 1;
++                if (move == MOVE_FLY) hasFly = 1;
++                if (move == MOVE_SURF) hasSurf = 1;
++
+                 fieldEffect = GetFieldMoveIndex(move);
+ 
+                 if (fieldEffect != 0xff) {
+@@ -1828,6 +1858,28 @@ static u8 GetContextMenuEntriesForPartyMon(PartyMenuApplication *application, u8
+                 }
+             }
+ 
++#ifdef SDK_BUILD_VITA
++            {
++                extern int Vitanum_QoL_CanPartyBagHM(FieldSystem *fs, const void *ctx, u16 m);
++                static const u16 sPartyBagHMs[3] = { MOVE_DEFOG, MOVE_FLY, MOVE_SURF };
++                u8 already[3] = { hasDefog, hasFly, hasSurf };
++                for (i = 0; i < 3 && fieldMoveIndex < 4; i++) {
++                    if (!already[i] && Vitanum_QoL_CanPartyBagHM(
++                            application->partyMenu->fieldSystem,
++                            application->partyMenu->fieldMoveContext,
++                            sPartyBagHMs[i])) {
++                        fieldEffect = GetFieldMoveIndex(sPartyBagHMs[i]);
++                        if (fieldEffect != 0xff) {
++                            menuEntriesBuffer[count] = fieldEffect;
++                            count++;
++                            PartyMenu_SetKnownFieldMove(application, sPartyBagHMs[i], fieldMoveIndex);
++                            fieldMoveIndex++;
++                        }
++                    }
++                }
++            }
++#endif
++
+             menuEntriesBuffer[count] = 0;
+             count++;
+ 
+@@ -3096,3 +3148,7 @@ void PartyMenu_TeardownFormChangeAnim(PartyMenuApplication *application)
  {
      Overlay_UnloadByID(FS_OVERLAY_ID(party_menu_form_change));
  }

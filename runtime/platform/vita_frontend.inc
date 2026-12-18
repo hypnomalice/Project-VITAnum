@@ -51,6 +51,12 @@ static u64 sPoketchRasterTicks,sPoketchMaxRasterTicks;static u32 sPoketchDraws,s
 extern "C" void G2SIM_ReuseRaster(void);
 extern "C" int Vitanum_DevRoomUIActive(void);
 extern "C" const uint32_t *Vitanum_DevRoomUIPixels(unsigned *revision);
+static std::atomic<int> sHmCutInActive{0};
+extern "C" void Vitanum_SetHmCutInActive(int active)
+{
+    sHmCutInActive.store(active ? 1 : 0);
+}
+
 extern "C" int Vitanum_GetActiveDialoguePortrait(
     const uint32_t **spriteRgbaOut,
     const uint32_t **shadowRgbaOut,
@@ -1368,7 +1374,7 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             glClear(GL_COLOR_BUFFER_BIT);
             glUseProgram(g2shaderProgramID);
             GLint wideLoc = glGetUniformLocation(g2shaderProgramID, "widescreenMode");
-            if (wideLoc != -1) glUniform1f(wideLoc, useWideFallback ? 1.0f : 0.0f);
+            if (wideLoc != -1) glUniform1f(wideLoc, useWideFallback ? (sHmCutInActive.load() ? 2.0f : 1.0f) : 0.0f);
         }
         return false;
     }
