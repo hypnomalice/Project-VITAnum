@@ -1,9 +1,15 @@
-/* Authentic Gen 4 Pokémon Platinum Boot & First-Time Setup Screen (480x272 -> 960x544)
- * Shown immediately after VitaGL init (<100ms) while first-boot ROM verification,
- * asset preparation, NARC prewarming, and Cg shader compilation run. */
+/* Authentic Native-Asset Pokémon Platinum Boot & First-Time Setup Screen (480x272 -> 960x544)
+ * Loads genuine unmodified assets directly from platinum/assets/ or platinum.nds (NitroFS):
+ *   - graphic/pl_plist_gra.narc   : official Platinum blue scanline & Poké Ball subscreen BG
+ *   - demo/title/titledemo.narc   : official Pokémon Platinum Version logo
+ *   - graphic/pl_winframe.narc    : official standard_system 9-slice frame & 8-frame wait dial
+ *   - graphic/pl_font.narc        : official in-game variable-width Platinum dialogue font & palette
+ * Zero custom art or third-party fonts; all temporary buffers are freed on Shutdown(). */
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static bool sBootVglReady = false;
@@ -22,23 +28,25 @@ static inline uint32_t bootAbgr(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255
     return (uint32_t)r | ((uint32_t)g << 8) | ((uint32_t)b << 16) | ((uint32_t)a << 24);
 }
 
+static inline uint32_t bootRgb555(uint16_t c) {
+    uint8_t r = (uint8_t)(((c & 31u) * 255u) / 31u);
+    uint8_t g = (uint8_t)((((c >> 5) & 31u) * 255u) / 31u);
+    uint8_t b = (uint8_t)((((c >> 10) & 31u) * 255u) / 31u);
+    return bootAbgr(r, g, b, 255);
+}
+
+static inline uint16_t bootRd16(const uint8_t *p) {
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+static inline uint32_t bootRd32(const uint8_t *p) {
+    return (uint32_t)bootRd16(p) | ((uint32_t)bootRd16(p + 2) << 16);
+}
+
 static inline void bootPut(int x, int y, uint32_t col) {
     if (x >= 0 && x < BOOT_W && y >= 0 && y < BOOT_H) {
         sBootScreenBuf[y * BOOT_W + x] = col;
     }
-}
-
-static inline void bootBlend(int x, int y, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
-    if (x < 0 || x >= BOOT_W || y < 0 || y >= BOOT_H || a == 0) return;
-    uint32_t dst = sBootScreenBuf[y * BOOT_W + x];
-    uint8_t dr = (uint8_t)(dst & 0xFF);
-    uint8_t dg = (uint8_t)((dst >> 8) & 0xFF);
-    uint8_t db = (uint8_t)((dst >> 16) & 0xFF);
-    unsigned inv = 255u - a;
-    uint8_t nr = (uint8_t)((r * a + dr * inv) / 255u);
-    uint8_t ng = (uint8_t)((g * a + dg * inv) / 255u);
-    uint8_t nb = (uint8_t)((b * a + db * inv) / 255u);
-    sBootScreenBuf[y * BOOT_W + x] = bootAbgr(nr, ng, nb, 255);
 }
 
 static void bootFillRect(int x, int y, int w, int h, uint32_t col) {
@@ -51,283 +59,574 @@ static void bootFillRect(int x, int y, int w, int h, uint32_t col) {
     }
 }
 
-/* Crisp 5x7 pixel font (ASCII 32..126 + 0xE9 = 'é') for pre-ROM boot rendering */
-static const uint8_t *bootGlyph5x7(unsigned char ch) {
-    static const uint8_t kBlank[7] = {0,0,0,0,0,0,0};
-    static const uint8_t kEAcute[7] = {0x02,0x04,0x0E,0x11,0x1F,0x10,0x0E}; /* é */
-    if (ch == 0xE9) return kEAcute;
-    static const uint8_t kFont[95][7] = {
-        {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* ' ' */
-        {0x04,0x04,0x04,0x04,0x04,0x00,0x04}, /* ! */
-        {0x0A,0x0A,0x00,0x00,0x00,0x00,0x00}, /* " */
-        {0x0A,0x1F,0x0A,0x0A,0x1F,0x0A,0x00}, /* # */
-        {0x04,0x0F,0x14,0x0E,0x05,0x1E,0x04}, /* $ */
-        {0x18,0x19,0x02,0x04,0x08,0x13,0x03}, /* % */
-        {0x08,0x14,0x14,0x08,0x15,0x12,0x0D}, /* & */
-        {0x04,0x04,0x08,0x00,0x00,0x00,0x00}, /* ' */
-        {0x02,0x04,0x08,0x08,0x08,0x04,0x02}, /* ( */
-        {0x08,0x04,0x02,0x02,0x02,0x04,0x08}, /* ) */
-        {0x00,0x0A,0x04,0x1F,0x04,0x0A,0x00}, /* * */
-        {0x00,0x04,0x04,0x1F,0x04,0x04,0x00}, /* + */
-        {0x00,0x00,0x00,0x00,0x04,0x04,0x08}, /* , */
-        {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}, /* - */
-        {0x00,0x00,0x00,0x00,0x00,0x06,0x06}, /* . */
-        {0x01,0x01,0x02,0x04,0x08,0x10,0x10}, /* / */
-        {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, /* 0 */
-        {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}, /* 1 */
-        {0x0E,0x11,0x01,0x06,0x08,0x10,0x1F}, /* 2 */
-        {0x0E,0x11,0x01,0x06,0x01,0x11,0x0E}, /* 3 */
-        {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, /* 4 */
-        {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}, /* 5 */
-        {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, /* 6 */
-        {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}, /* 7 */
-        {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}, /* 8 */
-        {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}, /* 9 */
-        {0x00,0x06,0x06,0x00,0x06,0x06,0x00}, /* : */
-        {0x00,0x04,0x04,0x00,0x04,0x04,0x08}, /* ; */
-        {0x02,0x04,0x08,0x10,0x08,0x04,0x02}, /* < */
-        {0x00,0x00,0x1F,0x00,0x1F,0x00,0x00}, /* = */
-        {0x08,0x04,0x02,0x01,0x02,0x04,0x08}, /* > */
-        {0x0E,0x11,0x01,0x02,0x04,0x00,0x04}, /* ? */
-        {0x0E,0x11,0x17,0x15,0x17,0x10,0x0E}, /* @ */
-        {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}, /* A */
-        {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}, /* B */
-        {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, /* C */
-        {0x1C,0x12,0x11,0x11,0x11,0x12,0x1C}, /* D */
-        {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, /* E */
-        {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}, /* F */
-        {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}, /* G */
-        {0x11,0x11,0x11,0x1F,0x11,0x11,0x11}, /* H */
-        {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}, /* I */
-        {0x07,0x02,0x02,0x02,0x12,0x12,0x0C}, /* J */
-        {0x11,0x12,0x14,0x18,0x14,0x12,0x11}, /* K */
-        {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}, /* L */
-        {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}, /* M */
-        {0x11,0x19,0x15,0x13,0x11,0x11,0x11}, /* N */
-        {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}, /* O */
-        {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}, /* P */
-        {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}, /* Q */
-        {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}, /* R */
-        {0x0E,0x11,0x10,0x0E,0x01,0x11,0x0E}, /* S */
-        {0x1F,0x04,0x04,0x04,0x04,0x04,0x04}, /* T */
-        {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}, /* U */
-        {0x11,0x11,0x11,0x11,0x11,0x0A,0x04}, /* V */
-        {0x11,0x11,0x11,0x15,0x15,0x1B,0x11}, /* W */
-        {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}, /* X */
-        {0x11,0x11,0x0A,0x04,0x04,0x04,0x04}, /* Y */
-        {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}, /* Z */
-        {0x0E,0x08,0x08,0x08,0x08,0x08,0x0E}, /* [ */
-        {0x10,0x10,0x08,0x04,0x02,0x01,0x01}, /* \ */
-        {0x0E,0x02,0x02,0x02,0x02,0x02,0x0E}, /* ] */
-        {0x04,0x0A,0x11,0x00,0x00,0x00,0x00}, /* ^ */
-        {0x00,0x00,0x00,0x00,0x00,0x00,0x1F}, /* _ */
-        {0x08,0x04,0x02,0x00,0x00,0x00,0x00}, /* ` */
-        {0x00,0x00,0x0E,0x01,0x0F,0x11,0x0F}, /* a */
-        {0x10,0x10,0x1E,0x11,0x11,0x11,0x1E}, /* b */
-        {0x00,0x00,0x0E,0x10,0x10,0x11,0x0E}, /* c */
-        {0x01,0x01,0x0F,0x11,0x11,0x11,0x0F}, /* d */
-        {0x00,0x00,0x0E,0x11,0x1F,0x10,0x0E}, /* e */
-        {0x06,0x08,0x1C,0x08,0x08,0x08,0x08}, /* f */
-        {0x00,0x00,0x0F,0x11,0x0F,0x01,0x0E}, /* g */
-        {0x10,0x10,0x1E,0x11,0x11,0x11,0x11}, /* h */
-        {0x04,0x00,0x0C,0x04,0x04,0x04,0x0E}, /* i */
-        {0x02,0x00,0x06,0x02,0x02,0x12,0x0C}, /* j */
-        {0x10,0x10,0x12,0x14,0x18,0x14,0x12}, /* k */
-        {0x0C,0x04,0x04,0x04,0x04,0x04,0x0E}, /* l */
-        {0x00,0x00,0x1A,0x15,0x15,0x15,0x15}, /* m */
-        {0x00,0x00,0x1E,0x11,0x11,0x11,0x11}, /* n */
-        {0x00,0x00,0x0E,0x11,0x11,0x11,0x0E}, /* o */
-        {0x00,0x00,0x1E,0x11,0x1E,0x10,0x10}, /* p */
-        {0x00,0x00,0x0F,0x11,0x0F,0x01,0x01}, /* q */
-        {0x00,0x00,0x16,0x19,0x10,0x10,0x10}, /* r */
-        {0x00,0x00,0x0F,0x10,0x0E,0x01,0x1E}, /* s */
-        {0x08,0x08,0x1C,0x08,0x08,0x09,0x06}, /* t */
-        {0x00,0x00,0x11,0x11,0x11,0x11,0x0F}, /* u */
-        {0x00,0x00,0x11,0x11,0x11,0x0A,0x04}, /* v */
-        {0x00,0x00,0x11,0x11,0x15,0x15,0x0A}, /* w */
-        {0x00,0x00,0x11,0x0A,0x04,0x0A,0x11}, /* x */
-        {0x00,0x00,0x11,0x11,0x0F,0x01,0x0E}, /* y */
-        {0x00,0x00,0x1F,0x02,0x04,0x08,0x1F}, /* z */
-        {0x02,0x04,0x04,0x08,0x04,0x04,0x02}, /* { */
-        {0x04,0x04,0x04,0x04,0x04,0x04,0x04}, /* | */
-        {0x08,0x04,0x04,0x02,0x04,0x04,0x08}, /* } */
-        {0x00,0x08,0x15,0x02,0x00,0x00,0x00}, /* ~ */
-    };
-    if (ch >= 32 && ch <= 126) return kFont[ch - 32];
-    return kBlank;
-}
+/* ---------- Minimal NitroFS + NARC + Nitro 2D/Font Loader ---------- */
 
-static int bootMeasureText(const char *s, int scale) {
-    int n = 0;
-    for (const unsigned char *p = (const unsigned char *)s; *p; ++p) ++n;
-    return n > 0 ? (n * 6 - 1) * scale : 0;
-}
+struct BootBuf {
+    uint8_t *data = nullptr;
+    size_t size = 0;
+    void reset() { free(data); data = nullptr; size = 0; }
+};
 
-static void bootDrawText(int x, int y, const char *s, int scale, uint32_t fg, uint32_t shadow) {
-    int cx = x;
-    for (const unsigned char *p = (const unsigned char *)s; *p; ++p) {
-        const uint8_t *g = bootGlyph5x7(*p);
-        for (int row = 0; row < 7; ++row) {
-            uint8_t bits = g[row];
-            if (!bits) continue;
-            for (int col = 0; col < 5; ++col) {
-                if (!(bits & (0x10u >> col))) continue;
-                for (int sy = 0; sy < scale; ++sy) {
-                    for (int sx = 0; sx < scale; ++sx) {
-                        if (shadow) bootPut(cx + col * scale + sx + scale, y + row * scale + sy + scale, shadow);
-                    }
-                }
-            }
-        }
-        for (int row = 0; row < 7; ++row) {
-            uint8_t bits = g[row];
-            if (!bits) continue;
-            for (int col = 0; col < 5; ++col) {
-                if (!(bits & (0x10u >> col))) continue;
-                for (int sy = 0; sy < scale; ++sy) {
-                    for (int sx = 0; sx < scale; ++sx) {
-                        bootPut(cx + col * scale + sx, y + row * scale + sy, fg);
-                    }
-                }
-            }
-        }
-        cx += 6 * scale;
+struct BootNativeAssets {
+    bool loaded = false;
+    uint32_t *bgBase = nullptr; /* Pre-composited 480x272 Platinum BG + official logo */
+    /* Native Platinum dialogue font (pl_font.narc: font_message_NFGR + font_NCLR) */
+    uint8_t *fontRaw = nullptr;
+    size_t fontRawSize = 0;
+    uint32_t fontDataOff = 0;
+    uint32_t fontWidthOff = 0;
+    uint32_t fontNumGlyphs = 0;
+    uint8_t fontMaxH = 16;
+    uint8_t fontTileW = 2;
+    uint8_t fontTileH = 2;
+    uint32_t fontGlyphBytes = 64;
+    uint32_t fontPal[16] = {};
+    bool hasFont = false;
+    /* Native Platinum standard_system 9-slice frame (pl_winframe.narc: 0 & 24) */
+    uint8_t *winTiles = nullptr;
+    size_t winTilesSize = 0;
+    uint32_t winPal[16] = {};
+    bool hasWinFrame = false;
+    /* Native Platinum 8-frame spinning wait dial (pl_winframe.narc: 23) */
+    uint8_t *dialTiles = nullptr;
+    size_t dialTilesSize = 0;
+    bool hasWaitDial = false;
+
+    void clear() {
+        free(bgBase); bgBase = nullptr;
+        free(fontRaw); fontRaw = nullptr; fontRawSize = 0;
+        free(winTiles); winTiles = nullptr; winTilesSize = 0;
+        free(dialTiles); dialTiles = nullptr; dialTilesSize = 0;
+        loaded = false;
+        hasFont = false;
+        hasWinFrame = false;
+        hasWaitDial = false;
     }
+};
+
+static BootNativeAssets sBootAssets;
+
+static bool bootReadFileToBuf(const char *path, BootBuf *out) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return false; }
+    long len = ftell(f);
+    if (len <= 0 || len > 8 * 1024 * 1024) { fclose(f); return false; }
+    if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return false; }
+    uint8_t *buf = (uint8_t *)malloc((size_t)len);
+    if (!buf) { fclose(f); return false; }
+    size_t got = fread(buf, 1, (size_t)len, f);
+    fclose(f);
+    if (got != (size_t)len) { free(buf); return false; }
+    out->data = buf;
+    out->size = (size_t)len;
+    return true;
 }
 
-static void bootDrawWatermarkPokeball(int cx, int cy, int r) {
-    int r2 = r * r;
-    int innerR2 = (r * 35 / 100) * (r * 35 / 100);
-    int btnR2 = (r * 19 / 100) * (r * 19 / 100);
-    int bandH = r / 8;
-    for (int dy = -r; dy <= r; ++dy) {
-        for (int dx = -r; dx <= r; ++dx) {
-            int d2 = dx * dx + dy * dy;
-            if (d2 > r2) continue;
-            bool inRing = (d2 > innerR2) && (dy < -bandH || dy > bandH);
-            bool inBtn = (d2 <= btnR2);
-            if (inRing || inBtn) {
-                bootBlend(cx + dx, cy + dy, 0x70, 0x94, 0xB8, 22);
-            }
-        }
+static bool bootStrCaseEqN(const char *a, const char *b, size_t len) {
+    for (size_t i = 0; i < len; ++i) {
+        if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) return false;
     }
+    return true;
 }
 
-static void bootDrawPokeball(int cx, int cy, int r, unsigned spinStep) {
-    int rOut2 = r * r;
-    int rIn = r - 2;
-    int rIn2 = rIn * rIn;
-    int rHub = r * 32 / 100;
-    int rHub2 = rHub * rHub;
-    int rBtn = r * 18 / 100;
-    int rBtn2 = rBtn * rBtn;
+/* Read a single NitroFS file directly from platinum.nds without extracting the whole ROM */
+static bool bootReadFromNdsRom(const char *romPath, const char *relPath, BootBuf *out) {
+    FILE *f = fopen(romPath, "rb");
+    if (!f) return false;
+    uint8_t hdr[0x60];
+    if (fread(hdr, 1, sizeof(hdr), f) != sizeof(hdr)) { fclose(f); return false; }
+    if (memcmp(hdr, "POKEMON PL", 10) != 0 || memcmp(hdr + 12, "CPU", 3) != 0) { fclose(f); return false; }
+    uint32_t fntOff = bootRd32(hdr + 0x40), fntSz = bootRd32(hdr + 0x44);
+    uint32_t fatOff = bootRd32(hdr + 0x48), fatSz = bootRd32(hdr + 0x4C);
+    if (fntSz < 8 || fntSz > 2 * 1024 * 1024 || fatSz < 8 || fatSz > 2 * 1024 * 1024) { fclose(f); return false; }
 
-    /* Subtle drop shadow beneath the Poké Ball */
-    for (int dy = -3; dy <= 4; ++dy) {
-        for (int dx = -r + 3; dx <= r - 3; ++dx) {
-            float nx = (float)dx / (float)(r - 3);
-            float ny = (float)dy / 4.0f;
-            if (nx * nx + ny * ny <= 1.0f) {
-                bootBlend(cx + dx, cy + r + 3 + dy, 0x06, 0x0A, 0x12, 95);
-            }
-        }
+    uint8_t *fnt = (uint8_t *)malloc(fntSz);
+    if (!fnt) { fclose(f); return false; }
+    if (fseek(f, (long)fntOff, SEEK_SET) != 0 || fread(fnt, 1, fntSz, f) != fntSz) {
+        free(fnt); fclose(f); return false;
     }
 
-    for (int dy = -r; dy <= r; ++dy) {
-        for (int dx = -r; dx <= r; ++dx) {
-            int d2 = dx * dx + dy * dy;
-            if (d2 > rOut2) continue;
-            uint32_t col;
-            if (d2 > rIn2 || (dy >= -2 && dy <= 2) || (d2 <= rHub2 && d2 > rBtn2)) {
-                col = bootAbgr(0x20, 0x26, 0x30);
-            } else if (d2 <= rBtn2) {
-                /* Gentle pulse on center button */
-                bool pulse = ((spinStep / 2) & 1u) != 0;
-                if (dx <= 0 && dy <= 0)
-                    col = pulse ? bootAbgr(0xE8, 0xFC, 0xFF) : bootAbgr(0xFF, 0xFF, 0xFF);
-                else
-                    col = pulse ? bootAbgr(0xA8, 0xE0, 0xF8) : bootAbgr(0xD4, 0xDC, 0xE6);
-            } else if (dy < -2) {
-                /* Top red dome with authentic Gen 4 cel shading */
-                int hiDx = dx + r / 3, hiDy = dy + r / 2;
-                if (hiDx * hiDx + hiDy * hiDy <= (r / 4) * (r / 4)) {
-                    col = bootAbgr(0xFC, 0xA8, 0x98);
-                } else if (dx + dy > r / 2) {
-                    col = bootAbgr(0xB4, 0x20, 0x20);
-                } else {
-                    col = bootAbgr(0xE4, 0x34, 0x30);
+    uint16_t dirCount = bootRd16(fnt + 6);
+    uint16_t curDir = 0;
+    const char *p = relPath;
+    int foundFileId = -1;
+
+    while (*p && curDir < dirCount) {
+        const char *slash = strchr(p, '/');
+        bool wantDir = (slash != nullptr);
+        size_t segLen = wantDir ? (size_t)(slash - p) : strlen(p);
+        uint32_t off = bootRd32(fnt + (size_t)curDir * 8u);
+        uint16_t fid = bootRd16(fnt + (size_t)curDir * 8u + 4u);
+        bool matched = false;
+        while (off < fntSz) {
+            uint8_t type = fnt[off++];
+            if (type == 0) break;
+            uint8_t nlen = type & 0x7Fu;
+            if (off + nlen > fntSz) break;
+            const char *name = (const char *)(fnt + off);
+            off += nlen;
+            if (type & 0x80u) {
+                if (off + 2 > fntSz) break;
+                uint16_t subDir = bootRd16(fnt + off);
+                off += 2;
+                if (wantDir && nlen == segLen && bootStrCaseEqN(name, p, segLen) && subDir >= 0xF000u) {
+                    curDir = (uint16_t)(subDir - 0xF000u);
+                    p = slash + 1;
+                    matched = true;
+                    break;
                 }
             } else {
-                /* Bottom white dome with cool grey shadow */
-                if (dx + dy > r / 2) {
-                    col = bootAbgr(0xC0, 0xC8, 0xD4);
-                } else {
-                    col = bootAbgr(0xF6, 0xF8, 0xFA);
+                if (!wantDir && nlen == segLen && bootStrCaseEqN(name, p, segLen)) {
+                    foundFileId = (int)fid;
+                    matched = true;
+                    break;
                 }
+                fid++;
             }
-            bootPut(cx + dx, cy + dy, col);
+        }
+        if (!matched || foundFileId >= 0) break;
+    }
+
+    free(fnt);
+    if (foundFileId < 0 || (uint32_t)(foundFileId * 8 + 8) > fatSz) { fclose(f); return false; }
+
+    uint8_t fatEntry[8];
+    if (fseek(f, (long)(fatOff + (uint32_t)foundFileId * 8u), SEEK_SET) != 0
+        || fread(fatEntry, 1, 8, f) != 8) {
+        fclose(f); return false;
+    }
+    uint32_t start = bootRd32(fatEntry);
+    uint32_t end = bootRd32(fatEntry + 4);
+    if (end <= start || (end - start) > 4 * 1024 * 1024) { fclose(f); return false; }
+
+    size_t sz = (size_t)(end - start);
+    uint8_t *buf = (uint8_t *)malloc(sz);
+    if (!buf) { fclose(f); return false; }
+    if (fseek(f, (long)start, SEEK_SET) != 0 || fread(buf, 1, sz, f) != sz) {
+        free(buf); fclose(f); return false;
+    }
+    fclose(f);
+    out->data = buf;
+    out->size = sz;
+    return true;
+}
+
+/* Load a NARC from extracted assets first (instant), else directly from platinum.nds */
+static bool bootLoadNarc(const char *canonicalPath, const char *altRomPath, BootBuf *out) {
+    char diskPath[256];
+    static const char *const kAssetRoots[] = { "platinum/assets", "ux0:data/VITAnum/platinum/assets" };
+    for (int i = 0; i < 2; ++i) {
+        snprintf(diskPath, sizeof(diskPath), "%s/%s", kAssetRoots[i], canonicalPath);
+        if (bootReadFileToBuf(diskPath, out)) return true;
+    }
+    static const char *const kRomPaths[] = { "platinum.nds", "ux0:data/VITAnum/platinum.nds" };
+    for (int i = 0; i < 2; ++i) {
+        if (bootReadFromNdsRom(kRomPaths[i], canonicalPath, out)) return true;
+        if (altRomPath && bootReadFromNdsRom(kRomPaths[i], altRomPath, out)) return true;
+    }
+    return false;
+}
+
+static bool bootNarcMember(const BootBuf &narc, uint32_t idx, const uint8_t **outPtr, size_t *outSize) {
+    if (!narc.data || narc.size < 32 || memcmp(narc.data, "NARC", 4) != 0) return false;
+    size_t btafOff = 16;
+    if (memcmp(narc.data + btafOff, "BTAF", 4) != 0) return false;
+    uint32_t btafSz = bootRd32(narc.data + btafOff + 4);
+    uint32_t count = bootRd32(narc.data + btafOff + 8);
+    if (idx >= count || btafOff + 12 + (size_t)(idx + 1) * 8u > narc.size) return false;
+    uint32_t s = bootRd32(narc.data + btafOff + 12 + idx * 8u);
+    uint32_t e = bootRd32(narc.data + btafOff + 16 + idx * 8u);
+    size_t btnfOff = btafOff + btafSz;
+    if (btnfOff + 8 > narc.size) return false;
+    uint32_t btnfSz = bootRd32(narc.data + btnfOff + 4);
+    size_t gmifOff = btnfOff + btnfSz;
+    if (gmifOff + 8 > narc.size || memcmp(narc.data + gmifOff, "GMIF", 4) != 0) return false;
+    size_t base = gmifOff + 8;
+    if (e < s || base + e > narc.size) return false;
+    *outPtr = narc.data + base + s;
+    *outSize = (size_t)(e - s);
+    return true;
+}
+
+static bool bootParseNclr(const uint8_t *p, size_t sz, uint32_t *outPal, size_t maxColors, size_t *outCount) {
+    if (!p || sz < 40 || memcmp(p, "RLCN", 4) != 0 || memcmp(p + 16, "TTLP", 4) != 0) return false;
+    uint32_t pSz = bootRd32(p + 16 + 16);
+    uint32_t pOff = bootRd32(p + 16 + 20);
+    size_t start = 16 + 8 + (size_t)pOff;
+    if (start + pSz > sz) pSz = (start < sz) ? (uint32_t)(sz - start) : 0;
+    size_t n = pSz / 2;
+    if (n > maxColors) n = maxColors;
+    for (size_t i = 0; i < n; ++i) {
+        outPal[i] = bootRgb555(bootRd16(p + start + i * 2));
+    }
+    if (outCount) *outCount = n;
+    return n > 0;
+}
+
+static bool bootParseNcgr(const uint8_t *p, size_t sz, uint32_t *outFmt, const uint8_t **outTiles, size_t *outBytes) {
+    if (!p || sz < 48 || memcmp(p, "RGCN", 4) != 0 || memcmp(p + 16, "RAHC", 4) != 0) return false;
+    uint32_t fmt = bootRd32(p + 16 + 12);
+    uint32_t tSz = bootRd32(p + 16 + 24);
+    uint32_t tOff = bootRd32(p + 16 + 28);
+    size_t start = 16 + 8 + (size_t)tOff;
+    if (start >= sz) return false;
+    if (start + tSz > sz) tSz = (uint32_t)(sz - start);
+    if (outFmt) *outFmt = fmt;
+    *outTiles = p + start;
+    *outBytes = tSz;
+    return tSz > 0;
+}
+
+static bool bootParseNscr(const uint8_t *p, size_t sz, uint16_t *outW, uint16_t *outH, const uint8_t **outEntries, size_t *outCount) {
+    if (!p || sz < 36 || memcmp(p, "RCSN", 4) != 0 || memcmp(p + 16, "NRCS", 4) != 0) return false;
+    uint16_t w = bootRd16(p + 16 + 8);
+    uint16_t h = bootRd16(p + 16 + 10);
+    uint32_t mSz = bootRd32(p + 16 + 16);
+    size_t start = 16 + 20;
+    if (start >= sz) return false;
+    if (start + mSz > sz) mSz = (uint32_t)(sz - start);
+    *outW = w;
+    *outH = h;
+    *outEntries = p + start;
+    *outCount = mSz / 2;
+    return w > 0 && h > 0 && mSz >= 2;
+}
+
+static void bootLoadNativeAssetsOnce() {
+    if (sBootAssets.loaded) return;
+    sBootAssets.loaded = true;
+
+    sBootAssets.bgBase = (uint32_t *)malloc((size_t)BOOT_W * (size_t)BOOT_H * sizeof(uint32_t));
+    if (sBootAssets.bgBase) {
+        /* Safe fallback Platinum blue scanlines if pl_plist_gra isn't present (e.g. missing ROM) */
+        for (int y = 0; y < BOOT_H; ++y) {
+            uint32_t c = ((y & 3) < 2) ? bootAbgr(0x63, 0x94, 0xB5) : bootAbgr(0x52, 0x84, 0xAD);
+            uint32_t *row = sBootAssets.bgBase + y * BOOT_W;
+            for (int x = 0; x < BOOT_W; ++x) row[x] = c;
         }
     }
 
-    /* Classic 8-dot Platinum wait-dial orbiting around the Poké Ball */
-    const float kPi2 = 6.2831853f;
-    for (int i = 0; i < 8; ++i) {
-        float ang = (float)i * (kPi2 / 8.0f) - 1.5707963f;
-        int dotX = cx + (int)lroundf(cosf(ang) * (float)(r + 12));
-        int dotY = cy + (int)lroundf(sinf(ang) * (float)(r + 12));
-        int dist = (i - (int)(spinStep & 7u) + 8) & 7;
-        uint8_t cr, cg, cb;
-        int rad = 2;
-        if (dist == 0) {
-            cr = 0xF0; cg = 0xFC; cb = 0xFF; rad = 3;
-        } else if (dist == 7) {
-            cr = 0x88; cg = 0xD0; cb = 0xF0; rad = 2;
-        } else if (dist == 6) {
-            cr = 0x58; cg = 0x94; cb = 0xBC; rad = 2;
-        } else {
-            cr = 0x38; cg = 0x52; cb = 0x70; rad = 2;
-        }
-        for (int dy = -rad; dy <= rad; ++dy) {
-            for (int dx = -rad; dx <= rad; ++dx) {
-                if (dx * dx + dy * dy <= rad * rad) {
-                    bootPut(dotX + dx, dotY + dy, bootAbgr(cr, cg, cb));
+    /* 1. Native Platinum blue scanline + Poké Ball subscreen BG (graphic/pl_plist_gra.narc: 12, 13, 14) */
+    {
+        BootBuf narc;
+        if (sBootAssets.bgBase && bootLoadNarc("graphic/pl_plist_gra.narc", "pokelist/pl_plist_gra.narc", &narc)) {
+            const uint8_t *mTiles = nullptr, *mPal = nullptr, *mMap = nullptr;
+            size_t szTiles = 0, szPal = 0, szMap = 0;
+            uint32_t pal[256] = {};
+            size_t palCnt = 0;
+            uint32_t fmt = 0;
+            const uint8_t *tiles = nullptr;
+            size_t tilesBytes = 0;
+            uint16_t sw = 0, sh = 0;
+            const uint8_t *entries = nullptr;
+            size_t entryCnt = 0;
+            if (bootNarcMember(narc, 12, &mTiles, &szTiles)
+                && bootNarcMember(narc, 13, &mPal, &szPal)
+                && bootNarcMember(narc, 14, &mMap, &szMap)
+                && bootParseNclr(mPal, szPal, pal, 256, &palCnt)
+                && bootParseNcgr(mTiles, szTiles, &fmt, &tiles, &tilesBytes)
+                && bootParseNscr(mMap, szMap, &sw, &sh, &entries, &entryCnt)
+                && sw >= 256 && sh >= 192 && fmt == 3) {
+                uint32_t *bg256 = (uint32_t *)malloc(256u * 192u * sizeof(uint32_t));
+                if (bg256) {
+                    for (int y = 0; y < 192; ++y) {
+                        for (int x = 0; x < 256; ++x) {
+                            size_t cell = (size_t)(y / 8) * (size_t)(sw / 8) + (size_t)(x / 8);
+                            if (cell >= entryCnt) { bg256[y * 256 + x] = pal[0]; continue; }
+                            uint16_t e = bootRd16(entries + cell * 2);
+                            unsigned col = (unsigned)(x & 7) ^ ((e & 0x400u) ? 7u : 0u);
+                            unsigned row = (unsigned)(y & 7) ^ ((e & 0x800u) ? 7u : 0u);
+                            size_t boff = (size_t)(e & 1023u) * 32u + (size_t)row * 4u + (size_t)(col >> 1);
+                            unsigned idx = (boff < tilesBytes) ? ((tiles[boff] >> ((col & 1u) * 4u)) & 15u) : 0u;
+                            unsigned cidx = ((unsigned)(e >> 12) * 16u) + idx;
+                            bg256[y * 256 + x] = (cidx < palCnt) ? pal[cidx] : pal[0];
+                        }
+                    }
+                    const int bx0 = (BOOT_W - 256) / 2;
+                    const int by0 = 16; /* Multiple of 16 so horizontal scanline phase aligns seamlessly */
+                    for (int y = 0; y < BOOT_H; ++y) {
+                        int srcRow = ((y - by0) % 16 + 16) % 16;
+                        uint32_t stripe = bg256[srcRow * 256];
+                        uint32_t *dst = sBootAssets.bgBase + y * BOOT_W;
+                        for (int x = 0; x < BOOT_W; ++x) dst[x] = stripe;
+                    }
+                    for (int y = 0; y < 192; ++y) {
+                        int dy = by0 + y;
+                        if (dy < 0 || dy >= BOOT_H) continue;
+                        memcpy(sBootAssets.bgBase + dy * BOOT_W + bx0, bg256 + y * 256, 256u * sizeof(uint32_t));
+                    }
+                    free(bg256);
                 }
             }
+            narc.reset();
+        }
+    }
+
+    /* 2. Official Pokémon Platinum Version Logo (demo/title/titledemo.narc: 11, 12, 22) */
+    {
+        BootBuf narc;
+        if (sBootAssets.bgBase && bootLoadNarc("demo/title/titledemo.narc", "title/titledemo.narc", &narc)) {
+            const uint8_t *mPal = nullptr, *mTiles = nullptr, *mMap = nullptr;
+            size_t szPal = 0, szTiles = 0, szMap = 0;
+            uint32_t pal[256] = {};
+            size_t palCnt = 0;
+            uint32_t fmt = 0;
+            const uint8_t *tiles = nullptr;
+            size_t tilesBytes = 0;
+            uint16_t lw = 0, lh = 0;
+            const uint8_t *entries = nullptr;
+            size_t entryCnt = 0;
+            if (bootNarcMember(narc, 11, &mPal, &szPal)
+                && bootNarcMember(narc, 12, &mTiles, &szTiles)
+                && bootNarcMember(narc, 22, &mMap, &szMap)
+                && bootParseNclr(mPal, szPal, pal, 256, &palCnt)
+                && bootParseNcgr(mTiles, szTiles, &fmt, &tiles, &tilesBytes)
+                && bootParseNscr(mMap, szMap, &lw, &lh, &entries, &entryCnt)
+                && lw >= 256 && lh >= 192 && fmt == 4) {
+                /* Find tight bounding box of non-transparent logo pixels so it centers cleanly */
+                int minX = 256, minY = 192, maxX = -1, maxY = -1;
+                uint32_t *logo = (uint32_t *)calloc(256u * 192u, sizeof(uint32_t));
+                if (logo) {
+                    for (int y = 0; y < 192; ++y) {
+                        for (int x = 0; x < 256; ++x) {
+                            size_t cell = (size_t)(y / 8) * (size_t)(lw / 8) + (size_t)(x / 8);
+                            if (cell >= entryCnt) continue;
+                            uint16_t e = bootRd16(entries + cell * 2);
+                            unsigned col = (unsigned)(x & 7) ^ ((e & 0x400u) ? 7u : 0u);
+                            unsigned row = (unsigned)(y & 7) ^ ((e & 0x800u) ? 7u : 0u);
+                            size_t boff = (size_t)(e & 1023u) * 64u + (size_t)row * 8u + (size_t)col;
+                            unsigned idx = (boff < tilesBytes) ? tiles[boff] : 0u;
+                            if (idx != 0 && idx < palCnt) {
+                                logo[y * 256 + x] = pal[idx];
+                                if (x < minX) minX = x;
+                                if (y < minY) minY = y;
+                                if (x > maxX) maxX = x;
+                                if (y > maxY) maxY = y;
+                            }
+                        }
+                    }
+                    if (maxX >= minX && maxY >= minY) {
+                        int cw = maxX - minX + 1;
+                        int ch = maxY - minY + 1;
+                        int lx0 = (BOOT_W - cw) / 2;
+                        int ly0 = 26;
+                        for (int y = 0; y < ch; ++y) {
+                            int dy = ly0 + y;
+                            if (dy < 0 || dy >= BOOT_H) continue;
+                            for (int x = 0; x < cw; ++x) {
+                                int dx = lx0 + x;
+                                if (dx < 0 || dx >= BOOT_W) continue;
+                                uint32_t c = logo[(minY + y) * 256 + (minX + x)];
+                                if (c) sBootAssets.bgBase[dy * BOOT_W + dx] = c;
+                            }
+                        }
+                    }
+                    free(logo);
+                }
+            }
+            narc.reset();
+        }
+    }
+
+    /* 3. Official Platinum standard_system window frame + 8-frame wait dial (graphic/pl_winframe.narc) */
+    {
+        BootBuf narc;
+        if (bootLoadNarc("graphic/pl_winframe.narc", nullptr, &narc)) {
+            const uint8_t *mFrame = nullptr, *mPal = nullptr, *mDial = nullptr;
+            size_t szFrame = 0, szPal = 0, szDial = 0;
+            uint32_t fmt = 0;
+            const uint8_t *tiles = nullptr;
+            size_t tilesBytes = 0;
+            size_t palCnt = 0;
+            if (bootNarcMember(narc, 0, &mFrame, &szFrame)
+                && bootNarcMember(narc, 24, &mPal, &szPal)
+                && bootParseNclr(mPal, szPal, sBootAssets.winPal, 16, &palCnt)
+                && bootParseNcgr(mFrame, szFrame, &fmt, &tiles, &tilesBytes)
+                && fmt == 3 && tilesBytes >= 9u * 32u) {
+                sBootAssets.winTiles = (uint8_t *)malloc(tilesBytes);
+                if (sBootAssets.winTiles) {
+                    memcpy(sBootAssets.winTiles, tiles, tilesBytes);
+                    sBootAssets.winTilesSize = tilesBytes;
+                    sBootAssets.hasWinFrame = true;
+                }
+            }
+            if (bootNarcMember(narc, 23, &mDial, &szDial)
+                && bootParseNcgr(mDial, szDial, &fmt, &tiles, &tilesBytes)
+                && fmt == 3 && tilesBytes >= 32u * 32u) {
+                sBootAssets.dialTiles = (uint8_t *)malloc(tilesBytes);
+                if (sBootAssets.dialTiles) {
+                    memcpy(sBootAssets.dialTiles, tiles, tilesBytes);
+                    sBootAssets.dialTilesSize = tilesBytes;
+                    sBootAssets.hasWaitDial = true;
+                }
+            }
+            narc.reset();
+        }
+    }
+
+    /* 4. Official In-Game Pokémon Platinum Font (graphic/pl_font.narc: font_message_NFGR=1, font_NCLR=6) */
+    {
+        BootBuf narc;
+        if (bootLoadNarc("graphic/pl_font.narc", nullptr, &narc)) {
+            const uint8_t *mFont = nullptr, *mPal = nullptr;
+            size_t szFont = 0, szPal = 0;
+            size_t palCnt = 0;
+            if (bootNarcMember(narc, 6, &mPal, &szPal)) {
+                bootParseNclr(mPal, szPal, sBootAssets.fontPal, 16, &palCnt);
+            }
+            if (bootNarcMember(narc, 1, &mFont, &szFont) && szFont >= 16) {
+                uint32_t dataOff = bootRd32(mFont + 0);
+                uint32_t widthOff = bootRd32(mFont + 4);
+                uint32_t numGlyphs = bootRd32(mFont + 8);
+                uint8_t maxH = mFont[13];
+                uint8_t gW = mFont[14];
+                uint8_t gH = mFont[15];
+                uint32_t gBytes = 16u * (uint32_t)gW * (uint32_t)gH;
+                if (gW >= 1 && gW <= 2 && gH >= 1 && gH <= 2 && numGlyphs > 0
+                    && (size_t)dataOff + (size_t)numGlyphs * gBytes <= szFont
+                    && (size_t)widthOff + (size_t)numGlyphs <= szFont) {
+                    sBootAssets.fontRaw = (uint8_t *)malloc(szFont);
+                    if (sBootAssets.fontRaw) {
+                        memcpy(sBootAssets.fontRaw, mFont, szFont);
+                        sBootAssets.fontRawSize = szFont;
+                        sBootAssets.fontDataOff = dataOff;
+                        sBootAssets.fontWidthOff = widthOff;
+                        sBootAssets.fontNumGlyphs = numGlyphs;
+                        sBootAssets.fontMaxH = maxH ? maxH : 16;
+                        sBootAssets.fontTileW = gW;
+                        sBootAssets.fontTileH = gH;
+                        sBootAssets.fontGlyphBytes = gBytes;
+                        sBootAssets.hasFont = true;
+                    }
+                }
+            }
+            narc.reset();
         }
     }
 }
 
-static void bootDrawPlatinumDialogueBox(int x, int y, int w, int h) {
-    const uint32_t darkOuter = bootAbgr(0x28, 0x30, 0x38);
-    const uint32_t bevelHi   = bootAbgr(0x88, 0xAC, 0xCC);
-    const uint32_t bevelMid  = bootAbgr(0x5C, 0x7A, 0x9C);
-    const uint32_t bevelLo   = bootAbgr(0x3C, 0x52, 0x6C);
-    const uint32_t innerRim  = bootAbgr(0xD4, 0xDC, 0xE4);
-    const uint32_t cream     = bootAbgr(0xF8, 0xF8, 0xFA);
+/* Map ASCII / Latin-1 / UTF-8 'é' to Platinum's exact charcode.h index */
+static uint16_t bootNextCharCode(const unsigned char **pp) {
+    unsigned char c = **pp;
+    if (!c) return 0;
+    (*pp)++;
+    /* Handle UTF-8 'é' (0xC3 0xA9) as well as Latin-1 0xE9 */
+    if (c == 0xC3 && **pp == 0xA9) { (*pp)++; return 0x0188u; }
+    if (c == 0xE9) return 0x0188u;
+    if (c >= '0' && c <= '9') return (uint16_t)(0x0121u + (c - '0'));
+    if (c >= 'A' && c <= 'Z') return (uint16_t)(0x012Bu + (c - 'A'));
+    if (c >= 'a' && c <= 'z') return (uint16_t)(0x0145u + (c - 'a'));
+    switch (c) {
+    case ' ':  return 0x01DEu;
+    case '!':  return 0x01ABu;
+    case '?':  return 0x01ACu;
+    case ',':  return 0x01ADu;
+    case '.':  return 0x01AEu;
+    case '/':  return 0x01B1u;
+    case '\'': return 0x01B3u;
+    case '"':  return 0x01B5u;
+    case '(':  return 0x01B9u;
+    case ')':  return 0x01BAu;
+    case '+':  return 0x01BDu;
+    case '-':  return 0x01BEu;
+    case '*':  return 0x01BFu;
+    case '#':  return 0x01C0u;
+    case '=':  return 0x01C1u;
+    case '&':  return 0x01C2u;
+    case '~':  return 0x01C3u;
+    case ':':  return 0x01C4u;
+    case ';':  return 0x01C5u;
+    case '%':  return 0x01D2u;
+    case '_':  return 0x01E9u;
+    default:   return 0x01DEu;
+    }
+}
 
-    /* Outer rounded frame */
-    bootFillRect(x + 2, y, w - 4, h, darkOuter);
-    bootFillRect(x, y + 2, w, h - 4, darkOuter);
-    bootFillRect(x + 1, y + 1, w - 2, h - 2, darkOuter);
+static void bootDrawPlatinumText(int x, int y, const char *s, uint32_t fg, uint32_t shadow) {
+    if (!s || !*s) return;
+    if (!sBootAssets.hasFont) return;
+    const uint8_t *widths = sBootAssets.fontRaw + sBootAssets.fontWidthOff;
+    int cx = x;
+    const unsigned char *p = (const unsigned char *)s;
+    while (*p) {
+        uint16_t cc = bootNextCharCode(&p);
+        if (cc == 0 || cc > sBootAssets.fontNumGlyphs) continue;
+        uint32_t gi = (uint32_t)(cc - 1u);
+        uint8_t gw = widths[gi];
+        const uint8_t *gbase = sBootAssets.fontRaw + sBootAssets.fontDataOff + gi * sBootAssets.fontGlyphBytes;
+        unsigned nTiles = (unsigned)sBootAssets.fontTileW * (unsigned)sBootAssets.fontTileH;
+        for (unsigned t = 0; t < nTiles; ++t) {
+            int tx = (int)(t % sBootAssets.fontTileW) * 8;
+            int ty = (int)(t / sBootAssets.fontTileW) * 8;
+            const uint8_t *tptr = gbase + t * 16u;
+            for (int row = 0; row < 8; ++row) {
+                uint16_t word = bootRd16(tptr + row * 2);
+                uint8_t hi = (uint8_t)(word >> 8);
+                uint8_t lo = (uint8_t)(word & 0xFFu);
+                for (int col = 0; col < 8; ++col) {
+                    uint8_t byte = (col < 4) ? hi : lo;
+                    unsigned shift = (unsigned)(3 - (col & 3)) * 2u;
+                    unsigned val = (byte >> shift) & 3u;
+                    if (val == 1u) {
+                        bootPut(cx + tx + col, y + ty + row, fg);
+                    } else if (val == 2u && shadow) {
+                        bootPut(cx + tx + col, y + ty + row, shadow);
+                    }
+                }
+            }
+        }
+        cx += (int)gw;
+    }
+}
 
-    /* Steel-blue Platinum Gen 4 bevel */
-    bootFillRect(x + 2, y + 2, w - 4, h - 4, bevelMid);
-    bootFillRect(x + 3, y + 2, w - 6, 2, bevelHi);
-    bootFillRect(x + 2, y + 3, 2, h - 6, bevelHi);
-    bootFillRect(x + 3, y + h - 4, w - 6, 2, bevelLo);
-    bootFillRect(x + w - 4, y + 3, 2, h - 6, bevelLo);
+static void bootBlitTile4(int tx, int ty, unsigned tileIdx, const uint8_t *tiles, size_t tilesBytes, const uint32_t *pal) {
+    size_t base = (size_t)tileIdx * 32u;
+    if (!tiles || base + 32u > tilesBytes) return;
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            unsigned idx = (tiles[base + (size_t)y * 4u + (size_t)(x >> 1)] >> ((x & 1) * 4)) & 15u;
+            if (idx != 0) bootPut(tx + x, ty + y, pal[idx]);
+        }
+    }
+}
 
-    /* Subtle dark separator + cream interior */
-    bootFillRect(x + 6, y + 6, w - 12, h - 12, darkOuter);
-    bootFillRect(x + 7, y + 7, w - 14, h - 14, cream);
-    bootFillRect(x + 7, y + 7, w - 14, 1, innerRim);
-    bootFillRect(x + 7, y + h - 9, w - 14, 2, innerRim);
+static void bootDrawNativeWindow(int wx, int wy, int wwTiles, int whTiles) {
+    const uint32_t white = sBootAssets.hasFont ? sBootAssets.fontPal[15] : bootAbgr(0xFF, 0xFF, 0xFF);
+    bootFillRect(wx, wy, wwTiles * 8, whTiles * 8, white);
+    if (sBootAssets.hasWinFrame) {
+        const uint8_t *ft = sBootAssets.winTiles;
+        const size_t fsz = sBootAssets.winTilesSize;
+        const uint32_t *fp = sBootAssets.winPal;
+        bootBlitTile4(wx - 8, wy - 8, 0, ft, fsz, fp);
+        for (int i = 0; i < wwTiles; ++i) bootBlitTile4(wx + i * 8, wy - 8, 1, ft, fsz, fp);
+        bootBlitTile4(wx + wwTiles * 8, wy - 8, 2, ft, fsz, fp);
+        for (int j = 0; j < whTiles; ++j) {
+            bootBlitTile4(wx - 8, wy + j * 8, 3, ft, fsz, fp);
+            bootBlitTile4(wx + wwTiles * 8, wy + j * 8, 5, ft, fsz, fp);
+        }
+        bootBlitTile4(wx - 8, wy + whTiles * 8, 6, ft, fsz, fp);
+        for (int i = 0; i < wwTiles; ++i) bootBlitTile4(wx + i * 8, wy + whTiles * 8, 7, ft, fsz, fp);
+        bootBlitTile4(wx + wwTiles * 8, wy + whTiles * 8, 8, ft, fsz, fp);
+    } else {
+        /* Fallback border only when ROM isn't present yet */
+        const uint32_t border = bootAbgr(0x4A, 0x52, 0x5A);
+        bootFillRect(wx - 4, wy - 4, wwTiles * 8 + 8, 4, border);
+        bootFillRect(wx - 4, wy + whTiles * 8, wwTiles * 8 + 8, 4, border);
+        bootFillRect(wx - 4, wy, 4, whTiles * 8, border);
+        bootFillRect(wx + wwTiles * 8, wy, 4, whTiles * 8, border);
+    }
+}
 
-    /* Classic Platinum dialogue box corner accents */
-    bootFillRect(x + 3, y + 3, 3, 3, bootAbgr(0xB8, 0xD8, 0xF0));
-    bootFillRect(x + w - 6, y + 3, 3, 3, bootAbgr(0xB8, 0xD8, 0xF0));
-    bootFillRect(x + 3, y + h - 6, 3, 3, bootAbgr(0x70, 0x94, 0xB8));
-    bootFillRect(x + w - 6, y + h - 6, 3, 3, bootAbgr(0x70, 0x94, 0xB8));
+static void bootDrawNativeWaitDial(int dx, int dy, unsigned frameIdx) {
+    if (!sBootAssets.hasWaitDial || !sBootAssets.hasFont) return;
+    unsigned f = frameIdx & 7u;
+    for (int ty = 0; ty < 2; ++ty) {
+        for (int tx = 0; tx < 2; ++tx) {
+            bootBlitTile4(dx + tx * 8, dy + ty * 8, f * 4u + (unsigned)(ty * 2 + tx),
+                          sBootAssets.dialTiles, sBootAssets.dialTilesSize, sBootAssets.fontPal);
+        }
+    }
 }
 
 static void bootRenderFrame(int pct, const char *status, const char *subNote) {
@@ -335,75 +634,50 @@ static void bootRenderFrame(int pct, const char *status, const char *subNote) {
     if (pct < 0) pct = 0;
     if (pct > 100) pct = 100;
 
-    /* 1. Sinnoh slate-indigo vertical gradient + diagonal Platinum diamond lattice */
-    for (int y = 0; y < BOOT_H; ++y) {
-        uint8_t br = (uint8_t)(0x22 - (y * 0x10) / BOOT_H);
-        uint8_t bg = (uint8_t)(0x32 - (y * 0x14) / BOOT_H);
-        uint8_t bb = (uint8_t)(0x4A - (y * 0x1A) / BOOT_H);
-        uint32_t baseCol = bootAbgr(br, bg, bb);
-        uint32_t gridCol = bootAbgr((uint8_t)(br + 8), (uint8_t)(bg + 10), (uint8_t)(bb + 14));
-        uint32_t *row = sBootScreenBuf + y * BOOT_W;
-        for (int x = 0; x < BOOT_W; ++x) {
-            bool diag = (((x + y) & 15) == 0) || (((x - y + 512) & 15) == 0);
-            row[x] = diag ? gridCol : baseCol;
-        }
+    bootLoadNativeAssetsOnce();
+
+    /* 1. Pre-composited native Platinum blue scanline + Poké Ball + official Platinum logo */
+    if (sBootAssets.bgBase) {
+        memcpy(sBootScreenBuf, sBootAssets.bgBase, (size_t)BOOT_W * (size_t)BOOT_H * sizeof(uint32_t));
     }
 
-    /* Faint Trainer-Card style oversized Poké Ball watermarks */
-    bootDrawWatermarkPokeball(424, 118, 66);
-    bootDrawWatermarkPokeball(52, 134, 54);
+    /* 2. Authentic Platinum standard_system window frame (48x8 tiles interior = 384x64) */
+    const int wx = 48, wy = 178, wwTiles = 48, whTiles = 8;
+    bootDrawNativeWindow(wx, wy, wwTiles, whTiles);
 
-    /* 2. Top Platinum header bar */
-    bootFillRect(0, 0, BOOT_W, 34, bootAbgr(0x28, 0x3B, 0x56));
-    bootFillRect(0, 32, BOOT_W, 2, bootAbgr(0x78, 0xA8, 0xD0));
-    bootFillRect(0, 34, BOOT_W, 2, bootAbgr(0x10, 0x18, 0x24));
+    /* 3. Official 8-frame Platinum spinning wait dial (top-right inside window) */
+    bootDrawNativeWaitDial(wx + wwTiles * 8 - 22, wy + 2, sBootSpinStep);
 
-    const char *title = "POK\xE9MON PLATINUM";
-    int tw = bootMeasureText(title, 2);
-    bootDrawText((BOOT_W - tw) / 2, 10, title, 2, bootAbgr(0xF8, 0xFC, 0xFF), bootAbgr(0x14, 0x20, 0x34));
-
-    /* Subtle right badge */
-    const char *sub = "VITAnum";
-    int sw = bootMeasureText(sub, 1);
-    bootDrawText(BOOT_W - sw - 12, 14, sub, 1, bootAbgr(0x98, 0xC4, 0xE4), bootAbgr(0x14, 0x20, 0x34));
-
-    /* 3. Centerpiece animated Poké Ball + 8-dot Platinum wait-dial */
-    bootDrawPokeball(BOOT_W / 2, 100, 22, sBootSpinStep);
-
-    /* 4. Authentic Gen 4 Platinum Dialogue / Progress Box */
-    bootDrawPlatinumDialogueBox(22, 162, BOOT_W - 44, 92);
-
-    const uint32_t ink = bootAbgr(0x30, 0x38, 0x42);
-    const uint32_t inkShad = bootAbgr(0xD4, 0xD8, 0xE0);
-    const uint32_t subInk = bootAbgr(0x5C, 0x68, 0x78);
+    /* 4. Official in-game Pokémon Platinum font (font_message_NFGR + font_NCLR[1]/[2]) */
+    const uint32_t fg = sBootAssets.hasFont ? sBootAssets.fontPal[1] : bootAbgr(0x5A, 0x5A, 0x52);
+    const uint32_t sh = sBootAssets.hasFont ? sBootAssets.fontPal[2] : bootAbgr(0xAC, 0xBD, 0xBD);
 
     if (status && *status) {
-        bootDrawText(40, 178, status, 1, ink, inkShad);
+        bootDrawPlatinumText(wx + 8, wy + 3, status, fg, sh);
     }
 
-    /* Classic Platinum HP-bar styled progress capsule */
-    const int bx = 40, by = 199, bw = 356, bh = 14;
-    bootFillRect(bx + 1, by, bw - 2, bh, bootAbgr(0x34, 0x3C, 0x46));
-    bootFillRect(bx, by + 1, bw, bh - 2, bootAbgr(0x34, 0x3C, 0x46));
-    bootFillRect(bx + 2, by + 2, bw - 4, bh - 4, bootAbgr(0xDC, 0xE4, 0xE8));
-    bootFillRect(bx + 2, by + 2, bw - 4, 2, bootAbgr(0xB8, 0xC4, 0xCE));
+    /* 5. Platinum HP-bar styled progress capsule (exact Gen 4 HP bar colors) */
+    const int bx = wx + 8, by = wy + 25, bw = 324, bh = 11;
+    bootFillRect(bx, by, bw, bh, bootAbgr(0x4A, 0x52, 0x5A));
+    bootFillRect(bx + 1, by + 1, bw - 2, bh - 2, bootAbgr(0xE8, 0xE8, 0xE8));
+    bootFillRect(bx + 2, by + 2, bw - 4, bh - 4, bootAbgr(0x52, 0x52, 0x52));
 
     int fillW = ((bw - 4) * pct) / 100;
     if (fillW > 0) {
-        bootFillRect(bx + 2, by + 2, fillW, bh - 4, bootAbgr(0x28, 0xC8, 0x68));
-        bootFillRect(bx + 2, by + 2, fillW, 3, bootAbgr(0x78, 0xF0, 0xA4));
-        bootFillRect(bx + 2, by + bh - 4, fillW, 2, bootAbgr(0x18, 0x90, 0x4C));
+        bootFillRect(bx + 2, by + 2, fillW, 2, bootAbgr(0x58, 0xF8, 0x88));
+        bootFillRect(bx + 2, by + 4, fillW, 3, bootAbgr(0x20, 0xC8, 0x58));
+        bootFillRect(bx + 2, by + 7, fillW, 2, bootAbgr(0x18, 0x98, 0x40));
     }
 
     char pctBuf[16];
-    snprintf(pctBuf, sizeof(pctBuf), "%3d%%", pct);
-    bootDrawText(bx + bw + 8, by + 3, pctBuf, 1, ink, inkShad);
+    snprintf(pctBuf, sizeof(pctBuf), "%d%%", pct);
+    bootDrawPlatinumText(bx + bw + 8, by - 3, pctBuf, fg, sh);
 
     const char *note = subNote ? subNote
         : (sBootIsFirstRun
             ? "First-time setup takes ~1 minute. Future launches will be fast!"
             : "Preparing display and Sinnoh region data...");
-    bootDrawText(40, 224, note, 1, subInk, 0);
+    bootDrawPlatinumText(wx + 8, wy + 43, note, fg, sh);
 }
 
 static void bootPresentNow() {
@@ -464,14 +738,14 @@ extern "C" void Vitanum_BootScreen_Init(int isFirstRun) {
     if (FILE *pf = fopen("boot-preview.enabled", "rb")) {
         fclose(pf);
         sBootIsFirstRun = true;
-        sBootSpinStep = 3;
+        sBootSpinStep = 1;
         bootRenderFrame(47, "Preparing Sinnoh region data... (160 / 341)", nullptr);
         if (FILE *out = fopen("boot-preview-first.rgba", "wb")) {
             fwrite(sBootScreenBuf, 1, (size_t)BOOT_W * (size_t)BOOT_H * 4u, out);
             fclose(out);
         }
         sBootIsFirstRun = false;
-        sBootSpinStep = 6;
+        sBootSpinStep = 5;
         bootRenderFrame(68, "Warming display shaders...", nullptr);
         if (FILE *out = fopen("boot-preview-normal.rgba", "wb")) {
             fwrite(sBootScreenBuf, 1, (size_t)BOOT_W * (size_t)BOOT_H * 4u, out);
@@ -511,6 +785,7 @@ extern "C" void Vitanum_BootScreen_OnExtractProgress(unsigned current, unsigned 
 extern "C" void Vitanum_BootScreen_Shutdown(void) {
     if (!sBootScreenActive) return;
     sBootScreenActive = false;
+    sBootAssets.clear();
     if (sBootScreenTex) {
         glDeleteTextures(1, &sBootScreenTex);
         sBootScreenTex = 0;
