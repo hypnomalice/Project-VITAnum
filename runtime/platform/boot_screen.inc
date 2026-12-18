@@ -1,9 +1,10 @@
 /* Authentic Native-Asset Pokémon Platinum Boot & First-Time Setup Screen (480x272 -> 960x544)
- * Loads genuine unmodified assets directly from platinum/assets/ or platinum.nds (NitroFS):
- *   - graphic/pl_plist_gra.narc   : official Platinum blue scanline & Poké Ball subscreen BG
- *   - demo/title/titledemo.narc   : official Pokémon Platinum Version logo
- *   - graphic/pl_winframe.narc    : official standard_system 9-slice frame & 8-frame wait dial
- *   - graphic/pl_font.narc        : official in-game variable-width Platinum dialogue font & palette
+ * Pure black backdrop matching the start screen for a seamless transition, using genuine
+ * unmodified assets loaded directly from platinum/assets/ or platinum.nds (NitroFS):
+ *   - demo/title/titledemo.narc        : official Pokémon Platinum Version logo (white-matte defringed for black BG)
+ *   - poketool/pokegra/pl_pokegra.narc : official Drifloon front sprite (species #425, gentle ease-in-out float)
+ *   - graphic/pl_winframe.narc         : official standard_system 9-slice frame & 8-frame wait dial
+ *   - graphic/pl_font.narc             : official in-game variable-width Platinum dialogue font & palette
  * Zero custom art or third-party fonts; all temporary buffers are freed on Shutdown(). */
 
 #include <ctype.h>
@@ -18,6 +19,7 @@ static bool sBootIsFirstRun = false;
 static GLuint sBootScreenTex = 0;
 static uint32_t *sBootScreenBuf = nullptr;
 static unsigned sBootSpinStep = 0;
+static u64 sBootStartTick = 0;
 static u64 sBootLastDrawTick = 0;
 static int sBootLastPct = -1;
 
@@ -59,7 +61,7 @@ static void bootFillRect(int x, int y, int w, int h, uint32_t col) {
     }
 }
 
-/* ---------- Minimal NitroFS + NARC + Nitro 2D/Font Loader ---------- */
+/* ---------- Minimal NitroFS + NARC + Nitro 2D/Font/Sprite Loader ---------- */
 
 struct BootBuf {
     uint8_t *data = nullptr;
@@ -69,7 +71,12 @@ struct BootBuf {
 
 struct BootNativeAssets {
     bool loaded = false;
-    uint32_t *bgBase = nullptr; /* Pre-composited 480x272 Platinum BG + official logo */
+    uint32_t *bgBase = nullptr; /* Pre-composited 480x272 pure black BG + defringed official Platinum logo */
+    /* Native Platinum Drifloon front sprite (pl_pokegra.narc: species 425 frame 0, tightly cropped) */
+    uint32_t *drifPixels = nullptr;
+    int drifW = 0;
+    int drifH = 0;
+    bool hasDrifloon = false;
     /* Native Platinum dialogue font (pl_font.narc: font_message_NFGR + font_NCLR) */
     uint8_t *fontRaw = nullptr;
     size_t fontRawSize = 0;
@@ -94,10 +101,12 @@ struct BootNativeAssets {
 
     void clear() {
         free(bgBase); bgBase = nullptr;
+        free(drifPixels); drifPixels = nullptr; drifW = drifH = 0;
         free(fontRaw); fontRaw = nullptr; fontRawSize = 0;
         free(winTiles); winTiles = nullptr; winTilesSize = 0;
         free(dialTiles); dialTiles = nullptr; dialTilesSize = 0;
         loaded = false;
+        hasDrifloon = false;
         hasFont = false;
         hasWinFrame = false;
         hasWaitDial = false;
@@ -111,7 +120,7 @@ static bool bootReadFileToBuf(const char *path, BootBuf *out) {
     if (!f) return false;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return false; }
     long len = ftell(f);
-    if (len <= 0 || len > 8 * 1024 * 1024) { fclose(f); return false; }
+    if (len <= 0 || len > 16 * 1024 * 1024) { fclose(f); return false; }
     if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return false; }
     uint8_t *buf = (uint8_t *)malloc((size_t)len);
     if (!buf) { fclose(f); return false; }
@@ -130,21 +139,19 @@ static bool bootStrCaseEqN(const char *a, const char *b, size_t len) {
     return true;
 }
 
-/* Read a single NitroFS file directly from platinum.nds without extracting the whole ROM */
-static bool bootReadFromNdsRom(const char *romPath, const char *relPath, BootBuf *out) {
-    FILE *f = fopen(romPath, "rb");
-    if (!f) return false;
+/* Locate a single NitroFS file inside platinum.nds and return its (start, size) range */
+static bool bootLocateInNdsRom(FILE *f, const char *relPath, uint32_t *outStart, uint32_t *outSize) {
     uint8_t hdr[0x60];
-    if (fread(hdr, 1, sizeof(hdr), f) != sizeof(hdr)) { fclose(f); return false; }
-    if (memcmp(hdr, "POKEMON PL", 10) != 0 || memcmp(hdr + 12, "CPU", 3) != 0) { fclose(f); return false; }
+    if (fseek(f, 0, SEEK_SET) != 0 || fread(hdr, 1, sizeof(hdr), f) != sizeof(hdr)) return false;
+    if (memcmp(hdr, "POKEMON PL", 10) != 0 || memcmp(hdr + 12, "CPU", 3) != 0) return false;
     uint32_t fntOff = bootRd32(hdr + 0x40), fntSz = bootRd32(hdr + 0x44);
     uint32_t fatOff = bootRd32(hdr + 0x48), fatSz = bootRd32(hdr + 0x4C);
-    if (fntSz < 8 || fntSz > 2 * 1024 * 1024 || fatSz < 8 || fatSz > 2 * 1024 * 1024) { fclose(f); return false; }
+    if (fntSz < 8 || fntSz > 2 * 1024 * 1024 || fatSz < 8 || fatSz > 2 * 1024 * 1024) return false;
 
     uint8_t *fnt = (uint8_t *)malloc(fntSz);
-    if (!fnt) { fclose(f); return false; }
+    if (!fnt) return false;
     if (fseek(f, (long)fntOff, SEEK_SET) != 0 || fread(fnt, 1, fntSz, f) != fntSz) {
-        free(fnt); fclose(f); return false;
+        free(fnt); return false;
     }
 
     uint16_t dirCount = bootRd16(fnt + 6);
@@ -189,18 +196,24 @@ static bool bootReadFromNdsRom(const char *romPath, const char *relPath, BootBuf
     }
 
     free(fnt);
-    if (foundFileId < 0 || (uint32_t)(foundFileId * 8 + 8) > fatSz) { fclose(f); return false; }
+    if (foundFileId < 0 || (uint32_t)(foundFileId * 8 + 8) > fatSz) return false;
 
     uint8_t fatEntry[8];
     if (fseek(f, (long)(fatOff + (uint32_t)foundFileId * 8u), SEEK_SET) != 0
-        || fread(fatEntry, 1, 8, f) != 8) {
-        fclose(f); return false;
-    }
+        || fread(fatEntry, 1, 8, f) != 8) return false;
     uint32_t start = bootRd32(fatEntry);
     uint32_t end = bootRd32(fatEntry + 4);
-    if (end <= start || (end - start) > 4 * 1024 * 1024) { fclose(f); return false; }
+    if (end <= start) return false;
+    *outStart = start;
+    *outSize = end - start;
+    return true;
+}
 
-    size_t sz = (size_t)(end - start);
+static bool bootReadFromNdsRom(const char *romPath, const char *relPath, BootBuf *out) {
+    FILE *f = fopen(romPath, "rb");
+    if (!f) return false;
+    uint32_t start = 0, sz = 0;
+    if (!bootLocateInNdsRom(f, relPath, &start, &sz) || sz > 4 * 1024 * 1024) { fclose(f); return false; }
     uint8_t *buf = (uint8_t *)malloc(sz);
     if (!buf) { fclose(f); return false; }
     if (fseek(f, (long)start, SEEK_SET) != 0 || fread(buf, 1, sz, f) != sz) {
@@ -212,7 +225,67 @@ static bool bootReadFromNdsRom(const char *romPath, const char *relPath, BootBuf
     return true;
 }
 
-/* Load a NARC from extracted assets first (instant), else directly from platinum.nds */
+/* Read just ONE member from a large NARC (like 15MB pl_pokegra.narc) without reading the whole archive */
+static bool bootReadSingleNarcMemberFromFile(FILE *f, uint32_t narcOff, uint32_t narcSz, uint32_t idx, BootBuf *out) {
+    uint8_t hdr[28];
+    if (narcSz < 32 || fseek(f, (long)narcOff, SEEK_SET) != 0 || fread(hdr, 1, sizeof(hdr), f) != sizeof(hdr)) return false;
+    if (memcmp(hdr, "NARC", 4) != 0 || memcmp(hdr + 16, "BTAF", 4) != 0) return false;
+    uint32_t btafSz = bootRd32(hdr + 20);
+    uint32_t count = bootRd32(hdr + 24);
+    if (idx >= count) return false;
+
+    uint8_t se[8];
+    if (fseek(f, (long)(narcOff + 28u + idx * 8u), SEEK_SET) != 0 || fread(se, 1, 8, f) != 8) return false;
+    uint32_t s = bootRd32(se), e = bootRd32(se + 4);
+    if (e <= s || (e - s) > 512 * 1024) return false;
+
+    uint8_t btnf[8];
+    uint32_t btnfOff = 16u + btafSz;
+    if (btnfOff + 8u > narcSz || fseek(f, (long)(narcOff + btnfOff), SEEK_SET) != 0 || fread(btnf, 1, 8, f) != 8) return false;
+    uint32_t btnfSz = bootRd32(btnf + 4);
+    uint32_t gmifOff = btnfOff + btnfSz;
+    if (gmifOff + 8u + e > narcSz) return false;
+
+    size_t sz = (size_t)(e - s);
+    uint8_t *buf = (uint8_t *)malloc(sz);
+    if (!buf) return false;
+    if (fseek(f, (long)(narcOff + gmifOff + 8u + s), SEEK_SET) != 0 || fread(buf, 1, sz, f) != sz) {
+        free(buf); return false;
+    }
+    out->data = buf;
+    out->size = sz;
+    return true;
+}
+
+static bool bootLoadSingleNarcMember(const char *canonicalPath, uint32_t memberIdx, BootBuf *out) {
+    char diskPath[256];
+    static const char *const kAssetRoots[] = { "platinum/assets", "ux0:data/VITAnum/platinum/assets" };
+    for (int i = 0; i < 2; ++i) {
+        snprintf(diskPath, sizeof(diskPath), "%s/%s", kAssetRoots[i], canonicalPath);
+        FILE *f = fopen(diskPath, "rb");
+        if (f) {
+            fseek(f, 0, SEEK_END);
+            long len = ftell(f);
+            bool ok = (len > 32) && bootReadSingleNarcMemberFromFile(f, 0, (uint32_t)len, memberIdx, out);
+            fclose(f);
+            if (ok) return true;
+        }
+    }
+    static const char *const kRomPaths[] = { "platinum.nds", "ux0:data/VITAnum/platinum.nds" };
+    for (int i = 0; i < 2; ++i) {
+        FILE *f = fopen(kRomPaths[i], "rb");
+        if (f) {
+            uint32_t start = 0, sz = 0;
+            bool ok = bootLocateInNdsRom(f, canonicalPath, &start, &sz)
+                      && bootReadSingleNarcMemberFromFile(f, start, sz, memberIdx, out);
+            fclose(f);
+            if (ok) return true;
+        }
+    }
+    return false;
+}
+
+/* Load a small NARC from extracted assets first (instant), else directly from platinum.nds */
 static bool bootLoadNarc(const char *canonicalPath, const char *altRomPath, BootBuf *out) {
     char diskPath[256];
     static const char *const kAssetRoots[] = { "platinum/assets", "ux0:data/VITAnum/platinum/assets" };
@@ -293,77 +366,110 @@ static bool bootParseNscr(const uint8_t *p, size_t sz, uint16_t *outW, uint16_t 
     return w > 0 && h > 0 && mSz >= 2;
 }
 
+/* Remove Game Freak's white-matte outer anti-aliasing fringe on logo_NCGR so it renders
+ * cleanly on a pure black background (leaves interior white PLATINUM letters 100% untouched). */
+static void bootDefringeLogoOnBlack(uint32_t *logo, int w, int h) {
+    const int n = w * h;
+    uint8_t *ext = (uint8_t *)calloc((size_t)n, 1);
+    int *queue = (int *)malloc((size_t)n * sizeof(int));
+    uint32_t *next = (uint32_t *)malloc((size_t)n * sizeof(uint32_t));
+    if (!ext || !queue || !next) {
+        free(ext); free(queue); free(next);
+        return;
+    }
+
+    int qh = 0, qt = 0;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if ((x == 0 || x == w - 1 || y == 0 || y == h - 1) && logo[y * w + x] == 0) {
+                ext[y * w + x] = 1;
+                queue[qt++] = y * w + x;
+            }
+        }
+    }
+    static const int kD4[4][2] = { {-1,0}, {1,0}, {0,-1}, {0,1} };
+    while (qh < qt) {
+        int cur = queue[qh++];
+        int cx = cur % w, cy = cur / w;
+        for (int d = 0; d < 4; ++d) {
+            int nx = cx + kD4[d][0], ny = cy + kD4[d][1];
+            if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
+                int ni = ny * w + nx;
+                if (!ext[ni] && logo[ni] == 0) {
+                    ext[ni] = 1;
+                    queue[qt++] = ni;
+                }
+            }
+        }
+    }
+
+    for (int pass = 0; pass < 3; ++pass) {
+        memcpy(next, logo, (size_t)n * sizeof(uint32_t));
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                int idx = y * w + x;
+                uint32_t c = logo[idx];
+                if (c == 0) continue;
+                bool touchesExt = false;
+                for (int dy = -1; dy <= 1 && !touchesExt; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        int nx = x + dx, ny = y + dy;
+                        if (nx >= 0 && nx < w && ny >= 0 && ny < h && ext[ny * w + nx]) {
+                            touchesExt = true;
+                            break;
+                        }
+                    }
+                }
+                if (!touchesExt) continue;
+                int r = (int)(c & 0xFFu);
+                int g = (int)((c >> 8) & 0xFFu);
+                int b = (int)((c >> 16) & 0xFFu);
+                int mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+                int mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+                if (mn >= 130) {
+                    next[idx] = 0;
+                } else if (mn >= 68 && (mx - mn) < 88) {
+                    /* Un-premultiply white matte (255,255,255) onto pure black */
+                    int nr = r - mn; if (nr < 0) nr = 0;
+                    int ng = g - mn; if (ng < 0) ng = 0;
+                    int nb = b - mn; if (nb < 0) nb = 0;
+                    int nmax = nr > ng ? (nr > nb ? nr : nb) : (ng > nb ? ng : nb);
+                    next[idx] = (nmax < 36) ? 0u : bootAbgr((uint8_t)nr, (uint8_t)ng, (uint8_t)nb, 255);
+                }
+            }
+        }
+        memcpy(logo, next, (size_t)n * sizeof(uint32_t));
+        for (int i = 0; i < n; ++i) {
+            if (logo[i] == 0 && !ext[i]) {
+                int x = i % w, y = i / w;
+                for (int d = 0; d < 4; ++d) {
+                    int nx = x + kD4[d][0], ny = y + kD4[d][1];
+                    if (nx >= 0 && nx < w && ny >= 0 && ny < h && ext[ny * w + nx]) {
+                        ext[i] = 1;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    free(ext);
+    free(queue);
+    free(next);
+}
+
 static void bootLoadNativeAssetsOnce() {
     if (sBootAssets.loaded) return;
     sBootAssets.loaded = true;
 
+    /* 1. Plain pure-black backdrop matching the start screen for a seamless transition */
     sBootAssets.bgBase = (uint32_t *)malloc((size_t)BOOT_W * (size_t)BOOT_H * sizeof(uint32_t));
     if (sBootAssets.bgBase) {
-        /* Safe fallback Platinum blue scanlines if pl_plist_gra isn't present (e.g. missing ROM) */
-        for (int y = 0; y < BOOT_H; ++y) {
-            uint32_t c = ((y & 3) < 2) ? bootAbgr(0x63, 0x94, 0xB5) : bootAbgr(0x52, 0x84, 0xAD);
-            uint32_t *row = sBootAssets.bgBase + y * BOOT_W;
-            for (int x = 0; x < BOOT_W; ++x) row[x] = c;
-        }
+        const uint32_t black = bootAbgr(0, 0, 0, 255);
+        for (int i = 0; i < BOOT_W * BOOT_H; ++i) sBootAssets.bgBase[i] = black;
     }
 
-    /* 1. Native Platinum blue scanline + Poké Ball subscreen BG (graphic/pl_plist_gra.narc: 12, 13, 14) */
-    {
-        BootBuf narc;
-        if (sBootAssets.bgBase && bootLoadNarc("graphic/pl_plist_gra.narc", "pokelist/pl_plist_gra.narc", &narc)) {
-            const uint8_t *mTiles = nullptr, *mPal = nullptr, *mMap = nullptr;
-            size_t szTiles = 0, szPal = 0, szMap = 0;
-            uint32_t pal[256] = {};
-            size_t palCnt = 0;
-            uint32_t fmt = 0;
-            const uint8_t *tiles = nullptr;
-            size_t tilesBytes = 0;
-            uint16_t sw = 0, sh = 0;
-            const uint8_t *entries = nullptr;
-            size_t entryCnt = 0;
-            if (bootNarcMember(narc, 12, &mTiles, &szTiles)
-                && bootNarcMember(narc, 13, &mPal, &szPal)
-                && bootNarcMember(narc, 14, &mMap, &szMap)
-                && bootParseNclr(mPal, szPal, pal, 256, &palCnt)
-                && bootParseNcgr(mTiles, szTiles, &fmt, &tiles, &tilesBytes)
-                && bootParseNscr(mMap, szMap, &sw, &sh, &entries, &entryCnt)
-                && sw >= 256 && sh >= 192 && fmt == 3) {
-                uint32_t *bg256 = (uint32_t *)malloc(256u * 192u * sizeof(uint32_t));
-                if (bg256) {
-                    for (int y = 0; y < 192; ++y) {
-                        for (int x = 0; x < 256; ++x) {
-                            size_t cell = (size_t)(y / 8) * (size_t)(sw / 8) + (size_t)(x / 8);
-                            if (cell >= entryCnt) { bg256[y * 256 + x] = pal[0]; continue; }
-                            uint16_t e = bootRd16(entries + cell * 2);
-                            unsigned col = (unsigned)(x & 7) ^ ((e & 0x400u) ? 7u : 0u);
-                            unsigned row = (unsigned)(y & 7) ^ ((e & 0x800u) ? 7u : 0u);
-                            size_t boff = (size_t)(e & 1023u) * 32u + (size_t)row * 4u + (size_t)(col >> 1);
-                            unsigned idx = (boff < tilesBytes) ? ((tiles[boff] >> ((col & 1u) * 4u)) & 15u) : 0u;
-                            unsigned cidx = ((unsigned)(e >> 12) * 16u) + idx;
-                            bg256[y * 256 + x] = (cidx < palCnt) ? pal[cidx] : pal[0];
-                        }
-                    }
-                    const int bx0 = (BOOT_W - 256) / 2;
-                    const int by0 = 16; /* Multiple of 16 so horizontal scanline phase aligns seamlessly */
-                    for (int y = 0; y < BOOT_H; ++y) {
-                        int srcRow = ((y - by0) % 16 + 16) % 16;
-                        uint32_t stripe = bg256[srcRow * 256];
-                        uint32_t *dst = sBootAssets.bgBase + y * BOOT_W;
-                        for (int x = 0; x < BOOT_W; ++x) dst[x] = stripe;
-                    }
-                    for (int y = 0; y < 192; ++y) {
-                        int dy = by0 + y;
-                        if (dy < 0 || dy >= BOOT_H) continue;
-                        memcpy(sBootAssets.bgBase + dy * BOOT_W + bx0, bg256 + y * 256, 256u * sizeof(uint32_t));
-                    }
-                    free(bg256);
-                }
-            }
-            narc.reset();
-        }
-    }
-
-    /* 2. Official Pokémon Platinum Version Logo (demo/title/titledemo.narc: 11, 12, 22) */
+    /* 2. Official Pokémon Platinum Version Logo (demo/title/titledemo.narc: 11, 12, 22), defringed for black BG */
     {
         BootBuf narc;
         if (sBootAssets.bgBase && bootLoadNarc("demo/title/titledemo.narc", "title/titledemo.narc", &narc)) {
@@ -384,8 +490,6 @@ static void bootLoadNativeAssetsOnce() {
                 && bootParseNcgr(mTiles, szTiles, &fmt, &tiles, &tilesBytes)
                 && bootParseNscr(mMap, szMap, &lw, &lh, &entries, &entryCnt)
                 && lw >= 256 && lh >= 192 && fmt == 4) {
-                /* Find tight bounding box of non-transparent logo pixels so it centers cleanly */
-                int minX = 256, minY = 192, maxX = -1, maxY = -1;
                 uint32_t *logo = (uint32_t *)calloc(256u * 192u, sizeof(uint32_t));
                 if (logo) {
                     for (int y = 0; y < 192; ++y) {
@@ -399,6 +503,14 @@ static void bootLoadNativeAssetsOnce() {
                             unsigned idx = (boff < tilesBytes) ? tiles[boff] : 0u;
                             if (idx != 0 && idx < palCnt) {
                                 logo[y * 256 + x] = pal[idx];
+                            }
+                        }
+                    }
+                    bootDefringeLogoOnBlack(logo, 256, 192);
+                    int minX = 256, minY = 192, maxX = -1, maxY = -1;
+                    for (int y = 0; y < 192; ++y) {
+                        for (int x = 0; x < 256; ++x) {
+                            if (logo[y * 256 + x]) {
                                 if (x < minX) minX = x;
                                 if (y < minY) minY = y;
                                 if (x > maxX) maxX = x;
@@ -429,7 +541,75 @@ static void bootLoadNativeAssetsOnce() {
         }
     }
 
-    /* 3. Official Platinum standard_system window frame + 8-frame wait dial (graphic/pl_winframe.narc) */
+    /* 3. Official Platinum Drifloon front sprite (poketool/pokegra/pl_pokegra.narc, species #425) */
+    {
+        BootBuf ncgrBuf, nclrBuf;
+        const uint32_t kDrifloonFront = 425u * 6u + 2u;
+        const uint32_t kDrifloonPal = 425u * 6u + 4u;
+        if (bootLoadSingleNarcMember("poketool/pokegra/pl_pokegra.narc", kDrifloonFront, &ncgrBuf)
+            && bootLoadSingleNarcMember("poketool/pokegra/pl_pokegra.narc", kDrifloonPal, &nclrBuf)) {
+            uint32_t dpal[16] = {};
+            size_t dpalCnt = 0;
+            uint32_t fmt = 0;
+            const uint8_t *tiles = nullptr;
+            size_t tilesBytes = 0;
+            if (bootParseNclr(nclrBuf.data, nclrBuf.size, dpal, 16, &dpalCnt)
+                && bootParseNcgr(ncgrBuf.data, ncgrBuf.size, &fmt, &tiles, &tilesBytes)
+                && fmt == 3 && tilesBytes >= 6400u) {
+                uint8_t *dec = (uint8_t *)malloc(tilesBytes);
+                if (dec) {
+                    memcpy(dec, tiles, tilesBytes);
+                    /* PokemonSprite_DecryptPt (LCRNG: seed = seed * 0x41C64E6D + 0x6073) */
+                    size_t nWords = 6400u / 2u;
+                    uint32_t seed = bootRd16(dec);
+                    for (size_t i = 0; i < nWords; ++i) {
+                        uint16_t w = bootRd16(dec + i * 2u) ^ (uint16_t)(seed & 0xFFFFu);
+                        dec[i * 2u] = (uint8_t)(w & 0xFFu);
+                        dec[i * 2u + 1u] = (uint8_t)(w >> 8);
+                        seed = seed * 0x41C64E6Du + 0x6073u;
+                    }
+                    /* Frame 0 is left 80x80 of the 160x80 linear 4bpp sprite */
+                    int minX = 80, minY = 80, maxX = -1, maxY = -1;
+                    for (int y = 0; y < 80; ++y) {
+                        for (int x = 0; x < 80; ++x) {
+                            unsigned idx = (dec[y * 80 + (x >> 1)] >> ((x & 1) * 4)) & 15u;
+                            if (idx != 0 && idx < dpalCnt) {
+                                if (x < minX) minX = x;
+                                if (y < minY) minY = y;
+                                if (x > maxX) maxX = x;
+                                if (y > maxY) maxY = y;
+                            }
+                        }
+                    }
+                    if (maxX >= minX && maxY >= minY) {
+                        int cw = maxX - minX + 1;
+                        int ch = maxY - minY + 1;
+                        uint32_t *pix = (uint32_t *)calloc((size_t)cw * (size_t)ch, sizeof(uint32_t));
+                        if (pix) {
+                            for (int y = 0; y < ch; ++y) {
+                                for (int x = 0; x < cw; ++x) {
+                                    int sx = minX + x, sy = minY + y;
+                                    unsigned idx = (dec[sy * 80 + (sx >> 1)] >> ((sx & 1) * 4)) & 15u;
+                                    if (idx != 0 && idx < dpalCnt) {
+                                        pix[y * cw + x] = dpal[idx];
+                                    }
+                                }
+                            }
+                            sBootAssets.drifPixels = pix;
+                            sBootAssets.drifW = cw;
+                            sBootAssets.drifH = ch;
+                            sBootAssets.hasDrifloon = true;
+                        }
+                    }
+                    free(dec);
+                }
+            }
+        }
+        ncgrBuf.reset();
+        nclrBuf.reset();
+    }
+
+    /* 4. Official Platinum standard_system window frame + 8-frame wait dial (graphic/pl_winframe.narc) */
     {
         BootBuf narc;
         if (bootLoadNarc("graphic/pl_winframe.narc", nullptr, &narc)) {
@@ -465,7 +645,7 @@ static void bootLoadNativeAssetsOnce() {
         }
     }
 
-    /* 4. Official In-Game Pokémon Platinum Font (graphic/pl_font.narc: font_message_NFGR=1, font_NCLR=6) */
+    /* 5. Official In-Game Pokémon Platinum Font (graphic/pl_font.narc: font_message_NFGR=1, font_NCLR=6) */
     {
         BootBuf narc;
         if (bootLoadNarc("graphic/pl_font.narc", nullptr, &narc)) {
@@ -511,7 +691,6 @@ static uint16_t bootNextCharCode(const unsigned char **pp) {
     unsigned char c = **pp;
     if (!c) return 0;
     (*pp)++;
-    /* Handle UTF-8 'é' (0xC3 0xA9) as well as Latin-1 0xE9 */
     if (c == 0xC3 && **pp == 0xA9) { (*pp)++; return 0x0188u; }
     if (c == 0xE9) return 0x0188u;
     if (c >= '0' && c <= '9') return (uint16_t)(0x0121u + (c - '0'));
@@ -544,8 +723,7 @@ static uint16_t bootNextCharCode(const unsigned char **pp) {
 }
 
 static void bootDrawPlatinumText(int x, int y, const char *s, uint32_t fg, uint32_t shadow) {
-    if (!s || !*s) return;
-    if (!sBootAssets.hasFont) return;
+    if (!s || !*s || !sBootAssets.hasFont) return;
     const uint8_t *widths = sBootAssets.fontRaw + sBootAssets.fontWidthOff;
     int cx = x;
     const unsigned char *p = (const unsigned char *)s;
@@ -609,7 +787,6 @@ static void bootDrawNativeWindow(int wx, int wy, int wwTiles, int whTiles) {
         for (int i = 0; i < wwTiles; ++i) bootBlitTile4(wx + i * 8, wy + whTiles * 8, 7, ft, fsz, fp);
         bootBlitTile4(wx + wwTiles * 8, wy + whTiles * 8, 8, ft, fsz, fp);
     } else {
-        /* Fallback border only when ROM isn't present yet */
         const uint32_t border = bootAbgr(0x4A, 0x52, 0x5A);
         bootFillRect(wx - 4, wy - 4, wwTiles * 8 + 8, 4, border);
         bootFillRect(wx - 4, wy + whTiles * 8, wwTiles * 8 + 8, 4, border);
@@ -629,14 +806,24 @@ static void bootDrawNativeWaitDial(int dx, int dy, unsigned frameIdx) {
     }
 }
 
-static void bootRenderFrame(int pct, const char *status, const char *subNote) {
+static void bootDrawDrifloon(int dx, int dy) {
+    if (!sBootAssets.hasDrifloon || !sBootAssets.drifPixels) return;
+    for (int y = 0; y < sBootAssets.drifH; ++y) {
+        for (int x = 0; x < sBootAssets.drifW; ++x) {
+            uint32_t c = sBootAssets.drifPixels[y * sBootAssets.drifW + x];
+            if (c) bootPut(dx + x, dy + y, c);
+        }
+    }
+}
+
+static void bootRenderFrame(int pct, const char *status, const char *subNote, int drifBobOverride = 9999) {
     if (!sBootScreenBuf) return;
     if (pct < 0) pct = 0;
     if (pct > 100) pct = 100;
 
     bootLoadNativeAssetsOnce();
 
-    /* 1. Pre-composited native Platinum blue scanline + Poké Ball + official Platinum logo */
+    /* 1. Pure black backdrop + white-defringed official Pokémon Platinum logo */
     if (sBootAssets.bgBase) {
         memcpy(sBootScreenBuf, sBootAssets.bgBase, (size_t)BOOT_W * (size_t)BOOT_H * sizeof(uint32_t));
     }
@@ -645,10 +832,26 @@ static void bootRenderFrame(int pct, const char *status, const char *subNote) {
     const int wx = 48, wy = 178, wwTiles = 48, whTiles = 8;
     bootDrawNativeWindow(wx, wy, wwTiles, whTiles);
 
-    /* 3. Official 8-frame Platinum spinning wait dial (top-right inside window) */
+    /* 3. Drifloon gently floating up and down (smooth sinusoidal ease-in-out) above top-left of box */
+    if (sBootAssets.hasDrifloon) {
+        int bobY = 0;
+        if (drifBobOverride != 9999) {
+            bobY = drifBobOverride;
+        } else {
+            u64 freq = SDL_GetPerformanceFrequency();
+            float tSec = freq ? (float)(SDL_GetPerformanceCounter() - sBootStartTick) / (float)freq : 0.0f;
+            /* Slow easy-ease sinusoidal float (~2.8s full cycle, ±4px vertical travel) */
+            bobY = (int)lroundf(sinf(tSec * 2.25f) * 4.0f);
+        }
+        int drifX = wx + 2;
+        int drifY = wy - 8 - sBootAssets.drifH - 6 + bobY;
+        bootDrawDrifloon(drifX, drifY);
+    }
+
+    /* 4. Official 8-frame Platinum spinning wait dial (top-right inside window) */
     bootDrawNativeWaitDial(wx + wwTiles * 8 - 22, wy + 2, sBootSpinStep);
 
-    /* 4. Official in-game Pokémon Platinum font (font_message_NFGR + font_NCLR[1]/[2]) */
+    /* 5. Official in-game Pokémon Platinum font (font_message_NFGR + font_NCLR[1]/[2]) */
     const uint32_t fg = sBootAssets.hasFont ? sBootAssets.fontPal[1] : bootAbgr(0x5A, 0x5A, 0x52);
     const uint32_t sh = sBootAssets.hasFont ? sBootAssets.fontPal[2] : bootAbgr(0xAC, 0xBD, 0xBD);
 
@@ -656,22 +859,23 @@ static void bootRenderFrame(int pct, const char *status, const char *subNote) {
         bootDrawPlatinumText(wx + 8, wy + 3, status, fg, sh);
     }
 
-    /* 5. Platinum HP-bar styled progress capsule (exact Gen 4 HP bar colors) */
-    const int bx = wx + 8, by = wy + 25, bw = 324, bh = 11;
-    bootFillRect(bx, by, bw, bh, bootAbgr(0x4A, 0x52, 0x5A));
-    bootFillRect(bx + 1, by + 1, bw - 2, bh - 2, bootAbgr(0xE8, 0xE8, 0xE8));
-    bootFillRect(bx + 2, by + 2, bw - 4, bh - 4, bootAbgr(0x52, 0x52, 0x52));
+    /* 6. Authentic Gen 4 Platinum EXP-bar styled progress capsule (sleek cyan-blue gradient) */
+    const int bx = wx + 8, by = wy + 27, bw = 324, bh = 9;
+    bootFillRect(bx, by, bw, bh, bootAbgr(0x38, 0x40, 0x48));
+    bootFillRect(bx + 1, by + 1, bw - 2, bh - 2, bootAbgr(0xE8, 0xF0, 0xF8));
+    bootFillRect(bx + 2, by + 2, bw - 4, bh - 4, bootAbgr(0x48, 0x50, 0x58));
 
     int fillW = ((bw - 4) * pct) / 100;
     if (fillW > 0) {
-        bootFillRect(bx + 2, by + 2, fillW, 2, bootAbgr(0x58, 0xF8, 0x88));
-        bootFillRect(bx + 2, by + 4, fillW, 3, bootAbgr(0x20, 0xC8, 0x58));
-        bootFillRect(bx + 2, by + 7, fillW, 2, bootAbgr(0x18, 0x98, 0x40));
+        bootFillRect(bx + 2, by + 2, fillW, 1, bootAbgr(0x80, 0xE8, 0xFF));
+        bootFillRect(bx + 2, by + 3, fillW, 2, bootAbgr(0x38, 0xC0, 0xF8));
+        bootFillRect(bx + 2, by + 5, fillW, 1, bootAbgr(0x20, 0x98, 0xE8));
+        bootFillRect(bx + 2, by + 6, fillW, 1, bootAbgr(0x18, 0x70, 0xC8));
     }
 
     char pctBuf[16];
     snprintf(pctBuf, sizeof(pctBuf), "%d%%", pct);
-    bootDrawPlatinumText(bx + bw + 8, by - 3, pctBuf, fg, sh);
+    bootDrawPlatinumText(bx + bw + 8, by - 4, pctBuf, fg, sh);
 
     const char *note = subNote ? subNote
         : (sBootIsFirstRun
@@ -725,6 +929,7 @@ extern "C" void Vitanum_BootScreen_Init(int isFirstRun) {
     sBootScreenActive = true;
     sBootSpinStep = 0;
     sBootLastPct = -1;
+    sBootStartTick = SDL_GetPerformanceCounter();
     sBootLastDrawTick = 0;
     if (!sBootScreenBuf) {
         sBootScreenBuf = (uint32_t *)malloc((size_t)BOOT_W * (size_t)BOOT_H * sizeof(uint32_t));
@@ -739,14 +944,14 @@ extern "C" void Vitanum_BootScreen_Init(int isFirstRun) {
         fclose(pf);
         sBootIsFirstRun = true;
         sBootSpinStep = 1;
-        bootRenderFrame(47, "Preparing Sinnoh region data... (160 / 341)", nullptr);
+        bootRenderFrame(47, "Preparing Sinnoh region data... (160 / 341)", nullptr, -3);
         if (FILE *out = fopen("boot-preview-first.rgba", "wb")) {
             fwrite(sBootScreenBuf, 1, (size_t)BOOT_W * (size_t)BOOT_H * 4u, out);
             fclose(out);
         }
         sBootIsFirstRun = false;
         sBootSpinStep = 5;
-        bootRenderFrame(68, "Warming display shaders...", nullptr);
+        bootRenderFrame(68, "Warming display shaders...", nullptr, 3);
         if (FILE *out = fopen("boot-preview-normal.rgba", "wb")) {
             fwrite(sBootScreenBuf, 1, (size_t)BOOT_W * (size_t)BOOT_H * 4u, out);
             fclose(out);
@@ -772,8 +977,8 @@ extern "C" void Vitanum_BootScreen_OnExtractProgress(unsigned current, unsigned 
     if (!sBootScreenActive || !sBootVglReady || total == 0) return;
     u64 now = SDL_GetPerformanceCounter();
     u64 freq = SDL_GetPerformanceFrequency();
-    /* Throttle redraws to ~15 FPS so SD card writes stay at full speed, always draw final item */
-    if (current < total && sBootLastDrawTick != 0 && (now - sBootLastDrawTick) * 15 < freq) {
+    /* Throttle redraws to ~30 FPS so Drifloon floats smoothly while SD card writes stay fast */
+    if (current < total && sBootLastDrawTick != 0 && (now - sBootLastDrawTick) * 30 < freq) {
         return;
     }
     int pct = 15 + (int)((current * 65u) / total);
@@ -784,6 +989,20 @@ extern "C" void Vitanum_BootScreen_OnExtractProgress(unsigned current, unsigned 
 
 extern "C" void Vitanum_BootScreen_Shutdown(void) {
     if (!sBootScreenActive) return;
+    /* Brief 6-frame fade to pure black so the boot screen transitions seamlessly into the start screen */
+    if (sBootVglReady && sBootScreenBuf) {
+        for (int step = 5; step >= 0; --step) {
+            unsigned scale = (unsigned)(step * 255 / 6);
+            for (int i = 0; i < BOOT_W * BOOT_H; ++i) {
+                uint32_t c = sBootScreenBuf[i];
+                uint8_t r = (uint8_t)(((c & 0xFFu) * scale) >> 8);
+                uint8_t g = (uint8_t)((((c >> 8) & 0xFFu) * scale) >> 8);
+                uint8_t b = (uint8_t)((((c >> 16) & 0xFFu) * scale) >> 8);
+                sBootScreenBuf[i] = bootAbgr(r, g, b, 255);
+            }
+            bootPresentNow();
+        }
+    }
     sBootScreenActive = false;
     sBootAssets.clear();
     if (sBootScreenTex) {
