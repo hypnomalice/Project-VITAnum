@@ -129,9 +129,10 @@ int main(int, char **)
     config->monitor = 1;
     config->skipIntroMode = SIM_CONFIG_SKIP_INTRO_NONE;
     SIM_Config_LoadGameConfigFile(config);
-    /* Vita uses a fixed 1x internal scale (2x vertical G3) and 30Hz logic lock. */
+    /* Vita uses a fixed 1x internal scale (2x vertical G3), 1x camera zoom, and 30Hz logic lock. */
     config->internalResolutionScale = 1;
     config->frameRateMode = SIM_CONFIG_FRAME_RATE_30;
+    config->cameraDistance = 1;
     config->monitor = 1;
     config->macAddr[0] = 0x02; // Local identifier; no physical or network MAC is read.
     config->macAddr[5] = 1;

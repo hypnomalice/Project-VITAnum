@@ -1,5 +1,5 @@
 diff --git a/src/applications/options_menu.c b/src/applications/options_menu.c
-index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecce8c109d5 100644
+index 75e76ad..c830adf 100644
 --- a/src/applications/options_menu.c
 +++ b/src/applications/options_menu.c
 @@ -90,6 +90,9 @@ enum OptionsMenuEntryID {
@@ -12,7 +12,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
  #endif
      ENTRY_CLOSE,
  
-@@ -104,13 +107,24 @@ typedef struct OptionsMenuPage {
+@@ -104,13 +107,28 @@ typedef struct OptionsMenuPage {
  } OptionsMenuPage;
  
  static const OptionsMenuPage sMainPages[] = {
@@ -26,7 +26,11 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
 +#ifndef SDK_BUILD_VITA
      { "Display", 7, { ENTRY_MONITOR, ENTRY_WINDOW_SIZE, ENTRY_RESOLUTION_SCALE, ENTRY_FPS, ENTRY_VSYNC, ENTRY_SCREEN_LAYOUT, ENTRY_SWAP_SCREENS } },
 +#endif
++#ifdef SDK_BUILD_VITA
++    { "Other", 3, { ENTRY_SKIP_INTRO, ENTRY_FPS_COUNTER, ENTRY_AUTOSAVE } },
++#else
      { "Other", 4, { ENTRY_SKIP_INTRO, ENTRY_FPS_COUNTER, ENTRY_CAMERA_DISTANCE, ENTRY_AUTOSAVE } },
++#endif
  };
  
 +static u16 MainPageEntryCount(u32 pageIdx)
@@ -37,7 +41,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
  #define MAIN_PAGE_COUNT (sizeof(sMainPages) / sizeof(sMainPages[0]))
  #endif
  
-@@ -187,6 +201,9 @@ typedef struct OptionsMenuData {
+@@ -187,6 +205,9 @@ typedef struct OptionsMenuData {
              OptionsMenuEntry hidePokemon;
              OptionsMenuEntry screenLayout;
              OptionsMenuEntry swapScreens;
@@ -47,7 +51,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
  #endif
              OptionsMenuEntry close;
          };
-@@ -264,7 +281,14 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
+@@ -264,7 +285,14 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
      menuData->options.battleScene = Options_BattleScene(options);
      menuData->options.battleStyle = Options_BattleStyle(options);
      menuData->options.soundMode = Options_SoundMode(options);
@@ -62,7 +66,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
      menuData->options.messageBoxStyle = Options_Frame(options);
  #ifdef SDK_PORT
      menuData->entries.resolutionScale.selected = SIM_GetInternalResolutionScale() - 1;
-@@ -283,6 +307,12 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
+@@ -283,6 +311,12 @@ BOOL OptionsMenu_Init(ApplicationManager *appMan, int *state)
      menuData->entries.battleSpeed.selected = SIM_GetConfigPtr()->battleSpeed;
      menuData->entries.cameraDistance.selected = SIM_GetConfigPtr()->cameraDistance - 1;
      menuData->entries.autosave.selected = FieldAutosave_IsEnabled() ? 0 : 1;
@@ -75,7 +79,19 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
  #endif
      menuData->heapID = HEAP_ID_OPTIONS_MENU;
      menuData->saveOptions = options;
-@@ -337,6 +367,12 @@ BOOL OptionsMenu_Exit(ApplicationManager *appMan, int *state)
+@@ -329,7 +363,11 @@ BOOL OptionsMenu_Exit(ApplicationManager *appMan, int *state)
+         Options_SetHidePokemon(menuData->saveOptions, menuData->entries.hidePokemon.selected == 0);
+         SIM_GetConfigPtr()->movementSpeed = menuData->entries.movementSpeed.selected;
+         SIM_GetConfigPtr()->battleSpeed = menuData->entries.battleSpeed.selected;
++#ifdef SDK_BUILD_VITA
++        SIM_GetConfigPtr()->cameraDistance = 1;
++#else
+         SIM_GetConfigPtr()->cameraDistance = menuData->entries.cameraDistance.selected + 1;
++#endif
+         SIM_GetConfigPtr()->screenLayout = menuData->entries.screenLayout.selected;
+         SIM_GetConfigPtr()->swapScreens = menuData->entries.swapScreens.selected == 0;
+         SIM_SetScreensSwapped(SIM_GetConfigPtr()->swapScreens);
+@@ -337,6 +375,12 @@ BOOL OptionsMenu_Exit(ApplicationManager *appMan, int *state)
          CameraDistance_ApplySettings();
          GameSpeed_ApplySettings();
          SIM_Config_SaveGameConfigFile(SIM_GetConfigPtr());
@@ -88,7 +104,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
  #endif
      }
  
-@@ -958,7 +994,8 @@ static void PrintTitleAndEntries(OptionsMenuData *menuData)
+@@ -958,7 +1002,8 @@ static void PrintTitleAndEntries(OptionsMenuData *menuData)
  static u16 MainEntryRow(const OptionsMenuData *menuData, u16 entry)
  {
      const OptionsMenuPage *page = &sMainPages[menuData->mainPage];
@@ -98,7 +114,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
          if (page->entries[row] == entry) {
              return row;
          }
-@@ -989,10 +1026,11 @@ static BOOL ProcessMainPageInput(OptionsMenuData *menuData)
+@@ -989,10 +1034,11 @@ static BOOL ProcessMainPageInput(OptionsMenuData *menuData)
  static void PrintMainEntries(OptionsMenuData *menuData)
  {
      const OptionsMenuPage *page = &sMainPages[menuData->mainPage];
@@ -111,7 +127,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
          u32 entry = page->entries[row];
  
          String *label;
-@@ -1028,6 +1066,10 @@ static void PrintMainEntries(OptionsMenuData *menuData)
+@@ -1028,6 +1074,10 @@ static void PrintMainEntries(OptionsMenuData *menuData)
              label = Mods_StringFromUtf8("FPS COUNTER", menuData->heapID);
          } else if (entry == ENTRY_AUTOSAVE) {
              label = Mods_StringFromUtf8("AUTOSAVE", menuData->heapID);
@@ -122,7 +138,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
          } else {
              label = MessageLoader_GetNewString(menuData->msgLoader, sEntryLabels[entry]);
          }
-@@ -1241,7 +1283,11 @@ static void ApplyModSelections(OptionsMenuData *menuData)
+@@ -1241,7 +1291,11 @@ static void ApplyModSelections(OptionsMenuData *menuData)
  #endif
  
  static const int sNumChoicesPerEntry[MAX_ENTRIES] = {
@@ -134,7 +150,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
      2,
      2,
      2,
-@@ -1264,6 +1310,9 @@ static const int sNumChoicesPerEntry[MAX_ENTRIES] = {
+@@ -1264,6 +1318,9 @@ static const int sNumChoicesPerEntry[MAX_ENTRIES] = {
      2,
      3,
      2,
@@ -144,7 +160,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
  #endif
      0,
  };
-@@ -1305,10 +1354,23 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
+@@ -1305,10 +1362,23 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
              }
  
          }
@@ -169,7 +185,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
                  char resolutionValue[24];
                  u32 scale = j + 1;
                  // Show each screen's render resolution as width x height.
-@@ -1360,6 +1422,13 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
+@@ -1360,6 +1430,13 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
                      "TRUE", "FALSE",
                  };
                  menuData->entries.asArray[i].choices[j] = Mods_StringFromUtf8(fpsCounterValues[j], menuData->heapID);
@@ -183,7 +199,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
              } else
  #endif
              {
-@@ -1392,13 +1461,27 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
+@@ -1392,13 +1469,27 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
      if (entry == ENTRY_FPS) {
          choiceSpacing = 36;
      }
@@ -211,7 +227,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
  #ifdef SDK_PORT
          || entry == ENTRY_RESOLUTION_SCALE
          || entry == ENTRY_WINDOW_SIZE
-@@ -1431,7 +1514,12 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
+@@ -1431,7 +1522,12 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
      if (entry == ENTRY_SOUND_MODE) {
          Sound_SetPlaybackMode(menuData->entries.asArray[entry].selected);
      } else if (entry == ENTRY_BUTTON_MODE) {
@@ -224,7 +240,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
      } else if (entry == ENTRY_TEXT_SPEED) {
          Options_SetTextSpeed(menuData->saveOptions, menuData->entries.asArray[entry].selected);
          PrintEntryDescription(menuData, entry, FALSE);
-@@ -1540,7 +1628,7 @@ static void ProcessMainInput(OptionsMenuData *menuData)
+@@ -1540,7 +1636,7 @@ static void ProcessMainInput(OptionsMenuData *menuData)
          u16 row;
  #ifdef SDK_PORT
          const OptionsMenuPage *page = &sMainPages[menuData->mainPage];
@@ -233,7 +249,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
          row = MainEntryRow(menuData, menuData->cursor);
          row = (row + count + (JOY_NEW(PAD_KEY_UP) ? -1 : 1)) % count;
          menuData->cursor = page->entries[row];
-@@ -1594,6 +1682,9 @@ static BOOL ChangesWereMade(OptionsMenuData *menuData)
+@@ -1594,6 +1690,9 @@ static BOOL ChangesWereMade(OptionsMenuData *menuData)
          || SIM_GetConfigPtr()->battleSpeed != menuData->entries.battleSpeed.selected
          || SIM_GetConfigPtr()->cameraDistance - 1 != menuData->entries.cameraDistance.selected
          || FieldAutosave_IsEnabled() != (menuData->entries.autosave.selected == 0)
@@ -244,7 +260,7 @@ index 75e76ad2f255487a07e5c67e221172918c76f64a..5a530fa0d7ab329f885c0c0262748ecc
          ;
  }
 diff --git a/src/applications/title_screen.c b/src/applications/title_screen.c
-index e4e1e6a5bed18c42f87e2f01286aadbf0350d1b7..6a96b6ab2e6555cd1f460ac2fcfa535127e17604 100644
+index e4e1e6a..6a96b6a 100644
 --- a/src/applications/title_screen.c
 +++ b/src/applications/title_screen.c
 @@ -38,6 +38,11 @@
@@ -366,7 +382,7 @@ index e4e1e6a5bed18c42f87e2f01286aadbf0350d1b7..6a96b6ab2e6555cd1f460ac2fcfa5351
          FALSE,
          titleScreen->graphics.titleCamera);
 diff --git a/src/game_options.c b/src/game_options.c
-index 856fd92f5d3ef652d2194ccfb490d7d0bc0f3097..09b5a76ccf0a97f2cc9abb91016908ae2b636db9 100644
+index 856fd92..09b5a76 100644
 --- a/src/game_options.c
 +++ b/src/game_options.c
 @@ -70,6 +70,10 @@ void Options_SetTextSpeed(Options *options, enum OptionsTextSpeed speed)
@@ -381,7 +397,7 @@ index 856fd92f5d3ef652d2194ccfb490d7d0bc0f3097..09b5a76ccf0a97f2cc9abb91016908ae
      if (speed == OPTIONS_TEXT_SPEED_SLOW) {
          return TEXT_SPEED_SLOW;
 diff --git a/src/game_start.c b/src/game_start.c
-index 9e568478095e6ac115d8791606d64df3aaeec076..34a69982e74f58884d6115fc7bdf84bf74a71ee3 100644
+index 9e56847..34a6998 100644
 --- a/src/game_start.c
 +++ b/src/game_start.c
 @@ -80,8 +80,15 @@ static BOOL GameStartRowanIntro_Main(ApplicationManager *appMan, int *state)
@@ -424,7 +440,7 @@ index 9e568478095e6ac115d8791606d64df3aaeec076..34a69982e74f58884d6115fc7bdf84bf
      TrainerInfo_SetMoney(SaveData_GetTrainerInfo(saveData), 3000);
      SystemFlag_SetBagAcquired(SaveData_GetVarsFlags(saveData));
 diff --git a/src/main_menu/main_menu.c b/src/main_menu/main_menu.c
-index 8d90afcbd73701f9fc34e802a6c8bc5eda3f6381..92a1fb8cf6b2d2cf5cc9f9cc915e2dd891193a0e 100644
+index 8d90afc..92a1fb8 100644
 --- a/src/main_menu/main_menu.c
 +++ b/src/main_menu/main_menu.c
 @@ -54,6 +54,12 @@
