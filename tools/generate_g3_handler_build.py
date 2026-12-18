@@ -214,6 +214,11 @@ static bool Vitanum_UseDSPixelProjection() {
     }();
     return enabled;
 }
+static inline bool VitanumIsIntUV(float v) {
+    int r = (int)(v >= 0.0f ? (v + 0.5f) : (v - 0.5f));
+    float d = v - (float)r;
+    return d > -1e-4f && d < 1e-4f;
+}
 '''
     needle = 'static void SubmitClippedPolygon('
     if text.count(needle) != 1: raise ValueError('Review the polygon submission boundary')
@@ -229,7 +234,48 @@ static bool Vitanum_UseDSPixelProjection() {
     text=text.replace(marker,'    if(numVerts < 3 || numVerts > 16) {')
     marker='    // If we have a quad, convert it into 2 triangles'
     if text.count(marker)!=1:raise ValueError('Review polygon triangulation')
-    text=text.replace(marker,'''    G3SIM_Vertex_t dsPolygon[16];
+    text=text.replace(marker,'''    /* Prevent GL_REPEAT wrap-around bleed at exact integer UV edges on float GPUs
+     * (e.g., Route 210 l_grass_d quads spanning t=[-1,0] where row 0 is dark grass stems
+     * and row 15 is mint floor). Inset integer outer polygon UV edges inward by 1/16 texel. */
+    if (!Vitanum_DSScanlinesEnabled() && s_texImageParam.textureFormat != 0) {
+        if (s_texImageParam.repeatS && !s_texImageParam.flipS && s_texImageParam.textureSSize > 0) {
+            float sMin = glVerts[0].s, sMax = glVerts[0].s;
+            for (int i = 1; i < numVerts; ++i) {
+                if (glVerts[i].s < sMin) sMin = glVerts[i].s;
+                if (glVerts[i].s > sMax) sMax = glVerts[i].s;
+            }
+            if (sMax - sMin > 1e-4f) {
+                const float epsS = 0.0625f * sVitanumInvTexS;
+                const bool minInt = VitanumIsIntUV(sMin);
+                const bool maxInt = VitanumIsIntUV(sMax);
+                if (minInt || maxInt) {
+                    for (int i = 0; i < numVerts; ++i) {
+                        if (minInt && glVerts[i].s < sMin + 1e-5f) glVerts[i].s += epsS;
+                        else if (maxInt && glVerts[i].s > sMax - 1e-5f) glVerts[i].s -= epsS;
+                    }
+                }
+            }
+        }
+        if (s_texImageParam.repeatT && !s_texImageParam.flipT && s_texImageParam.textureTSize > 0) {
+            float tMin = glVerts[0].t, tMax = glVerts[0].t;
+            for (int i = 1; i < numVerts; ++i) {
+                if (glVerts[i].t < tMin) tMin = glVerts[i].t;
+                if (glVerts[i].t > tMax) tMax = glVerts[i].t;
+            }
+            if (tMax - tMin > 1e-4f) {
+                const float epsT = 0.0625f * sVitanumInvTexT;
+                const bool minInt = VitanumIsIntUV(tMin);
+                const bool maxInt = VitanumIsIntUV(tMax);
+                if (minInt || maxInt) {
+                    for (int i = 0; i < numVerts; ++i) {
+                        if (minInt && glVerts[i].t < tMin + 1e-5f) glVerts[i].t += epsT;
+                        else if (maxInt && glVerts[i].t > tMax - 1e-5f) glVerts[i].t -= epsT;
+                    }
+                }
+            }
+        }
+    }
+    G3SIM_Vertex_t dsPolygon[16];
     if(numVerts>4 || Vitanum_DSScanlinesEnabled()) {
         memcpy(dsPolygon,glVerts,numVerts*sizeof(*glVerts));
     }
