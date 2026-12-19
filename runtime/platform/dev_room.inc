@@ -216,7 +216,10 @@ void *Vitanum_DevRoomEncounterData(void *ptr,void *original){
 }
 void Vitanum_DevRoomMapExit(void *ptr){
  FieldSystem *f=ptr;
- sDevRoomMapActive=0;
+ /* FieldMap exits on every battle/subscreen return without re-running MapHeaderData_Load.
+  * Keep Dev Room sprite overrides active while still on DEV_ROOM_MAP; Vitanum_DevRoomMapData
+  * clears sDevRoomMapActive whenever loading any other map. */
+ if(!devRoomMap(f))sDevRoomMapActive=0;
  drClose();
  if(sDevUI.jukePlayingActive){
   sDevUI.jukePlayingActive=0;
