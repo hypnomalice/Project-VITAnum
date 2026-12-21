@@ -1125,8 +1125,8 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             const u32 *map32 = (const u32 *)((const u8 *)s_HW_BG_VRAM + mapBase);
             const u32 *chr32 = (const u32 *)((const u8 *)s_HW_BG_VRAM + charBase);
             u32 bg2Sig = 0;
-            for (int s = 0; s < 512; s += 2) bg2Sig = (bg2Sig * 33u) ^ map32[s];
-            for (int s = 0; s < 4096; s += 16) bg2Sig = (bg2Sig * 33u) ^ chr32[s];
+            for (int s = 0; s < 512; ++s) bg2Sig = (bg2Sig * 33u) ^ map32[s];
+            for (int s = 0; s < 4096; s += 4) bg2Sig = (bg2Sig * 33u) ^ chr32[s];
             bg2Dirty = !sWideBg2CacheValid
                 || dispcnt != sLastBg2Dispcnt || bg2cnt != sLastBg2Cnt || bg2ofs != sLastBg2Ofs
                 || bg2winout != sLastBg2Winout || (bg2ObjWnd && oamDirty)

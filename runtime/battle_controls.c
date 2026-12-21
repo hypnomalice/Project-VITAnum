@@ -282,13 +282,18 @@ void Vitanum_BattleSyncHealthbox(int slot,int active,int isPlayer,int x,int y,in
     sControls.healthboxes[slot].x=x;
     sControls.healthboxes[slot].y=y;
     sControls.healthboxes[slot].halfH=halfH;
+    if (!active) sControls.healthboxes[slot].prio=0;
 }
-void Vitanum_ApplySymmetricHealthboxCaps(uint8_t *prio0Wide330x144) {
-    if (!prio0Wide330x144) return;
-    uint32_t *px=(uint32_t *)prio0Wide330x144;
+void Vitanum_BattleSyncHealthboxPrio(int slot,int prio) {
+    if (slot<0 || slot>=4) return;
+    sControls.healthboxes[slot].prio=(prio>=0 && prio<4) ? prio : 0;
+}
+void Vitanum_ApplySymmetricHealthboxCapsPrio(uint8_t *wide330x144,int prio) {
+    if (!wide330x144 || prio<0 || prio>=4) return;
+    uint32_t *px=(uint32_t *)wide330x144;
     for (int k=0;k<4;++k) {
         const VitanumHealthboxInfo *hb=&sControls.healthboxes[k];
-        if (!hb->active) continue;
+        if (!hb->active || hb->prio!=prio) continue;
         int wideCx=hb->x+37;
         int y0=hb->y-hb->halfH;
         int y1=hb->y+hb->halfH;
@@ -319,7 +324,7 @@ void Vitanum_ApplySymmetricHealthboxCaps(uint8_t *prio0Wide330x144) {
                  * at wideCx-47 + pointed <-- tail at wideCx-64..50) flush onto the open right edge! */
                 int openR=wideCx+63;
                 int leftTip=wideCx-64;
-                if (openR<0 || openR>=310) continue;
+                if (openR<2 || openR>=329) continue;
                 if (leftTip<0) leftTip=0;
                 if ((row[openR]&0xFF000000u)==0 && (row[openR-2]&0xFF000000u)==0) continue;
                 for (int d=0;d<20;++d) {
@@ -333,4 +338,7 @@ void Vitanum_ApplySymmetricHealthboxCaps(uint8_t *prio0Wide330x144) {
             }
         }
     }
+}
+void Vitanum_ApplySymmetricHealthboxCaps(uint8_t *prio0Wide330x144) {
+    Vitanum_ApplySymmetricHealthboxCapsPrio(prio0Wide330x144, 0);
 }

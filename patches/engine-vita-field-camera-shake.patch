@@ -1,0 +1,52 @@
+diff --git a/src/overlay006/ov6_0223E140.c b/src/overlay006/ov6_0223E140.c
+index 2e700ba..a701b07 100644
+--- a/src/overlay006/ov6_0223E140.c
++++ b/src/overlay006/ov6_0223E140.c
+@@ -1828,6 +1828,15 @@ UnkStruct_ov6_0223FDE4 *ov6_0223FDE4(enum HeapID heapID)
+ 
+ void ov6_0223FE08(UnkStruct_ov6_0223FDE4 *param0)
+ {
++#ifdef SDK_BUILD_VITA
++    {
++        extern int Vitanum_IsFieldCamera(const void *cam);
++        extern void Vitanum_SetFieldCamera(const void *cam);
++        if (param0->camera2 != NULL && Vitanum_IsFieldCamera(param0->camera1)) {
++            Vitanum_SetFieldCamera(param0->camera2);
++        }
++    }
++#endif
+     Camera_Delete(param0->camera1);
+     Heap_Free(param0);
+ }
+@@ -1841,6 +1850,15 @@ void ov6_0223FE1C(UnkStruct_ov6_0223FDE4 *param0, fx32 param1, fx32 param2, u32
+     param0->unk_34 = param0->unk_28;
+ 
+     Camera_TrackTarget(&param0->unk_28, param0->camera1);
++#ifdef SDK_BUILD_VITA
++    {
++        extern int Vitanum_IsFieldCamera(const void *cam);
++        extern void Vitanum_SetFieldCamera(const void *cam);
++        if (Vitanum_IsFieldCamera(camera)) {
++            Vitanum_SetFieldCamera(param0->camera1);
++        }
++    }
++#endif
+     Camera_SetAsActive(param0->camera1);
+ 
+     param0->camera2 = camera;
+@@ -1901,6 +1919,15 @@ void ov6_0223FE9C(UnkStruct_ov6_0223FDE4 *param0)
+         }
+         break;
+     case 4:
++#ifdef SDK_BUILD_VITA
++        {
++            extern int Vitanum_IsFieldCamera(const void *cam);
++            extern void Vitanum_SetFieldCamera(const void *cam);
++            if (Vitanum_IsFieldCamera(param0->camera1)) {
++                Vitanum_SetFieldCamera(param0->camera2);
++            }
++        }
++#endif
+         Camera_SetAsActive(param0->camera2);
+         param0->unk_40++;
+         break;

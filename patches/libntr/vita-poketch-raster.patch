@@ -1,5 +1,5 @@
 diff --git a/libraries/sim/src/sim_g2.cpp b/libraries/sim/src/sim_g2.cpp
-index 081b23af31e712f1b33bd5d50bcb98a5a336bac2..bc9527021eb824c0456cc427f84670330be72f87 100644
+index 081b23a..37de302 100644
 --- a/libraries/sim/src/sim_g2.cpp
 +++ b/libraries/sim/src/sim_g2.cpp
 @@ -68,6 +68,15 @@ static s32 bgAffineY[4];
@@ -528,7 +528,32 @@ index 081b23af31e712f1b33bd5d50bcb98a5a336bac2..bc9527021eb824c0456cc427f8467033
            }
          }
        }
-@@ -2335,3 +2441,192 @@ extern "C" int G2SIM_RenderBattleWideBG2(u8 *dst330x144) {
+@@ -2049,7 +2155,7 @@ static void *getBgExtPlttVramBank(BOOL isSub) {
+   return vramBank;
+ }
+ 
+-extern "C" void Vitanum_ApplySymmetricHealthboxCaps(u8 *prio0Wide330x144);
++extern "C" void Vitanum_ApplySymmetricHealthboxCapsPrio(u8 *wide330x144, int prio);
+ 
+ static inline u32 vitanumRgb555ToAbgr(u16 c) {
+   u32 r = (c & 0x1Fu);
+@@ -2162,9 +2268,12 @@ extern "C" void G2SIM_RenderBattleWideOAM(u8 oamPrioMask, u8 *dstPrio[4], u8 *ou
+   }
+   s_vitanumWideOAMPass = 0;
+   /* Symmetric double-ended pointed healthboxes (<-- HP [====] -->) composed directly
+-   * from each live healthbox's own native pointed end in prio=0 OAM (works for singles & doubles!). */
+-  if (drawn & 1u) {
+-    Vitanum_ApplySymmetricHealthboxCaps(dstPrio[0]);
++   * from each live healthbox's own native pointed end in its actual OAM priority plane
++   * (prio=0 normally, prio=2 while the Level-Up stat box is shown). */
++  for (int prio = 0; prio < 4; ++prio) {
++    if (drawn & (1u << prio)) {
++      Vitanum_ApplySymmetricHealthboxCapsPrio(dstPrio[prio], prio);
++    }
+   }
+   if (outDrawnMask) *outDrawnMask = drawn;
+ }
+@@ -2335,3 +2444,192 @@ extern "C" int G2SIM_RenderBattleWideBG2(u8 *dst330x144) {
    }
    return drawn;
  }

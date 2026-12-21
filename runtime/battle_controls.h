@@ -22,6 +22,7 @@ typedef struct {
     int x;
     int y;
     int halfH;
+    int prio;
 } VitanumHealthboxInfo;
 typedef struct {
     unsigned mode, allowed, focus, revision, lifetime, groupMask;
