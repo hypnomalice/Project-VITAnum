@@ -1,0 +1,34 @@
+diff --git a/src/underground/top_screen.c b/src/underground/top_screen.c
+index 865330442363a495c6364abbc27f27d4decf416f..ba67281453c134f5d2dd460708d6b8cb4bceaf60 100644
+--- a/src/underground/top_screen.c
++++ b/src/underground/top_screen.c
+@@ -7,6 +7,10 @@
+ 
+ #include "field/field_system.h"
+ #include "underground/manager.h"
++#ifdef SDK_BUILD_VITA
++#include "field_task.h"
++#include "../../../runtime/platform/underground_radar_view.h"
++#endif
+ #include "underground/struct_underground_top_screen_context_decl.h"
+ 
+ #include "bg_window.h"
+@@ -131,6 +135,18 @@
+ 
+     sUnused = ctx;
+ 
++#ifdef SDK_BUILD_VITA
++    const BOOL radarReady = ctx->state == TOP_SCREEN_STATE_MAIN
++        && IsScreenFadeDone() && CommPlayerMan_IsFieldSystemActive()
++        && !FieldSystem_IsRunningTask(ctx->parent);
++    Vitanum_SetUndergroundRadarReady(radarReady);
++    if (radarReady && Vitanum_TakeUndergroundRadarPulse()) {
++        const BOOL accepted = UndergroundMan_UseRadarShortcut();
++        extern int Vitanum_AutoTestEnabled(void);
++        extern void Vitanum_AutoTestRadarAccepted(void);
++        if (accepted && Vitanum_AutoTestEnabled()) Vitanum_AutoTestRadarAccepted();
++    }
++#endif
+     switch (ctx->state) {
+     case TOP_SCREEN_STATE_INIT:
+         UndergroundTopScreen_InitBackgrounds(bgConfig, &ctx->window);

@@ -1,0 +1,71 @@
+diff --git a/src/applications/trainer_case/main.c b/src/applications/trainer_case/main.c
+index d0fd6678ff1568adab343f9bcf4e877e0dea8544..4d8185a41dcd20a8fceb23c4dd4eaa3dd85b8663 100644
+--- a/src/applications/trainer_case/main.c
++++ b/src/applications/trainer_case/main.c
+@@ -50,6 +50,12 @@ enum TrainerCardFlipSubState {
+     FLIP_SUBSTATE_SCALE_UP,
+ };
+ 
++#ifdef SDK_BUILD_VITA
++#include "../../../../runtime/platform/trainer_case_view.h"
++extern int Vitanum_FieldUIAllowed(void);
++extern void Vitanum_LoadTrainerCaseArt(NARC *narc, enum HeapID heap);
++#endif
++
+ enum BadgeCaseOpenCloseSubState {
+     BADGE_CASE_SUBSTATE_INITIAL = 0,
+     BADGE_CASE_SUBSTATE_OPEN,
+@@ -296,7 +302,16 @@ BOOL TrainerCaseApp_Init(ApplicationManager *appMan, int *state)
+     SetVBlankCallback(TrainerCase_TransferGraphicsOnVBlank, NULL);
+     NetworkIcon_InitIfConnected();
+     Sound_SetPlayerVolume(PLAYER_FIELD, SOUND_VOLUME_MAX / 3);
+-    StartScreenFade(FADE_SUB_THEN_MAIN, FADE_TYPE_DOWNWARD_IN, FADE_TYPE_DOWNWARD_IN, COLOR_BLACK, 6, 1, HEAP_ID_TRAINER_CASE);
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_FieldUIAllowed()) {
++        Vitanum_LoadTrainerCaseArt(narc, HEAP_ID_TRAINER_CASE);
++        Vitanum_SetTrainerCaseActive(TRUE);
++        StartScreenFade(FADE_BOTH_SCREENS, FADE_TYPE_BRIGHTNESS_IN, FADE_TYPE_BRIGHTNESS_IN, COLOR_BLACK, 6, 1, HEAP_ID_TRAINER_CASE);
++    } else
++#endif
++    {
++        StartScreenFade(FADE_SUB_THEN_MAIN, FADE_TYPE_DOWNWARD_IN, FADE_TYPE_DOWNWARD_IN, COLOR_BLACK, 6, 1, HEAP_ID_TRAINER_CASE);
++    }
+     NARC_dtor(narc);
+ 
+     return TRUE;
+@@ -331,6 +346,9 @@ BOOL TrainerCaseApp_Main(ApplicationManager *appMan, int *state)
+                 trainerCaseApp->badgeCaseButtonAnimTimer = 0;
+                 trainerCaseApp->badgeCaseCoverMoving = FALSE;
+                 *state = TRAINER_CASE_STATE_OPEN_CLOSE_BADGE_CASE;
++#ifdef SDK_BUILD_VITA
++                if (Vitanum_TrainerCaseActive()) Vitanum_SetTrainerCaseOpen(trainerCaseApp->badgeCaseOpenState == BADGE_CASE_CLOSED);
++#endif
+             } else {
+                 u8 badgeID = trainerCaseApp->touchedRectangleIndex - TOUCH_RECTANGLE_COAL_BADGE;
+ 
+@@ -362,7 +380,14 @@ BOOL TrainerCaseApp_Main(ApplicationManager *appMan, int *state)
+             } else if (input == INPUT_B_BUTTON) {
+                 Sound_PlayEffect(SE_CONFIRM_sseq_3);
+ 
+-                StartScreenFade(FADE_MAIN_THEN_SUB, FADE_TYPE_UPWARD_OUT, FADE_TYPE_UPWARD_OUT, COLOR_BLACK, 6, 1, HEAP_ID_TRAINER_CASE);
++#ifdef SDK_BUILD_VITA
++                if (Vitanum_TrainerCaseActive()) {
++                    StartScreenFade(FADE_BOTH_SCREENS, FADE_TYPE_BRIGHTNESS_OUT, FADE_TYPE_BRIGHTNESS_OUT, COLOR_BLACK, 6, 1, HEAP_ID_TRAINER_CASE);
++                } else
++#endif
++                {
++                    StartScreenFade(FADE_MAIN_THEN_SUB, FADE_TYPE_UPWARD_OUT, FADE_TYPE_UPWARD_OUT, COLOR_BLACK, 6, 1, HEAP_ID_TRAINER_CASE);
++                }
+                 *state = TRAINER_CASE_STATE_EXIT;
+             }
+         }
+@@ -423,6 +448,9 @@ BOOL TrainerCaseApp_Main(ApplicationManager *appMan, int *state)
+ 
+ BOOL TrainerCaseApp_Exit(ApplicationManager *appMan, int *state)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetTrainerCaseActive(FALSE);
++#endif
+     TrainerCaseApp *trainerCaseApp = ApplicationManager_Data(appMan);
+ 
+     TrainerCase_ResetAffineTransforms();

@@ -1,0 +1,144 @@
+diff --git a/include/nitro/card/backup.h b/include/nitro/card/backup.h
+index 3906011f16895ff74d661d83d66b6715f7571f96..72dd890b5b17daae3970caa82a32d9c5d86e3b7e 100644
+--- a/include/nitro/card/backup.h
++++ b/include/nitro/card/backup.h
+@@ -110,10 +110,19 @@
+                                        MIDmaCallback callback, void * arg, BOOL is_async);
+ 
+ 
++#ifdef SDK_BUILD_VITA
++  BOOL Vitanum_CardRead(u32,void *,u32,MIDmaCallback,void *);
++  BOOL Vitanum_CardWrite(u32,const void *,u32,BOOL,MIDmaCallback,void *);
++  BOOL Vitanum_CardVerify(u32,const void *,u32,MIDmaCallback,void *);
++  BOOL Vitanum_CardErase(u32,u32,MIDmaCallback,void *);
++#endif
++
+   SDK_INLINE BOOL CARDi_ReadBackup(u32 src, void *dst, u32 len,
+                                    MIDmaCallback callback, void *arg, BOOL is_async)
+   {
+-    #ifdef SDK_PORT
++    #if defined(SDK_BUILD_VITA)
++    return Vitanum_CardRead(src,dst,len,callback,arg);
++    #elif defined(SDK_PORT)
+     FILE * backupFilePtr;
+     backupFilePtr = fopen("save.bin", "rb");
+     if(!backupFilePtr) {
+@@ -149,7 +158,9 @@
+   SDK_INLINE BOOL CARDi_ProgramBackup(u32 dst, const void *src, u32 len,
+                                       MIDmaCallback callback, void *arg, BOOL is_async)
+   {
+-    #ifdef SDK_PORT
++    #if defined(SDK_BUILD_VITA)
++    return Vitanum_CardWrite(dst,src,len,FALSE,callback,arg);
++    #elif defined(SDK_PORT)
+     return CARDi_RequestStreamCommand((u64)src, (u64)dst, len, callback, arg, is_async,
+                                       CARD_REQ_PROGRAM_BACKUP, CARD_RETRY_COUNT_MAX,
+                                       CARD_REQUEST_MODE_SEND);
+@@ -163,7 +174,9 @@
+   SDK_INLINE BOOL CARDi_WriteBackup(u32 dst, const void *src, u32 len,
+                                     MIDmaCallback callback, void *arg, BOOL is_async)
+   {
+-    #ifdef SDK_PORT
++    #if defined(SDK_BUILD_VITA)
++    return Vitanum_CardWrite(dst,src,len,FALSE,callback,arg);
++    #elif defined(SDK_PORT)
+     FILE * backupFilePtr;
+     backupFilePtr = fopen("save.bin", "rb+");
+     fseek(backupFilePtr, dst, SEEK_SET);
+@@ -184,7 +197,9 @@
+   SDK_INLINE BOOL CARDi_VerifyBackup(u32 dst, const void *src, u32 len,
+                                      MIDmaCallback callback, void *arg, BOOL is_async)
+   {
+-    #ifdef SDK_PORT
++    #if defined(SDK_BUILD_VITA)
++    return Vitanum_CardVerify(dst,src,len,callback,arg);
++    #elif defined(SDK_PORT)
+     return CARDi_RequestStreamCommand((u64)src, (u64)dst, len, callback, arg, is_async,
+                                       CARD_REQ_VERIFY_BACKUP, 1, CARD_REQUEST_MODE_SEND);
+     #else
+@@ -196,7 +211,9 @@
+   SDK_INLINE BOOL CARDi_ProgramAndVerifyBackup(u32 dst, const void *src, u32 len,
+                                                MIDmaCallback callback, void *arg, BOOL is_async)
+   {
+-    #ifdef SDK_PORT
++    #if defined(SDK_BUILD_VITA)
++    return Vitanum_CardWrite(dst,src,len,TRUE,callback,arg);
++    #elif defined(SDK_PORT)
+     return CARDi_RequestStreamCommand((u64)src, (u64)dst, len, callback, arg, is_async,
+                                       CARD_REQ_PROGRAM_BACKUP, CARD_RETRY_COUNT_MAX,
+                                       CARD_REQUEST_MODE_SEND_VERIFY);
+@@ -210,7 +227,9 @@
+   SDK_INLINE BOOL CARDi_WriteAndVerifyBackup(u32 dst, const void *src, u32 len,
+                                              MIDmaCallback callback, void *arg, BOOL is_async)
+   {
+-    #ifdef SDK_PORT
++    #if defined(SDK_BUILD_VITA)
++    return Vitanum_CardWrite(dst,src,len,TRUE,callback,arg);
++    #elif defined(SDK_PORT)
+     FILE * backupFilePtr;
+     backupFilePtr = fopen("save.bin", "rb+");
+     fseek(backupFilePtr, dst, SEEK_SET);
+@@ -231,23 +250,35 @@
+   SDK_INLINE BOOL CARDi_EraseBackupSector (u32 dst, u32 len,
+                                            MIDmaCallback callback, void * arg, BOOL is_async)
+   {
++#ifdef SDK_BUILD_VITA
++    return Vitanum_CardErase(dst,len,callback,arg);
++#else
+     return CARDi_RequestStreamCommand(0, (u32)dst, len, callback, arg, is_async,
+                                       CARD_REQ_ERASE_SECTOR_BACKUP, CARD_RETRY_COUNT_MAX,
+                                       CARD_REQUEST_MODE_SPECIAL);
++#endif
+   }
+ 
+   SDK_INLINE BOOL CARDi_EraseBackupSubSector (u32 dst, u32 len,
+                                               MIDmaCallback callback, void * arg, BOOL is_async)
+   {
++#ifdef SDK_BUILD_VITA
++    return Vitanum_CardErase(dst,len,callback,arg);
++#else
+     return CARDi_RequestStreamCommand(0, (u32)dst, len, callback, arg, is_async,
+                                       CARD_REQ_ERASE_SUBSECTOR_BACKUP, CARD_RETRY_COUNT_MAX,
+                                       CARD_REQUEST_MODE_SPECIAL);
++#endif
+   }
+ 
+   SDK_INLINE BOOL CARDi_EraseBackupChip (MIDmaCallback callback, void * arg, BOOL is_async)
+   {
++#ifdef SDK_BUILD_VITA
++    return Vitanum_CardErase(0,512u*1024u,callback,arg);
++#else
+     return CARDi_RequestStreamCommand(0, 0, 0, callback, arg, is_async,
+                                       CARD_REQ_ERASE_CHIP_BACKUP, 1, CARD_REQUEST_MODE_SPECIAL);
++#endif
+   }
+ 
+   SDK_INLINE void CARD_ReadBackupAsync (u32 src, void * dst, u32 len, MIDmaCallback callback, void * arg)
+diff --git a/libraries/card/src/card_common.c b/libraries/card/src/card_common.c
+index f2e4a5ec06da6a1ab0915f06fd7c5fb24efffa2a..46b3cbae00a9b82065e95d739f94d4cfdac3e6c5 100644
+--- a/libraries/card/src/card_common.c
++++ b/libraries/card/src/card_common.c
+@@ -12,6 +12,14 @@
+ 
+ CARDiCommon cardi_common ATTRIBUTE_ALIGN(32);
+ static CARDiCommandArg cardi_arg ATTRIBUTE_ALIGN(32);
++#ifdef SDK_BUILD_VITA
++void CARDi_VitanumBackupComplete(CARDResult result,MIDmaCallback callback,void *arg)
++{
++    cardi_common.cmd->result=result;
++    if (callback) callback(arg);
++}
++#endif
++
+ 
+ #if SDK_VERSION_MAJOR == 4
+ static u8 cardi_thread_stack[0x400] ATTRIBUTE_ALIGN(4);
+@@ -79,7 +87,7 @@
+ 			OS_WakeupThread(p->lock_queue);
+ 		}
+ 	}
+-	#if SDK_VERSION_MAJOR == 4
++	#if SDK_VERSION_MAJOR == 4 && !defined(SDK_BUILD_VITA)
+ 	p->cmd->result = CARD_RESULT_SUCCESS;
+ 	#endif
+ 	(void)OS_RestoreInterrupts(bak_psr);

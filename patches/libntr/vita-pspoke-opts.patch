@@ -1,0 +1,476 @@
+diff --git a/libraries/gx/src/g3x.c b/libraries/gx/src/g3x.c
+index ed41f27060f3a1da889f0b601e57580598a4e06f..198131f1097aa3cfcd935cbd176ec93ad8c74f55 100644
+--- a/libraries/gx/src/g3x.c
++++ b/libraries/gx/src/g3x.c
+@@ -236,6 +236,12 @@ int G3X_GetClipMtx (MtxFx44 *m)
+ 	if (G3X_IsGeometryBusy()) {
+ 		return -1;
+ 	} else {
++		#ifdef SDK_BUILD_VITA
++		{
++			extern void G3SIM_EnsureClipMatrix(void);
++			G3SIM_EnsureClipMatrix();
++		}
++		#endif
+ 		MI_Copy64B((void *)REG_CLIPMTX_RESULT_0_ADDR, &m->_00);
+ 		return 0;
+ 	}
+diff --git a/libraries/mi/src/mi_dma_gxcommand.c b/libraries/mi/src/mi_dma_gxcommand.c
+index 4aa90f96b9ffb34ede12791d71e7ccbd9b4b001b..70cb0165aa8560d0b763cc8c535cb13a5a7911fe 100644
+--- a/libraries/mi/src/mi_dma_gxcommand.c
++++ b/libraries/mi/src/mi_dma_gxcommand.c
+@@ -51,7 +51,13 @@ void MI_SendGXCommand (u32 dmaNo, const void * src, u32 commandLength)
+ 
+ 	while (leftLength > 0) {
+ 		u32 length = (leftLength > MIi_GX_LENGTH_ONCE) ? MIi_GX_LENGTH_ONCE : leftLength;
+-        #ifdef SDK_PORT
++        #ifdef SDK_BUILD_VITA
++        {
++            extern void Vitanum_HandleG3CommandsBorrowed(const void *ptr, u32 size);
++            Vitanum_HandleG3CommandsBorrowed(src, commandLength);
++        }
++        leftLength = 0;
++        #elif defined(SDK_PORT)
+         draw_msg_t * msg;
+         msg = malloc( sizeof( draw_msg_t ) );
+         msg->type = DRAW_CMD_G3_CMD_LIST;
+@@ -116,7 +122,12 @@ void MI_SendGXCommandAsync (u32 dmaNo, const void * src, u32 commandLength, MIDm
+ 
+ 		(void)OS_EnableIrqMask(OS_IE_GXFIFO);
+ 
+-        #ifdef SDK_PORT
++        #ifdef SDK_BUILD_VITA
++        {
++            extern void Vitanum_HandleG3CommandsBorrowed(const void *ptr, u32 size);
++            Vitanum_HandleG3CommandsBorrowed(src, commandLength);
++        }
++        #elif defined(SDK_PORT)
+         draw_msg_t * msg;
+         msg = malloc( sizeof( draw_msg_t ) );
+         msg->type = DRAW_CMD_G3_CMD_LIST;
+diff --git a/libraries/fs/src/fs_file.c b/libraries/fs/src/fs_file.c
+index 02fb865a1129bd51efe94d3dfdab3e3513e820b2..bff6b3856ddddd84feaa51148e9794dc05e8a65c 100644
+--- a/libraries/fs/src/fs_file.c
++++ b/libraries/fs/src/fs_file.c
+@@ -252,6 +252,288 @@ static BOOL FSi_FindPath (FSFile *p_dir, const char *path, FSFileID *p_file_id,
+ 	return FSi_SendCommand(p_dir, FS_COMMAND_FINDPATH);
+ }
+ 
++#ifdef SDK_BUILD_VITA
++#include <stdlib.h>
++#include <pthread.h>
++extern FILE *RomImport_OpenAsset(const char *) __attribute__((weak));
++extern int RomImport_LookupRomSpan(const char *, u32 *, u32 *) __attribute__((weak));
++extern s32 RomImport_ReadRomAt(u32, void *, u32) __attribute__((weak));
++#define VITANUM_ROM_DIRECT_PTR ((FILE *)(uintptr_t)0x1000u)
++#define VITANUM_DIRECT_BLK_SHIFT 16
++#define VITANUM_DIRECT_BLK_SIZE  (1u << VITANUM_DIRECT_BLK_SHIFT)
++#define VITANUM_DIRECT_MAX_SLOTS 768
++#define VITANUM_DIRECT_HASH_SIZE 2048
++typedef struct {
++    u32 blkOff;
++    u32 validLen;
++    u32 lruTick;
++} VitanumDirectBlkMeta;
++static VitanumDirectBlkMeta sDirectMeta[VITANUM_DIRECT_MAX_SLOTS];
++static u16 sDirectHash[VITANUM_DIRECT_HASH_SIZE];
++static u8 *sDirectPool = NULL;
++static u32 sDirectSlotCount = 0;
++static u32 sDirectTick = 1;
++static pthread_mutex_t sDirectMutex = PTHREAD_MUTEX_INITIALIZER;
++
++static void VitanumEnsureDirectCache(void)
++{
++    if (sDirectSlotCount > 0) return;
++    static const u32 trySlots[] = { 768u, 512u, 256u, 128u };
++    for (unsigned i = 0; i < sizeof(trySlots) / sizeof(trySlots[0]); ++i) {
++        u8 *p = (u8 *)malloc((size_t)trySlots[i] * VITANUM_DIRECT_BLK_SIZE);
++        if (p) {
++            sDirectPool = p;
++            sDirectSlotCount = trySlots[i];
++            for (u32 k = 0; k < sDirectSlotCount; ++k) {
++                sDirectMeta[k].blkOff = 0xFFFFFFFFu;
++                sDirectMeta[k].validLen = 0;
++                sDirectMeta[k].lruTick = 0;
++            }
++            memset(sDirectHash, 0, sizeof(sDirectHash));
++            return;
++        }
++    }
++}
++
++#define VITANUM_ROM_FILE_SLOTS 32
++#define VITANUM_ROM_BLK_SHIFT  14
++#define VITANUM_ROM_BLK_SIZE   (1u << VITANUM_ROM_BLK_SHIFT)
++#define VITANUM_ROM_BLK_SLOTS  32
++typedef struct {
++    char path[160];
++    FILE *fp;
++    u32 size;
++    u32 lruTick;
++    u16 refCount;
++} VitanumCachedFile;
++typedef struct {
++    int fileIdx;
++    u32 blkOff;
++    u32 validLen;
++    u32 lruTick;
++    u8 data[VITANUM_ROM_BLK_SIZE];
++} VitanumRomBlk;
++static VitanumCachedFile sVitanumFiles[VITANUM_ROM_FILE_SLOTS];
++static VitanumRomBlk sVitanumRomCache[VITANUM_ROM_BLK_SLOTS];
++static u32 sVitanumFileTick = 1;
++static u32 sVitanumBlkTick = 1;
++u32 gVitanumFsOpens = 0;
++u32 gVitanumFsMisses = 0;
++
++static int VitanumIsCachedHandle(FILE *fp)
++{
++    uintptr_t v = (uintptr_t)fp;
++    return (v >= 1u && v <= VITANUM_ROM_FILE_SLOTS) ? (int)(v - 1u) : -1;
++}
++
++static FILE *VitanumRomOpenCached(const char *path, u32 *outSize)
++{
++    int emptySlot = -1, victim = -1;
++    u32 oldest = 0xFFFFFFFFu;
++    for (int i = 0; i < VITANUM_ROM_FILE_SLOTS; ++i) {
++        if (sVitanumFiles[i].fp != NULL && strcmp(sVitanumFiles[i].path, path) == 0) {
++            sVitanumFiles[i].lruTick = ++sVitanumFileTick;
++            sVitanumFiles[i].refCount++;
++            *outSize = sVitanumFiles[i].size;
++            return (FILE *)(uintptr_t)(i + 1u);
++        }
++        if (sVitanumFiles[i].fp == NULL) {
++            if (emptySlot < 0) emptySlot = i;
++        } else if (sVitanumFiles[i].refCount == 0 && sVitanumFiles[i].lruTick < oldest) {
++            oldest = sVitanumFiles[i].lruTick;
++            victim = i;
++        }
++    }
++    ++gVitanumFsOpens;
++    int slot = (emptySlot >= 0) ? emptySlot : victim;
++    /* Evict idle victim BEFORE opening a new FILE* so we never exceed Vita's 64-FD limit. */
++    if (slot >= 0 && sVitanumFiles[slot].fp != NULL) {
++        fclose(sVitanumFiles[slot].fp);
++        sVitanumFiles[slot].fp = NULL;
++        sVitanumFiles[slot].path[0] = '\0';
++        for (int b = 0; b < VITANUM_ROM_BLK_SLOTS; ++b) {
++            if (sVitanumRomCache[b].fileIdx == slot + 1) {
++                sVitanumRomCache[b].fileIdx = 0;
++                sVitanumRomCache[b].validLen = 0;
++            }
++        }
++    }
++    FILE *fp = (RomImport_OpenAsset ? RomImport_OpenAsset(path) : fopen(path, "rb"));
++    if (fp == NULL) {
++        size_t n = strlen(path);
++        char lower[160];
++        if (n < sizeof(lower)) {
++            for (size_t i = 0; i < n; ++i) lower[i] = (char)tolower((unsigned char)path[i]);
++            lower[n] = '\0';
++            fp = (RomImport_OpenAsset ? RomImport_OpenAsset(lower) : fopen(lower, "rb"));
++        }
++    }
++    if (fp == NULL) return NULL;
++    fseek(fp, 0, SEEK_END);
++    long sz = ftell(fp);
++    fseek(fp, 0, SEEK_SET);
++    u32 fileSize = (sz > 0) ? (u32)sz : 0u;
++    if (slot < 0) {
++        /* All 32 cached slots are actively open; return raw FILE* uncached. */
++        *outSize = fileSize;
++        return fp;
++    }
++    strncpy(sVitanumFiles[slot].path, path, sizeof(sVitanumFiles[slot].path) - 1);
++    sVitanumFiles[slot].path[sizeof(sVitanumFiles[slot].path) - 1] = '\0';
++    sVitanumFiles[slot].fp = fp;
++    sVitanumFiles[slot].size = fileSize;
++    sVitanumFiles[slot].lruTick = ++sVitanumFileTick;
++    sVitanumFiles[slot].refCount = 1;
++    *outSize = fileSize;
++    return (FILE *)(uintptr_t)(slot + 1u);
++}
++
++/* A hint never owns a block. Recheck its tag and offset after eviction or reuse. */
++static u8 sVitanumBlockHints[256];
++_Static_assert(VITANUM_ROM_BLK_SLOTS <= 256, "cache slot must fit in a hint");
++
++static s32 VitanumDirectRomRead(FSFile *p_file, void *dst, s32 len)
++{
++    if (len <= 0 || !RomImport_ReadRomAt) return 0;
++    u32 cur = p_file->prop.file.pos;
++    u32 bottom = p_file->prop.file.bottom;
++    if (cur >= bottom) return 0;
++    u32 rem = (u32)len;
++    if (cur + rem > bottom) rem = bottom - cur;
++    u8 *out = (u8 *)dst;
++    u32 total = 0;
++
++    pthread_mutex_lock(&sDirectMutex);
++    VitanumEnsureDirectCache();
++    if (sDirectSlotCount == 0) {
++        s32 got = RomImport_ReadRomAt(cur, out, rem);
++        pthread_mutex_unlock(&sDirectMutex);
++        if (got > 0) p_file->prop.file.pos = cur + (u32)got;
++        return got > 0 ? got : 0;
++    }
++
++    while (rem > 0) {
++        u32 blkOff = cur & ~(VITANUM_DIRECT_BLK_SIZE - 1u);
++        u32 inBlk = cur - blkOff;
++        u32 want = VITANUM_DIRECT_BLK_SIZE - inBlk;
++        if (want > rem) want = rem;
++        const u32 hkey = (blkOff >> VITANUM_DIRECT_BLK_SHIFT) & (VITANUM_DIRECT_HASH_SIZE - 1u);
++        int hit = -1;
++        u32 hint = sDirectHash[hkey];
++        if (hint < sDirectSlotCount && sDirectMeta[hint].blkOff == blkOff) {
++            hit = (int)hint;
++        } else {
++            int victim = 0;
++            u32 oldest = 0xFFFFFFFFu;
++            for (u32 i = 0; i < sDirectSlotCount; ++i) {
++                if (sDirectMeta[i].blkOff == blkOff) {
++                    hit = (int)i;
++                    break;
++                }
++                if (sDirectMeta[i].blkOff == 0xFFFFFFFFu) {
++                    victim = (int)i;
++                    oldest = 0;
++                } else if (sDirectMeta[i].lruTick < oldest) {
++                    oldest = sDirectMeta[i].lruTick;
++                    victim = (int)i;
++                }
++            }
++            if (hit < 0) {
++                ++gVitanumFsMisses;
++                s32 got = RomImport_ReadRomAt(blkOff, sDirectPool + (size_t)victim * VITANUM_DIRECT_BLK_SIZE, VITANUM_DIRECT_BLK_SIZE);
++                if (got <= 0) break;
++                sDirectMeta[victim].blkOff = blkOff;
++                sDirectMeta[victim].validLen = (u32)got;
++                hit = victim;
++            }
++        }
++        sDirectHash[hkey] = (u16)hit;
++        sDirectMeta[hit].lruTick = ++sDirectTick;
++        if (inBlk >= sDirectMeta[hit].validLen) break;
++        u32 avail = sDirectMeta[hit].validLen - inBlk;
++        if (want > avail) want = avail;
++        memcpy(out + total, sDirectPool + (size_t)hit * VITANUM_DIRECT_BLK_SIZE + inBlk, want);
++        total += want;
++        cur += want;
++        rem -= want;
++    }
++    pthread_mutex_unlock(&sDirectMutex);
++    p_file->prop.file.pos = cur;
++    return (s32)total;
++}
++
++static s32 VitanumRomCacheRead(FSFile *p_file, void *dst, s32 len)
++{
++    if (p_file->pcFilePtr == VITANUM_ROM_DIRECT_PTR) {
++        return VitanumDirectRomRead(p_file, dst, len);
++    }
++    int fileIdx = VitanumIsCachedHandle(p_file->pcFilePtr);
++    if (fileIdx < 0) {
++        return (s32)fread(dst, 1, (size_t)len, p_file->pcFilePtr);
++    }
++    if (len <= 0) return 0;
++    VitanumCachedFile *cf = &sVitanumFiles[fileIdx];
++    cf->lruTick = ++sVitanumFileTick;
++    u32 cur = p_file->prop.file.pos;
++    if (cur >= cf->size) return 0;
++    u32 rem = (u32)len;
++    if (cur + rem > cf->size) rem = cf->size - cur;
++    u8 *out = (u8 *)dst;
++    u32 total = 0;
++    int tag = fileIdx + 1;
++    while (rem > 0) {
++        u32 blkOff = cur & ~(VITANUM_ROM_BLK_SIZE - 1u);
++        u32 inBlk = cur - blkOff;
++        u32 want = VITANUM_ROM_BLK_SIZE - inBlk;
++        if (want > rem) want = rem;
++        int hit = -1, victim = 0;
++        u32 oldest = 0xFFFFFFFFu;
++        const unsigned hintKey = ((blkOff >> VITANUM_ROM_BLK_SHIFT) ^ ((unsigned)tag * 31u)) & 255u;
++        const int hint = sVitanumBlockHints[hintKey];
++        if (sVitanumRomCache[hint].fileIdx == tag && sVitanumRomCache[hint].blkOff == blkOff) {
++            hit = hint;
++        } else {
++            for (int i = 0; i < VITANUM_ROM_BLK_SLOTS; ++i) {
++                if (sVitanumRomCache[i].fileIdx == tag && sVitanumRomCache[i].blkOff == blkOff) {
++                    hit = i;
++                    break;
++                }
++                if (sVitanumRomCache[i].fileIdx == 0) {
++                    victim = i;
++                    oldest = 0;
++                } else if (sVitanumRomCache[i].lruTick < oldest) {
++                    oldest = sVitanumRomCache[i].lruTick;
++                    victim = i;
++                }
++            }
++        }
++        if (hit < 0) {
++            ++gVitanumFsMisses;
++            VitanumRomBlk *slot = &sVitanumRomCache[victim];
++            clearerr(cf->fp);
++            fseek(cf->fp, (long)blkOff, SEEK_SET);
++            size_t got = fread(slot->data, 1, VITANUM_ROM_BLK_SIZE, cf->fp);
++            if (got == 0) break;
++            slot->fileIdx = tag;
++            slot->blkOff = blkOff;
++            slot->validLen = (u32)got;
++            hit = victim;
++        }
++        sVitanumBlockHints[hintKey] = (u8)hit;
++        sVitanumRomCache[hit].lruTick = ++sVitanumBlkTick;
++        if (inBlk >= sVitanumRomCache[hit].validLen) break;
++        u32 avail = sVitanumRomCache[hit].validLen - inBlk;
++        if (want > avail) want = avail;
++        memcpy(out + total, sVitanumRomCache[hit].data + inBlk, want);
++        total += want;
++        cur += want;
++        rem -= want;
++    }
++    p_file->prop.file.pos = cur;
++    return (s32)total;
++}
++#endif
++
+ static s32 FSi_ReadFileCore (FSFile *p_file, void *dst, s32 len, BOOL async)
+ {
+ 	FS_ASSERT_INIT(-1);
+@@ -278,7 +560,11 @@ static s32 FSi_ReadFileCore (FSFile *p_file, void *dst, s32 len, BOOL async)
+ 		p_file->arg.readfile.len = (u32)(len);
+ 		#ifdef SDK_PORT
+ 		if( p_file->pcFilePtr != NULL ){
++			#ifdef SDK_BUILD_VITA
++			return VitanumRomCacheRead(p_file, dst, old_len);
++			#else
+ 			return fread( dst, 1, old_len, p_file->pcFilePtr );
++			#endif
+ 		}
+ 		#endif
+ 
+@@ -509,6 +795,30 @@ BOOL FS_OpenFile (FSFile *p_file, const char *path)
+ 	{
+ 		path = path + 1;
+ 	}
++	#ifdef SDK_BUILD_VITA
++	if (RomImport_LookupRomSpan) {
++		u32 romOff = 0, romSize = 0;
++		if (RomImport_LookupRomSpan(path, &romOff, &romSize)) {
++			p_file->pcFilePtr = VITANUM_ROM_DIRECT_PTR;
++			p_file->stat |= FS_FILE_STATUS_IS_FILE;
++			p_file->stat &= ~FS_FILE_STATUS_IS_DIR;
++			p_file->prop.file.top = romOff;
++			p_file->prop.file.pos = romOff;
++			p_file->prop.file.bottom = romOff + romSize;
++			return TRUE;
++		}
++	}
++	u32 cachedSize = 0;
++	p_file->pcFilePtr = VitanumRomOpenCached(path, &cachedSize);
++	if (p_file->pcFilePtr != NULL) {
++		p_file->stat |= FS_FILE_STATUS_IS_FILE;
++		p_file->stat &= ~FS_FILE_STATUS_IS_DIR;
++		p_file->prop.file.top = 0;
++		p_file->prop.file.pos = 0;
++		p_file->prop.file.bottom = cachedSize;
++		return TRUE;
++	}
++	#else
+ 	p_file->pcFilePtr = NULL;
+ 	p_file->pcFilePtr = fopen(path, "rb");
+ 	if(p_file->pcFilePtr == NULL) {
+@@ -534,6 +844,7 @@ BOOL FS_OpenFile (FSFile *p_file, const char *path)
+ 		p_file->prop.file.bottom = fileSize;
+ 		return TRUE;
+ 	}
++	#endif
+ 	else
+ 	{
+         char messageBuf[200] = {0};
+@@ -605,6 +916,20 @@ BOOL FS_CloseFile (FSFile *p_file)
+ 	p_file->stat &= ~(FS_FILE_STATUS_IS_FILE | FS_FILE_STATUS_IS_DIR);
+ 	if( p_file->pcFilePtr != NULL )
+ 	{
++		#ifdef SDK_BUILD_VITA
++		if (p_file->pcFilePtr == VITANUM_ROM_DIRECT_PTR) {
++			p_file->pcFilePtr = NULL;
++			return TRUE;
++		}
++		{
++			int cIdx = VitanumIsCachedHandle(p_file->pcFilePtr);
++			if (cIdx >= 0) {
++				if (sVitanumFiles[cIdx].refCount > 0) sVitanumFiles[cIdx].refCount--;
++				p_file->pcFilePtr = NULL;
++				return TRUE;
++			}
++		}
++		#endif
+ 		if( fclose( p_file->pcFilePtr ) == 0 )
+ 		{
+ 			return TRUE;
+@@ -1552,6 +1877,9 @@ BOOL FS_SeekFile (FSFile *p_file, s32 offset, FSSeekFileMode origin)
+ 	#ifdef SDK_PORT
+ 	if( p_file->pcFilePtr != NULL )
+ 	{
++		#ifdef SDK_BUILD_VITA
++		if (p_file->pcFilePtr == VITANUM_ROM_DIRECT_PTR || VitanumIsCachedHandle(p_file->pcFilePtr) >= 0) return TRUE;
++		#endif
+ 		switch(origin)
+ 		{
+ 			case FS_SEEK_SET:
+diff --git a/libraries/rtc/src/external.c b/libraries/rtc/src/external.c
+index a65937acb191a1668831e0c929ae58110fffb75b..a8f6bab123272fc0802b8a83f483305127fc0d32 100644
+--- a/libraries/rtc/src/external.c
++++ b/libraries/rtc/src/external.c
+@@ -172,7 +172,45 @@ RTCResult RTC_GetTimeAsync (RTCTime * time, RTCCallback callback, void * arg)
+     }
+ }
+ 
+-#ifdef SDK_PORT
++#ifdef SDK_BUILD_VITA
++#include <psp2/rtc.h>
++static void getPCTime( RTCTime* theTime )
++{
++    SceDateTime dt;
++    if (sceRtcGetCurrentClockLocalTime(&dt) >= 0) {
++        theTime->hour = dt.hour;
++        theTime->minute = dt.minute;
++        theTime->second = dt.second;
++        return;
++    }
++    struct tm * timeinfo;
++    time_t currentTime = time( NULL );
++    timeinfo = localtime( &currentTime );
++    theTime->hour = timeinfo->tm_hour;
++    theTime->minute = timeinfo->tm_min;
++    theTime->second = timeinfo->tm_sec;
++}
++
++static void getPCDate( RTCDate* theDate )
++{
++    SceDateTime dt;
++    if (sceRtcGetCurrentClockLocalTime(&dt) >= 0) {
++        theDate->year = (dt.year >= 2000) ? (dt.year - 2000) : 0;
++        theDate->month = dt.month;
++        theDate->day = dt.day;
++        theDate->week = sceRtcGetDayOfWeek(dt.year, dt.month, dt.day);
++        return;
++    }
++    struct tm * timeinfo;
++    time_t currentTime = time( NULL );
++    timeinfo = localtime( &currentTime );
++
++    theDate->year = timeinfo->tm_year - 100;
++    theDate->month = timeinfo->tm_mon + 1;
++    theDate->day = timeinfo->tm_mday;
++    theDate->week = timeinfo->tm_wday;
++}
++#elif defined(SDK_PORT)
+ static void getPCTime( RTCTime* theTime )
+ {
+     struct tm * timeinfo;

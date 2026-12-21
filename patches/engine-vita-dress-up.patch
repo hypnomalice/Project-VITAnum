@@ -1,0 +1,99 @@
+diff --git a/src/overlay022/ov22_02255094.c b/src/overlay022/ov22_02255094.c
+index c3a1790ad88ea4ac9329859f686f5def8fb29f94..90be89c3c28f970b78958fddc3a00dcc5c88bb37 100644
+--- a/src/overlay022/ov22_02255094.c
++++ b/src/overlay022/ov22_02255094.c
+@@ -782,10 +782,21 @@ static void ov22_02255C14(UnkStruct_ov22_0225A0E4 *param0)
+ static void ov22_02255C24(UnkStruct_ov22_0225A0E4 *param0, enum HeapID heapID, int param2, int param3)
+ {
+     param0->unk_20 = PokemonSpriteManager_New(heapID);
++#ifdef SDK_BUILD_VITA
++    // The DS only samples the populated rows. Vita decodes the full declared 256×256 texture.
++    const int textureBytes = 256 * 256 / 2;
++    const int allocation = param2 < textureBytes ? textureBytes : param2;
++    param0->unk_24 = NNS_GfdAllocTexVram(allocation, 0, 0);
++#else
+     param0->unk_24 = NNS_GfdAllocTexVram(param2, 0, 0);
++#endif
+     param0->unk_28 = NNS_GfdAllocPlttVram(param3, 0, NNS_GFD_ALLOC_FROM_LOW);
+ 
++#ifdef SDK_BUILD_VITA
++    PokemonSpriteManager_SetCharBaseAddrAndSize(param0->unk_20, NNS_GfdGetTexKeyAddr(param0->unk_24), param2);
++#else
+     PokemonSpriteManager_SetCharBaseAddrAndSize(param0->unk_20, NNS_GfdGetTexKeyAddr(param0->unk_24), NNS_GfdGetTexKeySize(param0->unk_24));
++#endif
+     PokemonSpriteManager_SetPlttBaseAddrAndSize(param0->unk_20, NNS_GfdGetPlttKeyAddr(param0->unk_28), NNS_GfdGetPlttKeySize(param0->unk_28));
+ 
+     param0->unk_2C = 1;
+diff --git a/src/overlay022/ov22_02255D44.c b/src/overlay022/ov22_02255D44.c
+index e1c9d3974b99307353ce1b7a626627da8836ad26..fb54e3f2aca72aaf496d05e34167258636408607 100644
+--- a/src/overlay022/ov22_02255D44.c
++++ b/src/overlay022/ov22_02255D44.c
+@@ -186,6 +186,11 @@ static BOOL ov22_0225771C(UnkStruct_ov22_02256FD8_sub1 *param0, UnkStruct_ov22_0
+ static void ov22_02257778(UnkStruct_ov22_02256FD8 *param0, UnkStruct_ov22_02259560 *param1, u32 param2);
+ static void ov22_022577A0(UnkStruct_ov22_02255D44 *param0);
+ 
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_SetDressScreen(unsigned mode, unsigned used, unsigned total);
++enum { DRESS_STUDIO = 1, DRESS_CONTEST, DRESS_PREVIEW, DRESS_INTRO };
++#endif
++
+ int ov22_02255D44(ApplicationManager *appMan, int *param1)
+ {
+     UnkStruct_ov22_02255D44 *v0;
+@@ -227,6 +232,9 @@ int ov22_02255D44(ApplicationManager *appMan, int *param1)
+     v0->unk_718 = Window_New(HEAP_ID_13, 1);
+     v0->unk_70C = 0;
+ 
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetDressScreen(DRESS_STUDIO, 0, 10);
++#endif
+     Sound_SetSceneAndPlayBGM(SOUND_SCENE_SUB_53, SEQ_NONE, 0);
+ 
+     return 1;
+@@ -350,11 +358,17 @@ int ov22_02255E50(ApplicationManager *appMan, int *param1)
+     }
+ 
+     ov22_022566EC(v0);
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetDressScreen(*param1 >= 7 ? DRESS_PREVIEW : DRESS_STUDIO, v0->unk_5C4.unk_38.unk_60, 10);
++#endif
+     return v1;
+ }
+ 
+ int ov22_02256098(ApplicationManager *appMan, int *param1)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetDressScreen(0, 0, 0);
++#endif
+     UnkStruct_ov22_02255D44 *v0 = ApplicationManager_Data(appMan);
+     u32 v1;
+     UnkStruct_0203DA00 *v2 = ApplicationManager_Args(appMan);
+@@ -461,6 +475,9 @@ int VisualCompetition_Init(ApplicationManager *appMan, int *param1)
+     v0->unk_718 = Window_New(HEAP_ID_13, 1);
+     v0->unk_70C = 0;
+ 
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetDressScreen(DRESS_INTRO, 0, v0->unk_720);
++#endif
+     SetLockTextWithAutoScroll(v0->unk_734->unk_16);
+ 
+     return 1;
+@@ -621,12 +638,18 @@ int VisualCompetition_Main(ApplicationManager *appMan, int *param1)
+     }
+ 
+     ov22_022566EC(v0);
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetDressScreen(*param1 >= 11 ? DRESS_CONTEST : DRESS_INTRO, v0->unk_5C4.unk_38.unk_60, v0->unk_720);
++#endif
+ 
+     return v1;
+ }
+ 
+ int VisualCompetition_Exit(ApplicationManager *appMan, int *param1)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetDressScreen(0, 0, 0);
++#endif
+     SetVBlankCallback(NULL, NULL);
+     DisableHBlank();
+ 

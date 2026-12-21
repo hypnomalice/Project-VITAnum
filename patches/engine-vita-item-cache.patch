@@ -1,0 +1,82 @@
+diff --git a/src/item.c b/src/item.c
+index 424cbec33491064589314727a5f5516d48b018d7..f5bc315635c142dd52d32c6bf54ae674e528a18d 100644
+--- a/src/item.c
++++ b/src/item.c
+@@ -1,6 +1,11 @@
+ #include "item.h"
+ 
+ #include <nitro.h>
++#ifdef SDK_BUILD_VITA
++#include <stdlib.h>
++#include <stdatomic.h>
++#include <stddef.h>
++#endif
+ 
+ #include "constants/items.h"
+ 
+@@ -141,8 +146,65 @@ void Item_LoadDescription(String *dst, u16 item, u16 heapID)
+     MessageLoader_Free(msgData);
+ }
+ 
++#ifdef SDK_BUILD_VITA
++/* Canonical item metadata is immutable. Publish one validated native-heap
++ * copy; concurrent/failed initialization falls back without waiting. */
++static ItemData *sVitaItemParamCache;
++static u32 sVitaItemParamCount;
++static atomic_int sVitaItemParamState;
++static void VitaItem_InitParamCache(enum HeapID heapID)
++{
++    int expected=0;
++    if (!atomic_compare_exchange_strong_explicit(&sVitaItemParamState,&expected,1,
++            memory_order_acq_rel,memory_order_acquire)) return;
++    u32 count=0;
++    for (u32 item=0;item<=NUM_ITEMS;++item) {
++        u32 next=(u32)sItemArchiveIDs[item].dataID+1u;
++        if (next>count) count=next;
++    }
++    NARC *narc=NARC_ctor(NARC_INDEX_ITEMTOOL__ITEMDATA__PL_ITEM_DATA,heapID);
++    ItemData *rows=NULL;u32 *fat=NULL;int valid=0;
++    if (narc && count && count<=narc->numFiles && count<=(512u*1024u)/sizeof(ItemData)) {
++        const u32 bytes=count*sizeof(ItemData),fatBytes=count*2u*sizeof(u32);
++        const u32 fileBytes=FS_GetLength(&narc->file);
++        if ((u64)narc->fatbStart+12u+fatBytes<=fileBytes
++            && (u64)narc->fimgStart+8u+bytes<=fileBytes) {
++            rows=malloc(bytes);fat=malloc(fatBytes);
++            if (rows && fat && FS_SeekFile(&narc->file,narc->fatbStart+12u,FS_SEEK_SET)
++                && FS_ReadFile(&narc->file,fat,fatBytes)==(s32)fatBytes) {
++                valid=1;
++                for (u32 i=0;i<count;++i) {
++                    /* Serialized records omit the struct's trailing alignment
++                     * padding; NARC member starts remain aligned to four bytes. */
++                    u32 payload=offsetof(ItemData,partyUseParam)+sizeof(ItemPartyParam);
++                    if (fat[i*2u]!=i*sizeof(ItemData) || fat[i*2u+1u]<i*sizeof(ItemData)+payload
++                        || fat[i*2u+1u]>(i+1u)*sizeof(ItemData)) {
++                        valid=0;break;
++                    }
++                }
++                if (valid) valid=FS_SeekFile(&narc->file,narc->fimgStart+8u,FS_SEEK_SET)
++                    && FS_ReadFile(&narc->file,rows,bytes)==(s32)bytes;
++            }
++        }
++    }
++    free(fat);
++    if (narc) NARC_dtor(narc);
++    if (valid) { sVitaItemParamCache=rows;sVitaItemParamCount=count; }
++    else free(rows);
++    atomic_store_explicit(&sVitaItemParamState,valid?2:3,memory_order_release);
++}
++#endif
++
+ s32 Item_LoadParam(u16 item, enum ItemDataParam param, enum HeapID heapID)
+ {
++#ifdef SDK_BUILD_VITA
++    if (atomic_load_explicit(&sVitaItemParamState,memory_order_acquire)==0) VitaItem_InitParamCache(heapID);
++    if (atomic_load_explicit(&sVitaItemParamState,memory_order_acquire)==2) {
++        u16 index=item<=NUM_ITEMS ? item : ITEM_NONE;
++        u32 dataID=sItemArchiveIDs[index].dataID;
++        if (dataID<sVitaItemParamCount) return Item_Get(&sVitaItemParamCache[dataID],param);
++    }
++#endif
+     ItemData *itemData = (ItemData *)Item_Load(item, 0, heapID);
+     s32 val = Item_Get(itemData, param);
+     Heap_FreeExplicit(heapID, itemData);

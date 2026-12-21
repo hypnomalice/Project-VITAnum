@@ -1,0 +1,23 @@
+diff --git a/libraries/os/src/os_reset.c b/libraries/os/src/os_reset.c
+index e09ad8f..23d22e7 100644
+--- a/libraries/os/src/os_reset.c
++++ b/libraries/os/src/os_reset.c
+@@ -2,6 +2,9 @@
+ #include <nitro/mb.h>
+ #include <nitro/snd/common/global.h>
+ #include <nitro/card.h>
++#ifdef SDK_BUILD_VITA
++#include <psp2/appmgr.h>
++#endif
+ 
+ #include <nitro/code32.h>
+ 
+@@ -141,6 +144,8 @@ static void OSi_SendToPxi (u16 data)
+             mov sp, r0;
+             bl OSi_DoResetSystem;
+         }
++        #elif defined(SDK_BUILD_VITA)
++        sceAppMgrLoadExec("app0:/eboot.bin", NULL, NULL);
+         #endif
+ 
+     }

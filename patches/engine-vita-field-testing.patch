@@ -1,0 +1,18 @@
+diff --git a/src/field_system.c b/src/field_system.c
+index 2241a8aa926426c5a1a72008429c1e56c6a85854..a493c6e1dd07b359ecbd3b522e80f379d89f84c0 100644
+--- a/src/field_system.c
++++ b/src/field_system.c
+@@ -266,6 +266,13 @@ static void HandleFieldInput(FieldSystem *fieldSystem)
+ 
+     switch (loadType) {
+     case MAP_LOAD_TYPE_UNDERGROUND:
++#ifdef SDK_BUILD_VITA
++        if (fieldSystem->runningFieldMap && !FieldSystem_IsRunningTask(fieldSystem)) {
++            extern void Vitanum_AutoTestUndergroundTick(FieldSystem *);
++            Vitanum_AutoTestUndergroundTick(fieldSystem);
++            processInput = processInput && !FieldSystem_IsRunningTask(fieldSystem);
++        }
++#endif
+         if (processInput && sub_02058C40()) {
+             FieldInput_Process_Underground(&fieldInput, fieldSystem);
+         }

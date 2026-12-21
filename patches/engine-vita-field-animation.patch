@@ -1,0 +1,25 @@
+diff --git a/src/applications/party_menu/windows.c b/src/applications/party_menu/windows.c
+index 18592a39098799aec1e6f427fd902f1125a87ed3..fc46e00e1c99bec87b8fccb68a73c1cfa21c8886 100644
+--- a/src/applications/party_menu/windows.c
++++ b/src/applications/party_menu/windows.c
+@@ -1,4 +1,7 @@
+ #include "applications/party_menu/windows.h"
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_FieldUIAllowed(void);
++#endif
+ 
+ #include "constants/graphics.h"
+ #include "constants/heap.h"
+@@ -909,7 +912,11 @@ void PartyMenu_PrintMemberName(PartyMenuApplication *application, u8 slot)
+ void PartyMenu_PrintMemberLevel(PartyMenuApplication *application, u8 slot)
+ {
+     Window *window = &application->windows[PARTY_MENU_WIN_LEVEL_MEMB0 + slot * PARTY_MENU_WIN_NUM_PER_MEMBER];
+-    if (application->partyMembers[slot].statusIcon != SUMMARY_CONDITION_NONE) {
++    if (application->partyMembers[slot].statusIcon != SUMMARY_CONDITION_NONE
++#ifdef SDK_BUILD_VITA
++        && !Vitanum_FieldUIAllowed()
++#endif
++    ) {
+         Window_ScheduleCopyToVRAM(window);
+         return;
+     }

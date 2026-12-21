@@ -1,0 +1,252 @@
+diff --git a/src/applications/party_menu/main.c b/src/applications/party_menu/main.c
+index 1413da3f47af1d6e66615dc771d8cdaeb3b870f0..a84ab87633f59146ea6624c71e333d6c50af4358 100644
+--- a/src/applications/party_menu/main.c
++++ b/src/applications/party_menu/main.c
+@@ -1,5 +1,13 @@
+ #include "applications/party_menu/main.h"
+ 
++#ifdef SDK_BUILD_VITA
++#include "menu_controls.h"
++#include "platform/vita_platform.h"
++static void VitanumPartyMenuFrame(PartyMenuApplication *application,int state);
++static void VitanumFieldPartyInput(PartyMenuApplication *application,int state);
++#include "field_ui.h"
++#endif
++
+ #include <nitro.h>
+ #include <string.h>
+ 
+@@ -275,6 +283,11 @@ static BOOL PartyMenu_Init(ApplicationManager *appMan, int *state)
+     PartyMenuApplication *application; // must forward-declare to match
+     NARC *narc;
+ 
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetMenuScreen(0,TRUE);
++    Vitanum_MenuControlsClear(0);
++#endif
++
+     SetVBlankCallback(NULL, NULL);
+     DisableHBlank();
+     GXLayers_DisableEngineALayers();
+@@ -354,6 +367,9 @@ static BOOL PartyMenu_Init(ApplicationManager *appMan, int *state)
+ static BOOL PartyMenu_Main(ApplicationManager *appMan, int *state)
+ {
+     PartyMenuApplication *partyMenu = ApplicationManager_Data(appMan);
++#ifdef SDK_BUILD_VITA
++    VitanumFieldPartyInput(partyMenu,*state);
++#endif
+ 
+     switch (*state) {
+     case PARTY_MENU_STATE_START:
+@@ -484,6 +500,10 @@ static BOOL PartyMenu_Main(ApplicationManager *appMan, int *state)
+     sub_0207FE1C(partyMenu);
+     SpriteSystem_DrawSprites(partyMenu->spriteMan);
+ 
++#ifdef SDK_BUILD_VITA
++    VitanumPartyMenuFrame(partyMenu,*state);
++#endif
++
+     return FALSE;
+ }
+ 
+@@ -680,6 +700,12 @@ static BOOL PartyMenu_Exit(ApplicationManager *appMan, int *state)
+     PartyMenuApplication *v0 = ApplicationManager_Data(appMan);
+     u32 v1;
+ 
++#ifdef SDK_BUILD_VITA
++    Vitanum_FieldUIClear((uintptr_t)v0);
++    Vitanum_MenuControlsClear((uintptr_t)v0);
++    Vitanum_SetMenuScreen(0,FALSE);
++#endif
++
+     SetVBlankCallback(NULL, NULL);
+     PartyMenu_CleanupSprites(v0);
+     PartyMenu_RemoveWindows(v0);
+@@ -711,7 +737,6 @@ static BOOL PartyMenu_Exit(ApplicationManager *appMan, int *state)
+ 
+     return 1;
+ }
+-
+ static void sub_0207E898(void *param0)
+ {
+     PartyMenuApplication *v0 = param0;
+@@ -1811,6 +1836,7 @@ static u8 GetContextMenuEntriesForPartyMon(PartyMenuApplication *application, u8
+ 
+     if (FieldSystem_IsInBattleTowerSalon(application->partyMenu->fieldSystem) == FALSE) {
+         if (application->partyMembers[application->currPartySlot].isEgg == FALSE) {
++            u8 hasDefog = 0, hasFly = 0, hasSurf = 0;
+             for (i = 0; i < 4; i++) {
+                 move = (u16)Pokemon_GetValue(mon, MON_DATA_MOVE1 + i, NULL);
+ 
+@@ -1818,6 +1844,10 @@ static u8 GetContextMenuEntriesForPartyMon(PartyMenuApplication *application, u8
+                     break;
+                 }
+ 
++                if (move == MOVE_DEFOG) hasDefog = 1;
++                if (move == MOVE_FLY) hasFly = 1;
++                if (move == MOVE_SURF) hasSurf = 1;
++
+                 fieldEffect = GetFieldMoveIndex(move);
+ 
+                 if (fieldEffect != 0xff) {
+@@ -1828,6 +1858,28 @@ static u8 GetContextMenuEntriesForPartyMon(PartyMenuApplication *application, u8
+                 }
+             }
+ 
++#ifdef SDK_BUILD_VITA
++            {
++                extern int Vitanum_QoL_CanPartyBagHM(FieldSystem *fs, const void *ctx, u16 m);
++                static const u16 sPartyBagHMs[3] = { MOVE_DEFOG, MOVE_FLY, MOVE_SURF };
++                u8 already[3] = { hasDefog, hasFly, hasSurf };
++                for (i = 0; i < 3 && fieldMoveIndex < 4; i++) {
++                    if (!already[i] && Vitanum_QoL_CanPartyBagHM(
++                            application->partyMenu->fieldSystem,
++                            application->partyMenu->fieldMoveContext,
++                            sPartyBagHMs[i])) {
++                        fieldEffect = GetFieldMoveIndex(sPartyBagHMs[i]);
++                        if (fieldEffect != 0xff) {
++                            menuEntriesBuffer[count] = fieldEffect;
++                            count++;
++                            PartyMenu_SetKnownFieldMove(application, sPartyBagHMs[i], fieldMoveIndex);
++                            fieldMoveIndex++;
++                        }
++                    }
++                }
++            }
++#endif
++
+             menuEntriesBuffer[count] = 0;
+             count++;
+ 
+@@ -3096,3 +3148,7 @@ void PartyMenu_TeardownFormChangeAnim(PartyMenuApplication *application)
+ {
+     Overlay_UnloadByID(FS_OVERLAY_ID(party_menu_form_change));
+ }
++
++#ifdef SDK_BUILD_VITA
++#include "platform/vita_party_adapter.inc"
++#endif
+diff --git a/src/applications/pokemon_summary_screen/main.c b/src/applications/pokemon_summary_screen/main.c
+index 396e4b6535d5a708ffd5db2d088d8d78e28089bc..b8e1c610487c4f06696cfb79f3ae3c3e30b0ec8b 100644
+--- a/src/applications/pokemon_summary_screen/main.c
++++ b/src/applications/pokemon_summary_screen/main.c
+@@ -1,5 +1,10 @@
+ #include "applications/pokemon_summary_screen/main.h"
+ 
++#ifdef SDK_BUILD_VITA
++#include "menu_controls.h"
++#include "platform/vita_platform.h"
++#endif
++
+ #include <nitro.h>
+ #include <string.h>
+ 
+@@ -204,6 +209,10 @@ BOOL PokemonSummaryScreen_ShowContestData(SaveData *saveData)
+ 
+ static int PokemonSummaryScreen_Init(ApplicationManager *appMan, int *state)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetMenuScreen(1,TRUE);
++    Vitanum_MenuControlsClear(0);
++#endif
+     SetVBlankCallback(NULL, NULL);
+     DisableHBlank();
+     GXLayers_DisableEngineALayers();
+@@ -250,6 +259,11 @@ static int PokemonSummaryScreen_Init(ApplicationManager *appMan, int *state)
+     PokemonSummaryScreen_SetSubscreenType(summaryScreen);
+     PokemonSummaryScreen_SetupCamera(summaryScreen);
+     SetVBlankCallback(PokemonSummaryScreenVBlank, summaryScreen);
++#ifdef SDK_BUILD_VITA
++    /* Seed wide Summary presentation before turning displays on so frame 0
++     * never flashes the legacy 4:3 DS Summary layout! */
++    Vitanum_SummaryMenuFrame(summaryScreen, SUMMARY_STATE_TRANSITION_IN, 0, 0, 0);
++#endif
+     GXLayers_TurnBothDispOn();
+     Sound_SetSceneAndPlayBGM(SOUND_SCENE_SUB_61, SEQ_NONE, 0);
+     NetworkIcon_InitIfConnected();
+@@ -331,9 +345,45 @@ static int PokemonSummaryScreen_Main(ApplicationManager *appMan, int *state)
+     PokemonSummaryScreen_UpdateArrowAndTapAnims(summaryScreen);
+     PokemonSummaryScreen_DrawSheenSprites(summaryScreen);
+     PokemonSummaryScreen_UpdateRibbonFlashAnim(summaryScreen);
++#ifdef SDK_BUILD_VITA
++    // The Vita footer displays the live touch tabs. Skip just the duplicate
++    // top-screen tab sprites when drawing the wide page.
++    const BOOL hideTopTabs = Vitanum_FieldUIAllowed()
++        && summaryScreen->subscreenType != SUMMARY_SUBSCREEN_TYPE_NO_BUTTONS;
++    unsigned visibleTopTabs = 0;
++    const int topTabs[] = {
++        SUMMARY_PAGE_INFO, SUMMARY_PAGE_MEMO, SUMMARY_PAGE_SKILLS,
++        SUMMARY_PAGE_BATTLE_MOVES, SUMMARY_PAGE_CONDITION, SUMMARY_PAGE_CONTEST_MOVES,
++        SUMMARY_PAGE_RIBBONS, SUMMARY_PAGE_EXIT, SUMMARY_SPRITE_PAGE_ARROW_LEFT,
++        SUMMARY_SPRITE_PAGE_ARROW_RIGHT,
++    };
++    if (hideTopTabs) {
++        for (unsigned i = 0; i < NELEMS(topTabs); ++i) {
++            Sprite *sprite = summaryScreen->sprites[topTabs[i]];
++            if (Sprite_GetDrawFlag(sprite)) {
++                visibleTopTabs |= 1u << i;
++                Sprite_SetDrawFlag(sprite, FALSE);
++            }
++        }
++    }
++#endif
+     SpriteSystem_DrawSprites(summaryScreen->spriteMan);
++#ifdef SDK_BUILD_VITA
++    for (unsigned i = 0; i < NELEMS(topTabs); ++i) {
++        if (visibleTopTabs & (1u << i)) Sprite_SetDrawFlag(summaryScreen->sprites[topTabs[i]], TRUE);
++    }
++#endif
+     PokemonSummaryScreen_Update3DGfx(summaryScreen);
+ 
++#ifdef SDK_BUILD_VITA
++    unsigned pads=0;
++    if(*state==SUMMARY_STATE_HANDLE_INPUT || *state==SUMMARY_STATE_RIBBON_SELECT)pads=63;
++    else if(*state==SUMMARY_STATE_MOVE_DETAILS || *state==SUMMARY_STATE_MOVE_SWAP || *state==SUMMARY_STATE_SELECT_MOVE)pads=51;
++    else if(*state==SUMMARY_STATE_WAIT_HM_MSG_INPUT || *state==SUMMARY_STATE_SETUP_POFFIN_FEED || *state==SUMMARY_STATE_WAIT_FINISH_POFFIN_FEED)pads=48;
++    Vitanum_SummaryMenuFrame(summaryScreen,*state,pads,*state==SUMMARY_STATE_HANDLE_INPUT,
++        *state==SUMMARY_STATE_HANDLE_INPUT || *state==SUMMARY_STATE_SUBSCREEN_INPUT);
++#endif
++
+     return FALSE;
+ }
+ 
+@@ -341,6 +391,13 @@ static int PokemonSummaryScreen_Exit(ApplicationManager *appMan, int *state)
+ {
+     PokemonSummaryScreen *summaryScreen = ApplicationManager_Data(appMan);
+ 
++#ifdef SDK_BUILD_VITA
++    Vitanum_MenuControlsClear((uintptr_t)summaryScreen);
++    extern void Vitanum_WideMenuClear(uintptr_t owner);
++    Vitanum_WideMenuClear((uintptr_t)summaryScreen);
++    Vitanum_SetMenuScreen(1,FALSE);
++#endif
++
+     SetVBlankCallback(NULL, NULL);
+     PokemonSummaryScreen_FreeCameraAndMonSprite(summaryScreen);
+     PokemonSummaryScreen_FreeSpriteResources(summaryScreen);
+@@ -533,8 +590,13 @@ static void InitializeStringsAndCopyOTName(PokemonSummaryScreen *summaryScreen)
+     summaryScreen->ribbonLoader = MessageLoader_Init(MSG_LOADER_LOAD_ON_DEMAND, NARC_INDEX_MSGDATA__PL_MSG, TEXT_BANK_RIBBON_NAMES, HEAP_ID_POKEMON_SUMMARY_SCREEN);
+     summaryScreen->unk_684 = FontSpecialChars_Init(1, 2, 0, HEAP_ID_POKEMON_SUMMARY_SCREEN);
+     summaryScreen->strFormatter = StringTemplate_Default(HEAP_ID_POKEMON_SUMMARY_SCREEN);
++#ifdef SDK_BUILD_VITA
++    summaryScreen->monData.speciesName = String_Init(MON_NAME_LEN + 10, HEAP_ID_POKEMON_SUMMARY_SCREEN);
++    summaryScreen->monData.nickname = String_Init(MON_NAME_LEN + 10, HEAP_ID_POKEMON_SUMMARY_SCREEN);
++#else
+     summaryScreen->monData.speciesName = String_Init(MON_NAME_LEN + 2, HEAP_ID_POKEMON_SUMMARY_SCREEN);
+     summaryScreen->monData.nickname = String_Init(MON_NAME_LEN + 2, HEAP_ID_POKEMON_SUMMARY_SCREEN);
++#endif
+     summaryScreen->monData.OTName = String_Init(TRAINER_NAME_LEN + 1, HEAP_ID_POKEMON_SUMMARY_SCREEN);
+     summaryScreen->string = String_Init(SUMMARY_STRING_LEN, HEAP_ID_POKEMON_SUMMARY_SCREEN);
+     summaryScreen->moveNameLoader = MessageLoader_Init(MSG_LOADER_PRELOAD_ENTIRE_BANK, NARC_INDEX_MSGDATA__PL_MSG, TEXT_BANK_MOVE_NAMES, HEAP_ID_POKEMON_SUMMARY_SCREEN);
+diff --git a/src/applications/pokemon_summary_screen/subscreen.c b/src/applications/pokemon_summary_screen/subscreen.c
+index df0e42fa6f5a8137b3fd0752f5bde25944600a87..780df512dcb5797fb027bae186c8595de25659ed 100644
+--- a/src/applications/pokemon_summary_screen/subscreen.c
++++ b/src/applications/pokemon_summary_screen/subscreen.c
+@@ -238,3 +238,7 @@ u8 PokemonSummaryScreen_GetSubscreenButtonPage(PokemonSummaryScreen *summaryScre
+     const SummarySubscreenButton *buttonList = sSubscreenButtonTypes[summaryScreen->subscreenType];
+     return buttonList[button].page;
+ }
++
++#ifdef SDK_BUILD_VITA
++#include "platform/vita_summary_adapter.inc"
++#endif

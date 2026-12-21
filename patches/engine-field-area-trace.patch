@@ -1,0 +1,118 @@
+diff --git a/src/overlay005/fieldmap.c b/src/overlay005/fieldmap.c
+index d033c0aea60a794f05350ff70dc7aef0d2168b80..38cf1f6e26c6dd73b6d0413edc976bba192ade47 100644
+--- a/src/overlay005/fieldmap.c
++++ b/src/overlay005/fieldmap.c
+@@ -2,6 +2,15 @@
+ 
+ #include <nitro.h>
+ #include <string.h>
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_FreezePoint(const char *phase);
++extern void Vitanum_FreezeField(int map, int x, int z);
++extern void Vitanum_FreezeZone(const char *phase, int oldMap, int newMap);
++#define FREEZE_ZONE(phase) Vitanum_FreezeZone(phase, oldMapHeaderID, newMapHeaderID)
++#else
++#define FREEZE_ZONE(phase) ((void)0)
++#endif
++
+ 
+ #include "constants/field/dynamic_map_features.h"
+ #include "constants/field/field_effect_renderer.h"
+@@ -253,6 +262,16 @@ static BOOL FieldMap_Main(ApplicationManager *appMan, int *param1)
+ {
+     FieldSystem *fieldSystem = ApplicationManager_Args(appMan);
+ 
++#ifdef SDK_BUILD_VITA
++    Vitanum_FreezeField(fieldSystem->location->mapHeaderID,
++        PlayerAvatar_GetXPos(fieldSystem->playerAvatar), PlayerAvatar_GetZPos(fieldSystem->playerAvatar));
++    Vitanum_FreezePoint("field-position");
++    extern void Vitanum_DevToolsFieldTick(void *save);
++    Vitanum_DevToolsFieldTick(fieldSystem->saveData);
++    extern void Vitanum_PoketchGrantTick(void *field);
++    Vitanum_PoketchGrantTick(fieldSystem);
++    extern void Vitanum_DevRoomFieldTick(void *field);Vitanum_DevRoomFieldTick(fieldSystem);
++#endif
+     if (FieldSystem_UpdateLocationToPlayerPosition(fieldSystem)) {
+         BerryPatches_UpdateGrowthStates(fieldSystem);
+         ov5_021D13B4(fieldSystem);
+@@ -262,9 +281,18 @@ static BOOL FieldMap_Main(ApplicationManager *appMan, int *param1)
+     }
+ 
+ #ifdef SDK_PORT
++#ifdef SDK_BUILD_VITA
++    Vitanum_FreezePoint("field-objects");
++#endif
+     MapHeaderData_RefreshObjectView(fieldSystem);
++#endif
++#ifdef SDK_BUILD_VITA
++    Vitanum_FreezePoint("field-update");
+ #endif
+     ov5_021D134C(fieldSystem, fieldSystem->unk_C0);
++#ifdef SDK_BUILD_VITA
++    Vitanum_FreezePoint("field-complete");
++#endif
+ 
+     if (fieldSystem->runningFieldMap) {
+         return FALSE;
+@@ -306,6 +334,9 @@ static BOOL FieldMap_Exit(ApplicationManager *appMan, int *param1)
+         ov5_021ECC78(fieldSystem->mapObjMan);
+ 
+         MapObjectMan_StopAllMovement(fieldSystem->mapObjMan);
++#ifdef SDK_BUILD_VITA
++        extern void Vitanum_DevRoomMapExit(void *field);Vitanum_DevRoomMapExit(fieldSystem);
++#endif
+         FieldEffectManager_Free(fieldSystem->fieldEffMan);
+ 
+         MapObjectsToPreload_Free(fieldSystem->mapObjectsToPreload);
+@@ -423,22 +454,29 @@ static BOOL FieldMap_ChangeZone(FieldSystem *fieldSystem)
+ 
+     fieldSystem->location->mapHeaderID = newMapHeaderID;
+ 
++    FREEZE_ZONE("zone-header");
+     MapHeaderData_Load(fieldSystem, newMapHeaderID);
++    FREEZE_ZONE("zone-game-data");
+     FieldMapChange_UpdateGameData(fieldSystem, 1);
+ 
+ #ifdef SDK_PORT
++    FREEZE_ZONE("zone-object-view");
+     MapHeaderData_UpdateObjectView(fieldSystem);
+ #endif
+ 
+     int objEventCount = MapHeaderData_GetNumObjectEvents(fieldSystem);
+     const ObjectEvent *objEventList = MapHeaderData_GetObjectEvents(fieldSystem);
+ 
++    FREEZE_ZONE("zone-objects");
+     sub_0206184C(fieldSystem->mapObjMan, oldMapHeaderID, newMapHeaderID, objEventCount, objEventList);
+ 
+     RadarChain_Clear(fieldSystem->chain);
++    FREEZE_ZONE("zone-bgm");
+     FieldBGM_TryFadeOut(fieldSystem, FieldBGM_GetEffective(fieldSystem, fieldSystem->location->mapHeaderID), 1);
++    FREEZE_ZONE("zone-game-update");
+     sub_0203A418(fieldSystem);
+ 
++    FREEZE_ZONE("zone-weather");
+     if (fieldSystem->unk_04->unk_0C != NULL) {
+         ov5_021D5F7C(
+             fieldSystem->unk_04->unk_0C, FieldOverworldState_GetWeather(fieldState));
+@@ -453,9 +491,11 @@ static BOOL FieldMap_ChangeZone(FieldSystem *fieldSystem)
+             mapLabelWindowID--;
+         }
+ 
++        FREEZE_ZONE("zone-name-popup");
+         MapNamePopUp_Show(fieldSystem->unk_04->mapPopup, newMapLabelTextID, mapLabelWindowID);
+     }
+ 
++    FREEZE_ZONE("zone-complete");
+     return TRUE;
+ }
+ 
+@@ -729,6 +769,9 @@ static void ov5_021D15F4(FieldSystem *fieldSystem)
+ 
+     FieldEffectManager_Render(fieldSystem->fieldEffMan);
+     BillboardLists_Draw();
++#ifdef SDK_BUILD_VITA
++    extern void Vitanum_DevRoomDraw(void *field);Vitanum_DevRoomDraw(fieldSystem);
++#endif
+ 
+     if (FieldMap_InDistortionWorld(fieldSystem) == TRUE) {
+         DistWorld_ApplyGiratinaSpritePalette(fieldSystem);

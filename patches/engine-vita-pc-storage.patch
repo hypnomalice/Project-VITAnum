@@ -1,0 +1,114 @@
+diff --git a/src/applications/pc_boxes/box_app_manager.c b/src/applications/pc_boxes/box_app_manager.c
+index 49da3761548e7b67727b672017e44532d5a46200..0769a81335d1ca46d2ec12830ff1af4edd989f15 100644
+--- a/src/applications/pc_boxes/box_app_manager.c
++++ b/src/applications/pc_boxes/box_app_manager.c
+@@ -237,9 +237,17 @@ BOOL BoxAppMan_Init(ApplicationManager *appMan, int *state)
+     return TRUE;
+ }
+ 
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_SetPCDialActive(int active);
++#endif
++
+ BOOL BoxAppMan_Main(ApplicationManager *appMan, int *state)
+ {
+     BoxApplicationManager *boxAppMan = ApplicationManager_Data(appMan);
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetPCDialActive(boxAppMan->boxApplicationAction == BoxAppMan_TouchScreenBoxJump
++        || boxAppMan->boxApplicationAction == BoxAppMan_MarkingsFilterAction);
++#endif
+ 
+     if (boxAppMan->boxApplicationAction != NULL) {
+         boxAppMan->boxApplicationAction(boxAppMan, &boxAppMan->boxApplicationActionState);
+diff --git a/src/applications/pc_boxes/ov19_021D61B0.c b/src/applications/pc_boxes/ov19_021D61B0.c
+index 3d5d958211d73e173a382d1fe2cd1f61c8dffa15..bf354a1a49699a28ee1adfbae1872f581adb3b98 100644
+--- a/src/applications/pc_boxes/ov19_021D61B0.c
++++ b/src/applications/pc_boxes/ov19_021D61B0.c
+@@ -123,6 +123,9 @@ static void BoxGraphics_OpenPartyPopup(SysTask *param0, void *param1);
+ static void ov19_021D7138(SysTask *param0, void *param1);
+ static void BoxGraphics_PlayAdjustPartyAnimation(SysTask *task, void *param1);
+ static void ov19_021D71F8(SysTask *param0, void *param1);
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_SetPCStorageScreen(int mode);
++#endif
+ static void BoxGraphics_SetMonMarkingsTransparency(SysTask *param0, void *param1);
+ static void BoxGraphics_OpenOrCloseSelectedTouchDial(SysTask *param0, void *param1);
+ static void ov19_021D72E8(SysTask *param0, void *param1);
+@@ -263,7 +266,11 @@ BOOL BoxGraphics_Load(UnkStruct_ov19_021D61B0 **param0, const BoxApplication *pa
+             v0->unk_04 = ov19_021D77C8(ov19_021D6664, v0, 1);
+ 
+             NARC_dtor(boxGraphicsNarc);
+-
++#ifdef SDK_BUILD_VITA
++            if (v2) {
++                Vitanum_SetPCStorageScreen(BoxApp_GetBoxMode(param1) == PC_MODE_COMPARE ? 2 : 1);
++            }
++#endif
+             return v2;
+         }
+     }
+@@ -288,6 +295,9 @@ static void ov19_021D6474(SysTask *param0, void *param1)
+ 
+ void BoxGraphics_Free(UnkStruct_ov19_021D61B0 *param0)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetPCStorageScreen(0);
++#endif
+     SetVBlankCallback(NULL, NULL);
+     SysTask_Done(param0->unk_00);
+     SysTask_Done(param0->unk_04);
+diff --git a/src/applications/pc_boxes/ov19_021DB8E4.c b/src/applications/pc_boxes/ov19_021DB8E4.c
+index c91cd1bf422d9cc8ae026a34a8cbbdc5b3788a12..f0c278bd1b9a7547a835f52cbb111f7bb2a1fef0 100644
+--- a/src/applications/pc_boxes/ov19_021DB8E4.c
++++ b/src/applications/pc_boxes/ov19_021DB8E4.c
+@@ -192,8 +192,15 @@ void ov19_021DBAD0(UnkStruct_ov19_021DBA9C *param0)
+     }
+ }
+ 
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_SetPCWideOverlayActive(int active);
++#endif
++
+ void ov19_021DBB48(UnkStruct_ov19_021DBA9C *param0)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_SetPCWideOverlayActive(TRUE);
++#endif
+     param0->unk_E0 = BoxApp_GetBoxSelectionBoxID(param0->unk_0C);
+     ov19_021DBDF4(param0);
+     ov19_021DC034(param0, 0);
+@@ -220,7 +227,13 @@ void ov19_021DBB94(UnkStruct_ov19_021DBA9C *param0)
+ 
+ BOOL ov19_021DBBA0(UnkStruct_ov19_021DBA9C *param0)
+ {
+-    return ov19_021DC090(param0);
++    BOOL finished = ov19_021DC090(param0);
++#ifdef SDK_BUILD_VITA
++    if (finished) {
++        Vitanum_SetPCWideOverlayActive(FALSE);
++    }
++#endif
++    return finished;
+ }
+ 
+ void ov19_021DBBA8(UnkStruct_ov19_021DBA9C *param0, u32 param1, u32 param2, NNS_G2D_VRAM_TYPE param3, NNSG2dImageProxy *param4)
+@@ -593,6 +606,9 @@ void ov19_021DC29C(UnkStruct_ov19_021DBA9C *param0)
+ 
+     if (v0) {
+         u32 v1 = BoxApp_GetCursorOrPreviewedItem(param0->unk_0C);
++#ifdef SDK_BUILD_VITA
++        Vitanum_SetPCWideOverlayActive(TRUE);
++#endif
+ 
+         Bg_SetOffset(param0->unk_04, BG_LAYER_MAIN_1, 3, 0);
+         Bg_LoadToTilemapRect(param0->unk_04, 1, param0->unk_38->rawData, 0, 24, 32, 7);
+@@ -671,6 +687,9 @@ BOOL ov19_021DC43C(UnkStruct_ov19_021DBA9C *param0)
+     if (param0->unk_DC == NULL) {
+         Bg_SetOffset(param0->unk_04, BG_LAYER_MAIN_1, 3, 0);
+         ov19_021DC5E0(param0);
++#ifdef SDK_BUILD_VITA
++        Vitanum_SetPCWideOverlayActive(FALSE);
++#endif
+         return 1;
+     }
+ 

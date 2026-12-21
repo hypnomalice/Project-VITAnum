@@ -1,0 +1,39 @@
+diff --git a/src/bg_window.c b/src/bg_window.c
+index 4895ea73f577be7fb14ba0d7c1f9f2ba80f1314c..b0df0085b346cbf90bdd7a0f172cf62a61b3f4e3 100644
+--- a/src/bg_window.c
++++ b/src/bg_window.c
+@@ -2618,7 +2618,9 @@ u8 Bg_DoesPixelAtXYMatchVal(BgConfig *bgConfig, u8 bgLayer, u16 x, u16 y, u16 *s
+     u16 tilemapIndex;
+     u8 xPixelOffset, yPixelOffset;
+     u8 pixelVal;
++    #ifndef SDK_BUILD_VITA
+     u8 i;
++    #endif
+ 
+     if (bgConfig->bgs[bgLayer].tilemapBuffer == NULL) {
+         return FALSE;
+@@ -2631,6 +2633,16 @@ u8 Bg_DoesPixelAtXYMatchVal(BgConfig *bgConfig, u8 bgLayer, u16 x, u16 y, u16 *s
+ 
+     if (bgConfig->bgs[bgLayer].colorMode == GX_BG_COLORMODE_16) {
+         u16 *tilemapBuffer = bgConfig->bgs[bgLayer].tilemapBuffer;
++#ifdef SDK_BUILD_VITA
++        /* Match the original decoded/flipped pixel without allocating a tile
++         * (touch-region discovery calls this thousands of times per menu). */
++        u16 entry=tilemapBuffer[tilemapIndex];
++        u8 px=xPixelOffset,py=yPixelOffset;
++        if(entry&(1u<<10))px=7-px;if(entry&(1u<<11))py=7-py;
++        u8 packed=charPtr[(entry&0x3ff)*TILE_SIZE_4BPP+py*4+px/2];
++        pixelVal=(packed>>((px&1)*4))&15;
++        return (*src&(1u<<pixelVal))!=0;
++#else
+         u8 *tile = Heap_AllocAtEnd(bgConfig->heapID, 64);
+ 
+         charPtr += (tilemapBuffer[tilemapIndex] & 0x3FF) * TILE_SIZE_4BPP;
+@@ -2647,6 +2659,7 @@ u8 Bg_DoesPixelAtXYMatchVal(BgConfig *bgConfig, u8 bgLayer, u16 x, u16 y, u16 *s
+         if ((*src & (1 << pixelVal)) != 0) {
+             return TRUE;
+         }
++#endif
+     } else {
+         if (bgConfig->bgs[bgLayer].type != BG_TYPE_AFFINE) {
+             u16 *tilemapBuffer = bgConfig->bgs[bgLayer].tilemapBuffer;

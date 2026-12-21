@@ -1,0 +1,15 @@
+diff --git a/libraries/mb/src/mb_wm_base.c b/libraries/mb/src/mb_wm_base.c
+index 5b2910d16050f372ac1016ee8aa37888c010b556..7fe3f6a36eb5ee57285e46fd70ca09e3872381e7 100644
+--- a/libraries/mb/src/mb_wm_base.c
++++ b/libraries/mb/src/mb_wm_base.c
+@@ -715,7 +715,9 @@
+ 
+         {
+             int i;
+-            #if defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_NX)
++            #if defined(SDK_BUILD_VITA)
++            const u16 * game = u"multiboot";
++            #elif defined(SDK_BUILD_LINUX) || defined(SDK_BUILD_NX)
+             static const u16 * game = (u16*)L"multiboot";
+             #else
+             static const u16 * game = L"multiboot";

@@ -1,0 +1,101 @@
+diff --git a/src/start_menu.c b/src/start_menu.c
+index d3bf278..62e7f37 100644
+--- a/src/start_menu.c
++++ b/src/start_menu.c
+@@ -394,6 +394,15 @@ BOOL StartMenu_UseFieldMoveShortcut(FieldSystem *fieldSystem, enum FieldMoveList
+     FieldMoveErrContext check = (FieldMoveErrContext)FieldMove_GetTaskOrError(FIELD_MOVE_ERROR, move);
+     if (check(&context) != FIELD_MOVE_ERROR_NONE) return FALSE;
+     int slot = Party_HasMonWithMove(SaveData_GetParty(fieldSystem->saveData), moveID);
++#ifdef SDK_BUILD_VITA
++    if (slot == PARTY_SLOT_NONE) {
++        extern u16 Vitanum_QoL_TryBagHM(FieldSystem *fs, u16 move);
++        u16 bagSlot = Vitanum_QoL_TryBagHM(fieldSystem, moveID);
++        if (bagSlot != MAX_PARTY_SIZE) {
++            slot = bagSlot;
++        }
++    }
++#endif
+     if (slot == PARTY_SLOT_NONE) return FALSE;
+ 
+     StartMenu *menu = StartMenu_New();
+@@ -790,8 +799,47 @@ static charcode_t Mods_CodepointToChar(u32 value)
+     }
+ 
+     switch (value) {
++    case '\n':
++        return CHAR_CR;
+     case ' ':
+         return CHAR_SPACE;
++#ifdef SDK_BUILD_VITA
++    case '+':
++        return CHAR_PLUS;
++    case '=':
++        return CHAR_EQUALS;
++    case ',':
++        return CHAR_COMMA;
++    case '&':
++        return CHAR_AMPERSAND;
++    case ';':
++        return CHAR_SEMICOLON;
++    case '#':
++        return CHAR_HASH;
++    case '~':
++        return CHAR_TILDE;
++    case '*':
++        return CHAR_ASTERISK;
++    case '@':
++        return CHAR_AT_SIGN;
++    case 0x22:
++        return CHAR_DOUBLE_QUOTE_CLOSE;
++    case 0x27:
++        return CHAR_SINGLE_QUOTE_CLOSE;
++    case 0x2013:
++    case 0x2014:
++        return CHAR_MINUS;
++    case 0x2018:
++        return CHAR_SINGLE_QUOTE_OPEN;
++    case 0x2019:
++        return CHAR_SINGLE_QUOTE_CLOSE;
++    case 0x201C:
++        return CHAR_DOUBLE_QUOTE_OPEN;
++    case 0x201D:
++        return CHAR_DOUBLE_QUOTE_CLOSE;
++    case 0x2026:
++        return CHAR_ELLIPSIS;
++#endif
+     case '-':
+         return CHAR_MINUS;
+     case '.':
+@@ -849,11 +897,30 @@ String *Mods_StringFromUtf8(const char *text, u32 heapID)
+         text = "";
+     }
+ 
+-    String *string = String_Init(128, heapID);
+-    for (u32 i = 0; text[i] != '\0' && string->size < 127; i++) {
++    u32 cap = 128;
++    u32 rawLen = 0;
++    while (text[rawLen] != '\0' && rawLen < 511) {
++        rawLen++;
++    }
++    if (rawLen + 1 > cap) {
++        cap = rawLen + 1;
++    }
++
++    String *string = String_Init(cap, heapID);
++    for (u32 i = 0; text[i] != '\0' && string->size + 1 < cap; i++) {
+         u32 codepoint = (u8)text[i];
++        if (codepoint == '\r') {
++            continue;
++        }
+         if ((codepoint & 0xE0) == 0xC0 && ((u8)text[i + 1] & 0xC0) == 0x80) {
+             codepoint = ((codepoint & 0x1F) << 6) | ((u8)text[++i] & 0x3F);
++        } else if ((codepoint & 0xF0) == 0xE0
++            && ((u8)text[i + 1] & 0xC0) == 0x80
++            && ((u8)text[i + 2] & 0xC0) == 0x80) {
++            codepoint = ((codepoint & 0x0F) << 12)
++                | (((u8)text[i + 1] & 0x3F) << 6)
++                | ((u8)text[i + 2] & 0x3F);
++            i += 2;
+         }
+         String_AppendChar(string, Mods_CodepointToChar(codepoint));
+     }

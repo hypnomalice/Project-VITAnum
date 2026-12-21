@@ -1,0 +1,340 @@
+diff --git a/src/overlay_manager.c b/src/overlay_manager.c
+index 6d99608b2f52b4b57bcc044b5ca51c2e046dbc40..a683833ab9e65733fe72ad1a6c60d2ccf24ad5ee 100644
+--- a/src/overlay_manager.c
++++ b/src/overlay_manager.c
+@@ -63,8 +63,16 @@ enum OverlayExecState {
+     OVERLAY_EXEC_EXIT,
+ };
+ 
++#ifdef SDK_BUILD_VITA
++extern void Vitanum_FocusApplicationBegin(const ApplicationManager *appMan);
++extern void Vitanum_FocusApplicationEnd(const ApplicationManager *appMan, int finished);
++#endif
++
+ BOOL ApplicationManager_Exec(ApplicationManager *appMan)
+ {
++#ifdef SDK_BUILD_VITA
++    Vitanum_FocusApplicationBegin(appMan);
++#endif
+ #ifdef SDK_PORT
+     GameSpeed_Application(appMan, FALSE);
+ #endif
+@@ -98,6 +106,9 @@ BOOL ApplicationManager_Exec(ApplicationManager *appMan)
+ 
+ #ifdef SDK_PORT
+             GameSpeed_Application(appMan, TRUE);
++#endif
++#ifdef SDK_BUILD_VITA
++            Vitanum_FocusApplicationEnd(appMan, TRUE);
+ #endif
+             return TRUE;
+         }
+@@ -106,6 +117,9 @@ BOOL ApplicationManager_Exec(ApplicationManager *appMan)
+ 
+ #ifdef SDK_PORT
+     GameSpeed_Application(appMan, FALSE);
++#endif
++#ifdef SDK_BUILD_VITA
++    Vitanum_FocusApplicationEnd(appMan, FALSE);
+ #endif
+     return FALSE;
+ }
+diff --git a/src/system.c b/src/system.c
+index 9b26ebdfe10011ccb0f7465b5b61201ec2378f56..803d1f5622ecc8997d084bb7a9fe3238798044e5 100644
+--- a/src/system.c
++++ b/src/system.c
+@@ -37,7 +37,16 @@ static void ApplyButtonModeToInput(void);
+ System gSystem;
+ 
+ #ifdef SDK_PORT
+-#define AUTOREPEAT_FRAME_US 16667ULL
++#ifdef SDK_BUILD_VITA
++/* Vita runs Platinum's menus/keyboard at authentic 30 Hz. Using 60 Hz ticks
++ * (16.67 ms) halved the initial autorepeat delay to 133 ms, causing ordinary
++ * single taps on D-pad and analog stick to double-skip (e.g. b -> c -> d). */
++#define AUTOREPEAT_DELAY_FRAME_US 33333ULL
++#define AUTOREPEAT_RATE_FRAME_US  25000ULL
++#else
++#define AUTOREPEAT_DELAY_FRAME_US 16667ULL
++#define AUTOREPEAT_RATE_FRAME_US  16667ULL
++#endif
+ static u64 sNextAutorepeatTimeUs;
+ 
+ static u64 MonotonicTimeUs(void)
+@@ -321,7 +330,9 @@ void SleepUnlock(u8 mask)
+ 
+ void ReadKeypadAndTouchpad(void)
+ {
++#ifndef SDK_BUILD_VITA
+     TPData tpRaw;
++#endif
+     TPData tp;
+     u32 padRead;
+ 
+@@ -347,10 +358,10 @@ void ReadKeypadAndTouchpad(void)
+ #ifdef SDK_PORT
+         u64 now = MonotonicTimeUs();
+         if (sNextAutorepeatTimeUs == 0) {
+-            sNextAutorepeatTimeUs = now + (u64)gSystem.autorepeatDelay * AUTOREPEAT_FRAME_US;
++            sNextAutorepeatTimeUs = now + (u64)gSystem.autorepeatDelay * AUTOREPEAT_DELAY_FRAME_US;
+         } else if (now >= sNextAutorepeatTimeUs) {
+             gSystem.pressedKeysRepeatableRaw = padRead;
+-            sNextAutorepeatTimeUs = now + (u64)gSystem.autorepeatRate * AUTOREPEAT_FRAME_US;
++            sNextAutorepeatTimeUs = now + (u64)gSystem.autorepeatRate * AUTOREPEAT_RATE_FRAME_US;
+         }
+ #else
+         if (--gSystem.autorepeatTimer == 0) {
+@@ -362,7 +373,7 @@ void ReadKeypadAndTouchpad(void)
+         gSystem.autorepeatTimer = gSystem.autorepeatDelay;
+ #ifdef SDK_PORT
+         sNextAutorepeatTimeUs = padRead != 0
+-            ? MonotonicTimeUs() + (u64)gSystem.autorepeatDelay * AUTOREPEAT_FRAME_US
++            ? MonotonicTimeUs() + (u64)gSystem.autorepeatDelay * AUTOREPEAT_DELAY_FRAME_US
+             : 0;
+ #endif
+     }
+@@ -375,6 +386,11 @@ void ReadKeypadAndTouchpad(void)
+ 
+     ApplyButtonModeToInput();
+ 
++#ifdef SDK_BUILD_VITA
++    // The Vita adapter already maps the displayed viewport into DS coordinates.
++    extern void Vitanum_ReadGameTouch(TPData *point);
++    Vitanum_ReadGameTouch(&tp);
++#else
+     if (gSystem.touchAutoSampling == FALSE) {
+         while (TP_RequestRawSampling(&tpRaw) != FALSE)
+             ;
+@@ -383,6 +399,7 @@ void ReadKeypadAndTouchpad(void)
+     }
+ 
+     TP_GetCalibratedPoint(&tp, &tpRaw);
++#endif
+ 
+     if (tp.validity == TP_VALIDITY_VALID) {
+         gSystem.touchX = tp.x;
+diff --git a/src/touch_pad.c b/src/touch_pad.c
+index 73caa5697ad0d67a9a8e77054e28d203647c54e3..abbe5b59f41602e3c9438e74bb8fc2116cc4b887 100644
+--- a/src/touch_pad.c
++++ b/src/touch_pad.c
+@@ -38,6 +38,28 @@ static void ResetTouchPadData(TPData *touchPadDataBuffer, int touchPadDataBuffer
+ 
+ static TouchPadState touchPadState;
+ 
++#ifdef SDK_BUILD_VITA
++static u32 sVitaTouchIndex;
++
++void Vitanum_CaptureTouchSample(const TPData *sample)
++{
++    if (touchPadState.touchPadMode == TOUCH_PAD_MODE_INACTIVE || touchPadState.touchPadDisabled) return;
++
++    // Vita polls once per refresh. Fill the original DS sampling slots with
++    // that refresh's calibrated position so native stroke readers retain their history.
++    TPData value = *sample;
++    if (!value.touch) {
++        value.x = value.y = 0;
++        value.validity = TP_VALIDITY_INVALID_XY;
++    }
++    const u32 count = touchPadState.autoSamplingBufferSize / AUTO_SAMPLING_NUM_FRAMES_TO_STORE;
++    for (u32 i = 0; i < count; ++i) {
++        sVitaTouchIndex = (sVitaTouchIndex + 1) % AUTO_SAMPLING_BUFFER_MAX_SIZE;
++        touchPadState.autoSamplingBuffer[sVitaTouchIndex] = value;
++    }
++}
++#endif
++
+ void EnableTouchPad(void)
+ {
+     GF_ASSERT(touchPadState.touchPadDisabled == FALSE);
+@@ -102,6 +124,9 @@ static void UpdateTouchScreenState(enum TouchPadMode touchPadMode, BOOL autoSamp
+     touchPadState.currentExternalBufferIndex = currentExternalBufferIndex;
+ 
+     ResetTouchPadData(touchPadState.autoSamplingBuffer, AUTO_SAMPLING_BUFFER_MAX_SIZE);
++#ifdef SDK_BUILD_VITA
++    sVitaTouchIndex = 0;
++#endif
+ }
+ 
+ static void ResetTouchPadData(TPData *touchPadDataBuffer, int touchPadDataBufferSize)
+@@ -110,6 +135,9 @@ static void ResetTouchPadData(TPData *touchPadDataBuffer, int touchPadDataBuffer
+ 
+     for (i = 0; i < touchPadDataBufferSize; i++) {
+         touchPadDataBuffer[i].touch = TP_TOUCH_OFF;
++#ifdef SDK_BUILD_VITA
++        touchPadDataBuffer[i].validity = TP_VALIDITY_INVALID_XY;
++#endif
+     }
+ }
+ 
+@@ -163,9 +191,12 @@ u32 WriteAutoSamplingDataToBuffer(TouchPadDataBuffer *outBuffer, enum TouchPadEx
+     GF_ASSERT(touchPadState.touchPadDisabled == FALSE);
+ 
+     if (touchPadState.touchPadMode != TOUCH_PAD_MODE_INACTIVE) {
++#ifdef SDK_BUILD_VITA
++        latestAutoSamplingIndex = sVitaTouchIndex;
++#else
+         latestAutoSamplingIndex = TP_GetLatestIndexInAuto();
+-
+         ConvertTouchPadDataToScreenSpace(touchPadState.autoSamplingBuffer, AUTO_SAMPLING_BUFFER_MAX_SIZE);
++#endif
+ 
+         if (outBuffer != NULL) {
+             OutputAutoSamplingData(outBuffer, latestAutoSamplingIndex);
+diff --git a/src/underground/base_decoration.c b/src/underground/base_decoration.c
+index 85534e88569150db570e92b56ba3ba3a7538da4e..51f22ed3336a2a861afbb5124dc2255d00da4fa0 100644
+--- a/src/underground/base_decoration.c
++++ b/src/underground/base_decoration.c
+@@ -295,6 +295,10 @@ static BOOL BaseDecoration_DecorationMenuTask(FieldTask *task)
+             DecorationGoodsMenu_Free(ctx->decorationGoodsMenu);
+             DecorationMenu_Free(ctx->decorationMenu);
+             ov5_021D1BEC(ctx->unk_50C);
++#ifdef SDK_BUILD_VITA
++            extern void Vitanum_FocusDecoration(int active);
++            Vitanum_FocusDecoration(FALSE);
++#endif
+             Heap_Free(ctx);
+             return TRUE;
+         }
+@@ -370,6 +374,10 @@ void BaseDecoration_StartDecorationMenuTask(FieldSystem *fieldSystem, FieldTask
+     ctx->unk_50C = ov5_021D1B6C(fieldSystem->unk_04->unk_04, &Unk_ov23_02256B88);
+     ctx->cursor = ov5_021D1C2C(ctx->unk_50C);
+ 
++#ifdef SDK_BUILD_VITA
++    extern void Vitanum_FocusDecoration(int active);
++    Vitanum_FocusDecoration(TRUE);
++#endif
+     FieldTask_InitCall(task, BaseDecoration_DecorationMenuTask, ctx);
+ }
+ 
+diff --git a/src/underground/traps.c b/src/underground/traps.c
+index cd12d7a4563bed9f7eb00d48fd418447b857e24f..577654add064aae2989e205cce9b1d5e81cf8c84 100644
+--- a/src/underground/traps.c
++++ b/src/underground/traps.c
+@@ -597,7 +597,9 @@ static void Traps_StartLinkSpinTask(int netID, enum Trap trapID);
+ static void Traps_StopAllLinkSpinTasks(void);
+ 
+ static TrapsEnv *trapsEnv = NULL;
++#ifndef SDK_BUILD_VITA
+ static s8 sMicSample ATTRIBUTE_ALIGN(32);
++#endif
+ 
+ static const EndTrapEffectClientFunc sEndTrapEffectClientFuncs[] = {
+     [TRAP_NONE] = NULL,
+@@ -3476,6 +3478,7 @@ static void Traps_SwayLeaf(int index, LeafTrapContext *ctx, int micBlowIntensity
+     }
+ }
+ 
++#ifndef SDK_BUILD_VITA
+ static void Traps_MicSampleCallback(MICResult result, void *unused)
+ {
+     if (result == MIC_RESULT_SUCCESS) {
+@@ -3483,13 +3486,25 @@ static void Traps_MicSampleCallback(MICResult result, void *unused)
+     }
+ }
+ 
++#endif
++
++static void Traps_ReadBlowInput(void)
++{
++#ifdef SDK_BUILD_VITA
++    // Apply held input to the original amplitude and duration checks.
++    trapsEnv->micSample = (gSystem.heldKeys & PAD_BUTTON_R) ? 100 : 0;
++#else
++    Sound_StartMicManualSampling(MIC_SAMPLING_TYPE_SIGNED_8BIT, &sMicSample, Traps_MicSampleCallback, NULL);
++#endif
++}
++
+ // returns true when all leaves/petals are blown away
+ static BOOL Traps_ProcessLeaves(BgConfig *unused, LeafTrapContext *ctx)
+ {
+     int i;
+     int micBlowIntensity = 0;
+ 
+-    Sound_StartMicManualSampling(MIC_SAMPLING_TYPE_SIGNED_8BIT, &sMicSample, Traps_MicSampleCallback, NULL);
++    Traps_ReadBlowInput();
+ 
+     if (trapsEnv->triggeredTrapIDClient == TRAP_FLOWER) {
+         micBlowIntensity = abs(trapsEnv->micSample) / 33;
+@@ -4459,7 +4474,7 @@ static BOOL Traps_ProcessFlame(BgConfig *unused, FireTrapContext *ctx)
+         ctx->timer = 0;
+         ctx->subState = FIRE_TRAP_SUBSTATE_MAIN;
+     case FIRE_TRAP_SUBSTATE_MAIN:
+-        Sound_StartMicManualSampling(MIC_SAMPLING_TYPE_SIGNED_8BIT, &sMicSample, Traps_MicSampleCallback, NULL);
++        Traps_ReadBlowInput();
+ 
+         ctx->micSampleIndex++;
+         ctx->micSamples[ctx->micSampleIndex % 10] = abs(trapsEnv->micSample);
+@@ -5104,3 +5119,73 @@ static void Traps_StopAllLinkSpinTasks(void)
+         }
+     }
+ }
++
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_AutoTestEnabled(void);
++
++int Vitanum_AutoTestStartTrap(int blow)
++{
++    if (!Vitanum_AutoTestEnabled() || !trapsEnv || trapsEnv->trapEffectTask) return FALSE;
++    Traps_StartTrapEffectClient(CommSys_CurNetId(), blow ? TRAP_FLOWER : TRAP_BUBBLE, FALSE, 0);
++    return trapsEnv->trapEffectTask != NULL;
++}
++
++int Vitanum_AutoTestBubbleTarget(int *x, int *y)
++{
++    if (!Vitanum_AutoTestEnabled() || !trapsEnv || trapsEnv->triggeredTrapIDClient != TRAP_BUBBLE
++        || !trapsEnv->currentTrapContext) return FALSE;
++    const BubbleTrapContext *ctx = trapsEnv->currentTrapContext;
++    if (ctx->state != BUBBLE_TRAP_STATE_MAIN) return FALSE;
++    for (int i = 0; i < Traps_GetBubbleCount(); ++i) {
++        if (!ctx->isBubblePopped[i]) {
++            *x = FX_Whole(ctx->bubbleCoords[i].x);
++            *y = FX_Whole(ctx->bubbleCoords[i].y);
++            return TRUE;
++        }
++    }
++    return FALSE;
++}
++
++void Vitanum_AutoTestAcknowledgeTrap(void)
++{
++    if (!Vitanum_AutoTestEnabled() || !trapsEnv || !trapsEnv->currentTrapContext) return;
++    const enum Trap trap = trapsEnv->triggeredTrapIDClient;
++    if (trap == TRAP_BUBBLE) {
++        const BubbleTrapContext *ctx = trapsEnv->currentTrapContext;
++        if (ctx->state != BUBBLE_TRAP_STATE_WAIT_FOR_END) return;
++    } else if (trap == TRAP_FLOWER) {
++        const LeafTrapContext *ctx = trapsEnv->currentTrapContext;
++        if (ctx->state != LEAF_TRAP_STATE_WAIT_FOR_END) return;
++    } else {
++        return;
++    }
++
++    // This fixture enters Underground without a peer. Deliver the normal
++    // host reply only after the native client has reported escaping the trap.
++    const int localPlayer = CommSys_CurNetId();
++    EscapedTrap escaped = {.trapID = trap, .netID = localPlayer, .showOKEmote = TRUE};
++    UndergroundPlayer_RevertStatusToNormal(localPlayer);
++    Traps_ProcessEscapedTrap(0, 0, &escaped, NULL);
++}
++
++void Vitanum_AutoTestReleaseTrap(void)
++{
++    if (Vitanum_AutoTestEnabled() && trapsEnv && trapsEnv->trapEffectTask) {
++        Traps_ForceEndCurrentTrapEffectClient(CommSys_CurNetId(), FALSE);
++    }
++}
++
++int Vitanum_UndergroundTrapScreen(void)
++{
++    if (trapsEnv == NULL || trapsEnv->trapEffectTask == NULL) return 0;
++    switch (trapsEnv->triggeredTrapIDClient) {
++    case TRAP_FLOWER:
++    case TRAP_LEAF:
++    case TRAP_FIRE:
++    case TRAP_EMBER:
++        return 2;
++    default:
++        return 1;
++    }
++}
++#endif

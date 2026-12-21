@@ -1,0 +1,12 @@
+{
+  "roms": [
+    {
+      "id": "platinum-europe-en-rev10",
+      "name": "Pokemon Platinum, Europe English, revision 10",
+      "game_code": "CPUE",
+      "revision": 10,
+      "size": 134217728,
+      "sha256": "7f703c7911864a6a99e63339c6bb7f7a32aabd5fb7d56a902a949a2d8bfccba4"
+    }
+  ]
+}

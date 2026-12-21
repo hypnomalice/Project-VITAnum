@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+repo=$(git rev-parse --show-toplevel)
+if [ "${OS:-}" = "Windows_NT" ] && command -v wsl.exe >/dev/null 2>&1; then
+    export MSYS_NO_PATHCONV=1
+    project=$(wsl.exe -d Ubuntu --exec wslpath -u "$repo" | tr -d '\r')
+    exec wsl.exe -d Ubuntu --exec python3 "$project/tools/check_push.py" "$@"
+fi
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys' >/dev/null 2>&1; then
+    exec python3 "$repo/tools/check_push.py" "$@"
+fi
+if command -v python >/dev/null 2>&1 && python -c 'import sys' >/dev/null 2>&1; then
+    exec python "$repo/tools/check_push.py" "$@"
+fi
+if command -v wsl.exe >/dev/null 2>&1; then
+    export MSYS_NO_PATHCONV=1
+    project=$(wsl.exe -d Ubuntu --exec wslpath -u "$repo" | tr -d '\r')
+    exec wsl.exe -d Ubuntu --exec python3 "$project/tools/check_push.py" "$@"
+fi
+printf '%s\n' 'Push guard requires Python 3 or Ubuntu WSL.' >&2
+exit 1
