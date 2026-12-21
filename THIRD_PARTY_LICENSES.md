@@ -1,6 +1,8 @@
 # Third-Party Licenses
 
-Project VITAnum is licensed under the **GNU General Public License v3.0 (GPL-3.0)** (see [LICENSE](LICENSE)) to ensure full license compatibility with its statically linked PlayStation Vita graphics libraries (`SceShaccCgExt` under GPL-3.0, `vitaGL` and `vitaShaRK` under LGPL-3.0) and `metang` (Apache-2.0).
+All original PlayStation Vita port source code, modding framework, build scripts, and documentation in Project VITAnum are licensed under the **MIT License** (see [LICENSE](LICENSE)) — you are free to do whatever you want with the original Vita port code as long as you comply with the license agreements of the upstream dependencies you use or link against.
+
+Because compiled VPK binaries statically link `SceShaccCgExt` (**GPL-3.0**) and `vitaGL` / `vitaShaRK` (**LGPL-3.0**), any redistributed combined VPK/binary is distributed under **GPL-3.0** terms (see [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)) and must preserve the notices below. Full verbatim upstream license texts are provided in [LICENSES/](LICENSES/), and exact upstream revisions are pinned in [tools/dependencies.json](tools/dependencies.json).
 
 Below is the complete inventory of third-party components, submodules, vendored code, and host tools used by this repository.
 
@@ -67,14 +69,14 @@ Full license text is preserved at the end of runtime/third_party/stb_vorbis.c.
 ```
 
 ### `SceShaccCgExt` — GNU General Public License v3.0
-- Source: <https://github.com/bythos14/SceShaccCgExt>
-- License: GPL-3.0 (see root [LICENSE](LICENSE)).
+- Source: <https://github.com/bythos14/SceShaccCgExt/tree/102192366c25fe7b8fec073d665494b6172605c3>
+- License: GPL-3.0 (see [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)).
 
 ### `vitaGL` & `vitaShaRK` — GNU Lesser General Public License v3.0
 - Sources:
-  - <https://github.com/Rinnegatamante/vitaGL>
-  - <https://github.com/Rinnegatamante/vitaShaRK>
-- License: LGPL-3.0 (incorporating GPL-3.0 with additional permissions; full texts in `toolchain/vitaGL/COPYING.LESSER` and `toolchain/vitaShaRK/LICENSE`).
+  - <https://github.com/Rinnegatamante/vitaGL/tree/a226645aa83088ec6824b3e2c695c9bdf5b51217>
+  - <https://github.com/Rinnegatamante/vitaShaRK/tree/df24065e65098b2d1ac533760109ad4367573f28>
+- License: LGPL-3.0 (see [LICENSES/LGPL-3.0.txt](LICENSES/LGPL-3.0.txt) and [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)).
 
 ### `math-neon` — MIT (Expat) License
 - Original author: Lachlan Tychsen-Smith; Vita port: <https://github.com/Rinnegatamante/math-neon>
@@ -122,10 +124,8 @@ Licensed under the MIT License (see engine/subprojects/libntr/LICENSE).
 ```
 
 ### `metang` — Apache License 2.0
-```text
-Licensed under the Apache License, Version 2.0 (see engine/subprojects/metang/LICENSE).
-Compatible with GPL-3.0.
-```
+- Source: <https://github.com/lhearachel/metang/tree/d616519ce37bc9ceef556969a1ca2dc64bf88390>
+- Licensed under the Apache License, Version 2.0 (see [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)). Compatible with GPL-3.0.
 
 ### `nitrogfx` — MIT License
 ```text

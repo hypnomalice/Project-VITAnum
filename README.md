@@ -66,7 +66,9 @@ python3 tools/check_push.py --index
 
 ## License & Credits
 
-Project VITAnum is distributed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) for details (required for compliance with statically linked GPL-3.0 / LGPL-3.0 Vita graphics components such as `SceShaccCgExt`, `vitaGL`, and `vitaShaRK`).
+All original PlayStation Vita port source code, modding framework (`vitanum_mod_loader`), build tooling, and documentation in this repository are released under the **MIT License** — see [LICENSE](LICENSE). You are free to use, modify, fork, remix, and build upon the original Vita port code however you want, as long as you follow the license agreements of the upstream dependencies you include or link against.
+
+Because compiled VPK binaries statically link `SceShaccCgExt` (`GPL-3.0`) and `vitaGL` / `vitaShaRK` (`LGPL-3.0`), any distributed combined binary/VPK is governed by **GNU GPL-3.0** terms ([LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)) and must preserve all upstream notices.
 
 - Full project attributions, upstream engine credits, and non-commercial disclaimers: [CREDITS.md](CREDITS.md)
-- Complete third-party library & tool license notices: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
+- Complete third-party library & tool license notices (with pinned revisions): [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) and [LICENSES/](LICENSES/)
