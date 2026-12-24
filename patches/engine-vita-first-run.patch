@@ -1,5 +1,5 @@
 diff --git a/src/applications/options_menu.c b/src/applications/options_menu.c
-index 75e76ad..c830adf 100644
+index 75e76ad..0dba645 100644
 --- a/src/applications/options_menu.c
 +++ b/src/applications/options_menu.c
 @@ -90,6 +90,9 @@ enum OptionsMenuEntryID {
@@ -259,6 +259,78 @@ index 75e76ad..c830adf 100644
  #endif
          ;
  }
+@@ -1650,12 +1749,70 @@ static const u8 sEntryDescriptions[MAX_ENTRIES] = {
+     [ENTRY_CLOSE] = OptionsMenu_Text_CloseDescription,
+ };
+ 
++#ifdef SDK_PORT
++static const char *const sPortEntryDescriptions[MAX_ENTRIES] = {
++    [ENTRY_TEXT_SPEED] = "Sets how fast dialogue text prints.\nInstant displays messages at once.",
++    [ENTRY_SOUND_MODE] = "Switches game audio output between\nstereo and mono.",
++    [ENTRY_BATTLE_SCENE] = "Turns move animations in battle\non or off.",
++    [ENTRY_BATTLE_STYLE] = "SHIFT lets you switch before foes.\nSET removes the switch prompt.",
++#ifdef SDK_BUILD_VITA
++    [ENTRY_BUTTON_MODE] = "VITA uses X to confirm, O to back.\nCLASSIC uses O to confirm, X back.",
++#endif
++    [ENTRY_MESSAGE_BOX_FRAME] = "Changes the border style of text\nand dialogue windows.",
++    [ENTRY_RESOLUTION_SCALE] = "Sets the internal 3D rendering\nresolution scale.",
++    [ENTRY_WINDOW_SIZE] = "Changes the display window size\nor toggles fullscreen mode.",
++    [ENTRY_SKIP_INTRO] = "LOAD skips to the title menu.\nGAME loads your save directly.",
++    [ENTRY_VSYNC] = "Synchronizes frame output with\nyour display refresh rate.",
++    [ENTRY_FPS] = "Sets the target frame rate limit\nfor gameplay.",
++    [ENTRY_MONITOR] = "Selects which display monitor\nthe game window appears on.",
++    [ENTRY_FPS_COUNTER] = "Shows a live frame rate counter\nin the top-right corner.",
++    [ENTRY_CAPTURE_EXP] = "Awards EXP to your party when you\ncatch a wild Pok\xC3\xA9mon.",
++    [ENTRY_EXP_SHARE] = "Shares battle EXP across all\nPok\xC3\xA9mon in your party.",
++    [ENTRY_MOVEMENT_SPEED] = "Adjusts overworld walking,\nrunning, and biking speed.",
++    [ENTRY_BATTLE_SPEED] = "Speeds up battle animations,\ntext delays, and HP bars.",
++    [ENTRY_CAMERA_DISTANCE] = "Adjusts how far the overworld\ncamera zooms out.",
++    [ENTRY_AUTOSAVE] = "Saves automatically after battles,\nhealing, PC use, and area changes.",
++    [ENTRY_HIDE_POKEMON] = "Hides the foe's next Pok\xC3\xA9mon on\nthe SHIFT battle switch prompt.",
++    [ENTRY_SCREEN_LAYOUT] = "Changes how the dual DS screens\nare arranged on display.",
++    [ENTRY_SWAP_SCREENS] = "Swaps the positions of the top\nand bottom DS screens.",
++#ifdef SDK_BUILD_VITA
++    [ENTRY_VS_PORTRAIT] = "Shows character portraits beside\noverworld dialogue boxes.",
++#endif
++};
++#endif
++
+ static void PrintEntryDescription(OptionsMenuData *menuData, u16 entry, BOOL scheduleVRAMCopy)
+ {
+-    // Descriptions disabled
+     if (IsTextPrinterDone(menuData) == FALSE) {
+         Text_RemovePrinter(menuData->textPrinter);
+     }
++
++#ifdef SDK_PORT
++    const char *desc = (entry < MAX_ENTRIES) ? sPortEntryDescriptions[entry] : NULL;
++    if (desc != NULL) {
++        Window_FillTilemap(&menuData->windows.description, PIXEL_FILL(15));
++        String *string = Mods_StringFromUtf8(desc, menuData->heapID);
++        Text_AddPrinterWithParamsAndColor(&menuData->windows.description,
++            FONT_MESSAGE,
++            string,
++            4,
++            0,
++            TEXT_SPEED_NO_TRANSFER,
++            TEXT_COLOR(1, 2, 15),
++            NULL);
++        String_Free(string);
++        if (scheduleVRAMCopy) {
++            Window_ScheduleCopyToVRAM(&menuData->windows.description);
++        }
++        return;
++    }
++#endif
++
++    if (entry < MAX_ENTRIES && sEntryDescriptions[entry] != 0) {
++        PrintBankEntryAsDescription(menuData, sEntryDescriptions[entry], scheduleVRAMCopy);
++        return;
++    }
++
+     Window_FillTilemap(&menuData->windows.description, 15);
+     if (scheduleVRAMCopy) {
+         Window_ScheduleCopyToVRAM(&menuData->windows.description);
 diff --git a/src/applications/title_screen.c b/src/applications/title_screen.c
 index e4e1e6a..6a96b6a 100644
 --- a/src/applications/title_screen.c
