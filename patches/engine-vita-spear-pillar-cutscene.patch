@@ -1,0 +1,48 @@
+diff --git a/src/overlay100/ov100_021D13E4.c b/src/overlay100/ov100_021D13E4.c
+index 5e6c6e4..a7141f8 100644
+--- a/src/overlay100/ov100_021D13E4.c
++++ b/src/overlay100/ov100_021D13E4.c
+@@ -74,7 +74,13 @@ void *ov100_021D13E4(UnkStruct_ov100_021D4DD8 *param0)
+     G2S_BlendNone();
+     G2_SetBlendAlpha(GX_BLEND_PLANEMASK_BG2, GX_BLEND_PLANEMASK_BG1 | GX_BLEND_PLANEMASK_OBJ | GX_BLEND_PLANEMASK_BD, 7, 8);
+ 
++#ifdef SDK_BUILD_VITA
++    /* Keep the 3D Lake Trio appearances on the single Vita display instead of
++     * swapping to the decorative sky subscreen while MAIN runs off-screen. */
++    ov100_021D4DC8(0);
++#else
+     ov100_021D4DC8(1);
++#endif
+     Sound_FadeOutBGM(0, 10);
+ 
+     return v0;
+@@ -152,6 +158,11 @@ BOOL ov100_021D14A8(void *param0)
+             if (v0->unk_08 >= 3) {
+                 v0->unk_7C4->unk_50.unk_03 = 0;
+                 v0->unk_00 = 6;
++#ifdef SDK_BUILD_VITA
++                /* After Azelf flashes white, show the 3 orbs converging in the
++                 * sky vortex during case 6's 4-second whiteout into Part 2. */
++                ov100_021D4DC8(1);
++#endif
+             }
+         }
+         break;
+diff --git a/src/overlay100/ov100_021D1C44.c b/src/overlay100/ov100_021D1C44.c
+index 7a94c23..38fa3c9 100644
+--- a/src/overlay100/ov100_021D1C44.c
++++ b/src/overlay100/ov100_021D1C44.c
+@@ -295,7 +295,13 @@ void *ov100_021D2340(UnkStruct_ov100_021D4DD8 *param0)
+     ov100_021D1C44(v0->unk_1EBC->camera, &v0->unk_1EBC->unk_44);
+     v0->unk_1EBC->unk_44.y = FX32_CONST(0);
+ 
++#ifdef SDK_BUILD_VITA
++    /* Keep the 3D Spear Pillar climax and all dialogue boxes (BG_LAYER_MAIN_1)
++     * visible on Vita instead of hiding them behind the spinning-orb subscreen. */
++    ov100_021D4DC8(0);
++#else
+     ov100_021D4DC8(1);
++#endif
+     ov100_021D4DD8(param0, +16);
+ 
+     return v0;
