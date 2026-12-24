@@ -1393,16 +1393,23 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
      * / Elite Four VS cut-ins) natively in DS priority order with 1-sampler passes. */
     const unsigned bldMode = (bldcnt >> 6) & 3u;
     const unsigned bldFirst = bldcnt & 0x3Fu;
-    const bool simpleBrightFade = (wide3D || box3D) && (bldMode == 2u || bldMode == 3u) && ((bldFirst & 0x01u) != 0);
+    u16 bldy = s_reg_G2_BLDY & 0x1Fu;
+    if (bldy > 16u) bldy = 16u;
+    const bool simpleBrightFade = (wide3D || box3D) && (bldMode == 2u || bldMode == 3u)
+        && (bldy == 0u || mbMode == 0 || (mbMode == 2 && mbFactor >= 16.0f));
     const bool simpleBg2Alpha = wide3D && (bldMode == 1u) && (bldFirst == 0x04u);
     const bool simple3DAlpha = (wide3D || box3D) && (bldMode == 1u) && (bldFirst == 0x01u);
     const bool bldHandled = (bldMode == 0u) || simpleBrightFade || simpleBg2Alpha || simple3DAlpha;
-    if (simpleBrightFade && mbMode == 0) {
-        u16 bldy = s_reg_G2_BLDY & 0x1Fu;
-        if (bldy > 16u) bldy = 16u;
-        mbMode = (bldMode == 2u) ? 1 : 2;
-        mbFactor = (float)bldy;
-    }
+    const int planeBrightMode = (simpleBrightFade && bldy > 0u && mbMode == 0)
+        ? ((bldMode == 2u) ? 1 : 2)
+        : 0;
+    const float planeBrightFactor = (planeBrightMode != 0) ? (float)bldy : 0.0f;
+    auto planeMode = [&](unsigned mask) -> int {
+        return (planeBrightMode != 0 && (bldFirst & mask) != 0) ? planeBrightMode : mbMode;
+    };
+    auto planeFactor = [&](unsigned mask) -> float {
+        return (planeBrightMode != 0 && (bldFirst & mask) != 0) ? planeBrightFactor : mbFactor;
+    };
     if (Vitanum_MiningLayoutActive() || PoffinLayoutActive() || !sNativeComposition || IsBattleSplitFrame() || (!wide3D && (sMenuScreens.load() & (1u << 2))) || needRasterMask || !bldHandled || hasSpecialObj || (!wide3D && !box3D && !pure2D)) {
         if (sNativeComposition) {
             const bool useWideFallback = wide3D && !PoffinLayoutActive() && sNativeSceneWideFramebuffer != 0;
@@ -1421,7 +1428,8 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
     // Completely skips the 10-sampler g2_compositor and FBO 1 on 16:9 3D overworld
     // (including Spear Pillar / weather haze + dialogue!), 4:3 3D cut-ins (VS mugshots!),
     // AND pure 2D screens (Intro/Menus)!
-    if (mbMode == 2 && mbFactor >= 16.0f) {
+    if ((mbMode == 2 && mbFactor >= 16.0f)
+        || (planeBrightMode == 2 && planeBrightFactor >= 16.0f && bldFirst == 0x3Fu)) {
         /* Fully faded to black (e.g. building exit/entry map teardown): clear FBO 0 directly
          * so stale 3D/4:3 frames never flash during camera handoff! */
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1439,7 +1447,7 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             if (eva > 16u) eva = 16u;
             bg2Alpha = (float)eva / 16.0f;
         }
-        bool hasBehind3D = false;
+        bool hasBehind3D = (planeMode(0x01u) != planeMode(0x20u)) || (planeFactor(0x01u) != planeFactor(0x20u));
         for (int bg = 1; bg <= 3; ++bg) {
             if (bgPlotted[bg] && bgPrio[bg] > bgPrio[0]) hasBehind3D = true;
         }
@@ -1450,10 +1458,10 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             && bg2Alpha >= 0.99f && !bgPlotted[1] && !bgPlotted[3] && !(oamDrawnMask & 0xCu);
         if (hasBehind3D) {
             if (!opaqueBg2Behind3D) {
-                ClearFbo0WithBackdrop(backdropVec, mbMode, mbFactor);
+                ClearFbo0WithBackdrop(backdropVec, planeMode(0x20u), planeFactor(0x20u));
             }
         } else {
-            PresentDirect3D(g3RenderTextureId, topHalf, sG3Width, sG3Height / 2, true, mbMode, mbFactor);
+            PresentDirect3D(g3RenderTextureId, topHalf, sG3Width, sG3Height / 2, true, planeMode(0x01u), planeFactor(0x01u));
         }
         /* Extend the official Mart panel from its clean outermost columns.
          * x=5 crosses the white item-icon inset. Keep the full 192-row UV
@@ -1463,7 +1471,9 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             const float vMin = topHalf ? 0.5f : 0.0f;
             const int panelHeight = (VITANUM_CENTER_VIEW.height * 51 + 96) / 192;
             const int right = VITANUM_CENTER_VIEW.x + VITANUM_CENTER_VIEW.width;
-            if (mbMode == 0 || mbFactor <= 0.0f) {
+            const int bg1Mode = planeMode(0x02u);
+            const float bg1Fac = planeFactor(0x02u);
+            if (bg1Mode == 0 || bg1Fac <= 0.0f) {
                 const float v0 = vMin + 0.5f / 384.0f;
                 const float v1 = vMin + 0.5f - 0.5f / 384.0f;
                 glEnable(GL_SCISSOR_TEST);
@@ -1488,8 +1498,8 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
                 if (sPresLocSrc >= 0) glUniform2f(sPresLocSrc, 256.0f, 192.0f);
                 if (sPresLocArea >= 0) glUniform1f(sPresLocArea, 0.0f);
                 if (sPresLocHeal >= 0) glUniform1f(sPresLocHeal, 0.0f);
-                if (sPresLocMBMode >= 0) glUniform1f(sPresLocMBMode, (float)mbMode);
-                if (sPresLocMBFac >= 0) glUniform1f(sPresLocMBFac, mbFactor);
+                if (sPresLocMBMode >= 0) glUniform1f(sPresLocMBMode, (float)bg1Mode);
+                if (sPresLocMBFac >= 0) glUniform1f(sPresLocMBFac, bg1Fac);
                 if (sPresLocKeepA >= 0) glUniform1f(sPresLocKeepA, 1.0f);
                 if (sPresLocEdgeCap >= 0) glUniform1f(sPresLocEdgeCap, 0.0f);
                 glBindVertexArray(0); glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1498,10 +1508,10 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
                 glScissor(0, VITANUM_CENTER_VIEW.y, 960, panelHeight);
                 PresentSubRectWithProgram(s_bgTextureId[1], 0.5f / 256.0f, 0.5f / 256.0f,
                     vMin, 0.5f, 0, VITANUM_CENTER_VIEW.y, VITANUM_CENTER_VIEW.x,
-                    VITANUM_CENTER_VIEW.height, mbMode, mbFactor);
+                    VITANUM_CENTER_VIEW.height, bg1Mode, bg1Fac);
                 PresentSubRectWithProgram(s_bgTextureId[1], 255.5f / 256.0f, 255.5f / 256.0f,
                     vMin, 0.5f, right, VITANUM_CENTER_VIEW.y, 960 - right,
-                    VITANUM_CENTER_VIEW.height, mbMode, mbFactor);
+                    VITANUM_CENTER_VIEW.height, bg1Mode, bg1Fac);
                 glDisable(GL_SCISSOR_TEST);
                 glDisable(GL_BLEND);
             }
@@ -1510,40 +1520,45 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             for (int bg = 3; bg >= 0; --bg) {
                 if (bg == 0) {
                     if (hasBehind3D && bgPrio[0] == prio) {
-                        PresentDirect3DLayer(g3RenderTextureId, topHalf, sG3Width, sG3Height / 2, true, mbMode, mbFactor, true);
+                        PresentDirect3DLayer(g3RenderTextureId, topHalf, sG3Width, sG3Height / 2, true, planeMode(0x01u), planeFactor(0x01u), true);
                     }
                     continue;
                 }
                 if (bgPlotted[bg] && bgPrio[bg] == prio) {
+                    const unsigned bgMask = 1u << bg;
+                    const int bgM = planeMode(bgMask);
+                    const float bgF = planeFactor(bgMask);
                     /* BG2 on the 3D overworld holds full-screen weather (Blizzard, Sandstorm,
                      * Spear Pillar haze, Flash darkness cutout) and encounter wipes — present full 960x544.
                      * Keep BG1/BG3 unstretched for UI & banners. */
                     if (bg == 2 && !sShopScreenActive.load()) {
                         if (simpleBg2Alpha) {
-                            PresentDirect2DLayerWideAlpha(s_bgTextureId[bg], topHalf, mbMode, mbFactor, bg2Alpha);
+                            PresentDirect2DLayerWideAlpha(s_bgTextureId[bg], topHalf, bgM, bgF, bg2Alpha);
                         } else {
-                            PresentDirect2DLayerWide(s_bgTextureId[bg], topHalf, mbMode, mbFactor);
+                            PresentDirect2DLayerWide(s_bgTextureId[bg], topHalf, bgM, bgF);
                         }
                     } else {
                         if (bg == 3 && !sShopScreenActive.load() && !Vitanum_DevToolsActive() && !Vitanum_DevRoomUIActive()) {
-                            DrawOverworldDialoguePortrait(mbMode, mbFactor);
+                            DrawOverworldDialoguePortrait(bgM, bgF);
                         }
-                        PresentDirect2DLayer(s_bgTextureId[bg], topHalf, mbMode, mbFactor);
+                        PresentDirect2DLayer(s_bgTextureId[bg], topHalf, bgM, bgF);
                     }
                 }
             }
             if (oamDrawnMask & (1u << prio)) {
+                const int objM = planeMode(0x10u);
+                const float objF = planeFactor(0x10u);
                 if (prio == 1 && !sShopScreenActive.load() && gVitanumWeatherParticleCount > 0) {
-                    PresentDirect2DLayerWideTiled(s_objTextureId[prio], topHalf, mbMode, mbFactor);
+                    PresentDirect2DLayerWideTiled(s_objTextureId[prio], topHalf, objM, objF);
                 } else {
-                    PresentDirect2DLayer(s_objTextureId[prio], topHalf, mbMode, mbFactor);
+                    PresentDirect2DLayer(s_objTextureId[prio], topHalf, objM, objF);
                 }
             }
         }
         /* Zero-cost visual feedback for overworld poison tick (Field_DoPoisonEffect
          * sets HBlank G3X_SetHOffset; keeping it in the fast path avoids 10-sampler
          * g2_compositor fallback & 256x192 CPU raster mask hitches every 4 steps). */
-        if ((s_reg_G2_BG0OFS & 0x1FFu) != 0 && !(mbMode == 2 && mbFactor >= 12.0f)) {
+        if ((s_reg_G2_BG0OFS & 0x1FFu) != 0 && !(planeMode(0x01u) == 2 && planeFactor(0x01u) >= 12.0f)) {
             EnsureSolidFadeProgram();
             static const float pq[] = { -1,-1,0, -1,1,0, 1,-1,0, 1,-1,0, -1,1,0, 1,1,0 };
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1568,15 +1583,17 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
         {
+            const int bdM = planeMode(0x20u);
+            const float bdF = planeFactor(0x20u);
             float r = backdropVec[0], g = backdropVec[1], b = backdropVec[2];
-            float master = mbFactor / 16.0f;
+            float master = bdF / 16.0f;
             if (master < 0.0f) master = 0.0f;
             if (master > 1.0f) master = 1.0f;
-            if (mbMode == 1) {
+            if (bdM == 1) {
                 r += (1.0f - r) * master;
                 g += (1.0f - g) * master;
                 b += (1.0f - b) * master;
-            } else if (mbMode == 2) {
+            } else if (bdM == 2) {
                 r *= (1.0f - master);
                 g *= (1.0f - master);
                 b *= (1.0f - master);
@@ -1594,16 +1611,17 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             for (int bg = 3; bg >= 0; --bg) {
                 if (bg == 0) {
                     if (bgPrio[0] == prio) {
-                        PresentDirect3DLayer(g3RenderTextureId, topHalf, sG3Width, sG3Height / 2, false, mbMode, mbFactor, true);
+                        PresentDirect3DLayer(g3RenderTextureId, topHalf, sG3Width, sG3Height / 2, false, planeMode(0x01u), planeFactor(0x01u), true);
                     }
                     continue;
                 }
                 if (bgPlotted[bg] && bgPrio[bg] == prio) {
-                    PresentDirect2DLayer(s_bgTextureId[bg], topHalf, mbMode, mbFactor);
+                    const unsigned bgMask = 1u << bg;
+                    PresentDirect2DLayer(s_bgTextureId[bg], topHalf, planeMode(bgMask), planeFactor(bgMask));
                 }
             }
             if (oamDrawnMask & (1u << prio)) {
-                PresentDirect2DLayer(s_objTextureId[prio], topHalf, mbMode, mbFactor);
+                PresentDirect2DLayer(s_objTextureId[prio], topHalf, planeMode(0x10u), planeFactor(0x10u));
             }
         }
     } else {

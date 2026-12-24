@@ -1,0 +1,24 @@
+diff --git a/src/battle_anim/battle_anim_system.c b/src/battle_anim/battle_anim_system.c
+index 9548ea0..e571d85 100644
+--- a/src/battle_anim/battle_anim_system.c
++++ b/src/battle_anim/battle_anim_system.c
+@@ -1871,8 +1871,8 @@ static void BattleAnimScriptCmd_AddPokemonSprite(BattleAnimSystem *system)
+     int battlerForm = system->context->battlerForms[battler];
+ 
+     PokemonSprite *battlerSprite = BattleAnimSystem_GetBattlerSprite(system, battler);
+-    s16 battlerX;
+-    s16 battlerY;
++    s16 battlerX = -128;
++    s16 battlerY = -128;
+ 
+     if (battlerSprite != NULL) {
+         battlerX = PokemonSprite_GetAttribute(battlerSprite, MON_SPRITE_X_CENTER);
+@@ -2027,7 +2027,7 @@ static void BattleAnimScriptCmd_StartPokemonSpriteDrawTask(BattleAnimSystem *sys
+             if (battlerSprite != NULL) {
+                 isHidden = PokemonSprite_GetAttribute(battlerSprite, MON_SPRITE_HIDE);
+             } else {
+-                isHidden = FALSE;
++                isHidden = TRUE;
+             }
+ 
+             if (isHidden == TRUE) {
