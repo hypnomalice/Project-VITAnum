@@ -156,6 +156,27 @@ static u32 Vitanum_MapVitaButtons(const SceCtrlData *controller, u32 *stickDirSt
     return buttons;
 }
 
+static volatile int sDisplayTapRawHeld = 0;
+static volatile int sDisplayTapRawEdge = 0;
+
+void Vitanum_SampleDisplayTap(int *outPressed, int *outHeld)
+{
+    int edge = __atomic_exchange_n(&sDisplayTapRawEdge, 0, __ATOMIC_ACQ_REL);
+    int held = __atomic_load_n(&sDisplayTapRawHeld, __ATOMIC_ACQUIRE);
+    if (outPressed) *outPressed = edge;
+    if (outHeld) *outHeld = held;
+}
+
+static void Vitanum_UpdateDisplayTap(int active)
+{
+    static int sPrevTapActive = 0;
+    if (active && !sPrevTapActive) {
+        __atomic_store_n(&sDisplayTapRawEdge, 1, __ATOMIC_RELEASE);
+    }
+    __atomic_store_n(&sDisplayTapRawHeld, active ? 1 : 0, __ATOMIC_RELEASE);
+    sPrevTapActive = active ? 1 : 0;
+}
+
 void Vitanum_PollInput(void)
 {
     static VitanumTouchContact contact;
@@ -233,6 +254,7 @@ void Vitanum_PollInput(void)
     int radarTouch = 0;
     const int radarOwnsL = Vitanum_UndergroundRadarInput(buttons, x, y, !devOwns && !poketchOwns, &radarTouch);
     if(devOwns){
+        Vitanum_UpdateDisplayTap(0);
         VitanumTouchPoint ignored;Vitanum_RouteDisplayContact(&contact,-1,-1,SIM_GetScreensSwapped(),sRowanBallTouch,&ignored);
         __atomic_store_n(&s_reg_PAD_PRESSED,0,__ATOMIC_RELEASE);__atomic_store_n(&s_reg_PAD_EXTRA_PRESSED,0,__ATOMIC_RELEASE);
         Vitanum_CaptureTouchSample(&s_tpData);
@@ -591,6 +613,11 @@ void Vitanum_PollInput(void)
         s_tpData.y = point.y;
         s_tpData.touch = 1;
     }
+    const VitanumBattleControls *bctl = Vitanum_BattleControls();
+    const int battleCtlOwns = (bctl != NULL && bctl->mode != 0 && bctl->lifetime != 0);
+    const int dialogueTapActive = (x >= 0 && y >= 0) && !menuOwns && !bsubOwns && !battleCtlOwns
+        && !bagStylus && !bagButtons && !s_tpData.touch;
+    Vitanum_UpdateDisplayTap(dialogueTapActive);
     QATouch();
     Vitanum_CaptureTouchSample(&s_tpData);
     u32 pressed = (buttons | briefTapButtons) & ~previousButtons;

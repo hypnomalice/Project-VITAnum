@@ -1,0 +1,102 @@
+diff --git a/include/list_menu.h b/include/list_menu.h
+index 266a531..2d36e16 100644
+--- a/include/list_menu.h
++++ b/include/list_menu.h
+@@ -120,5 +120,8 @@ u64 ListMenu_GetAttribute(ListMenu *menu, u8 attribute);
+ u32 ListMenu_GetAttribute(ListMenu *menu, u8 attribute);
+ #endif
+ void ListMenu_SetChoices(ListMenu *menu, StringList *choices);
++#ifdef SDK_BUILD_VITA
++BOOL ListMenu_TryWrapVertical(ListMenu *menu, BOOL movingDown);
++#endif
+ 
+ #endif // POKEPLATINUM_LIST_MENU_H
+diff --git a/src/list_menu.c b/src/list_menu.c
+index 1da49c2..506fccb 100644
+--- a/src/list_menu.c
++++ b/src/list_menu.c
+@@ -589,3 +589,51 @@ static void InvokeCursorCallback(ListMenu *menu, u8 onInit)
+         menu->template.cursorCallback(menu, menu->template.choices[menu->listPos + menu->cursorPos].index, onInit);
+     }
+ }
++
++#ifdef SDK_BUILD_VITA
++BOOL ListMenu_TryWrapVertical(ListMenu *menu, BOOL movingDown)
++{
++    if (menu == NULL || menu->template.choices == NULL || menu->template.count == 0) {
++        return FALSE;
++    }
++
++    u16 count = menu->template.count;
++    u16 firstIdx = count;
++    u16 lastIdx = count;
++    for (u16 i = 0; i < count; i++) {
++        if (menu->template.choices[i].index != MENU_HEADER) {
++            if (firstIdx == count) {
++                firstIdx = i;
++            }
++            lastIdx = i;
++        }
++    }
++    if (firstIdx >= lastIdx) {
++        return FALSE;
++    }
++
++    u16 cur = (u16)(menu->listPos + menu->cursorPos);
++    u16 newListPos, newCursorPos;
++    if (!movingDown) {
++        if (cur != firstIdx) {
++            return FALSE;
++        }
++        newListPos = (count > menu->template.maxDisplay) ? (u16)(count - menu->template.maxDisplay) : 0;
++        newCursorPos = (u16)(lastIdx - newListPos);
++        menu->lastAction = LIST_MENU_ACTION_MOVE_UP;
++    } else {
++        if (cur != lastIdx) {
++            return FALSE;
++        }
++        newListPos = 0;
++        newCursorPos = firstIdx;
++        menu->lastAction = LIST_MENU_ACTION_MOVE_DOWN;
++    }
++
++    menu->listPos = newListPos;
++    menu->cursorPos = newCursorPos;
++    ListMenu_Draw(menu);
++    InvokeCursorCallback(menu, FALSE);
++    return TRUE;
++}
++#endif
+diff --git a/src/render_text.c b/src/render_text.c
+index 8a98037..0bcc69c 100644
+--- a/src/render_text.c
++++ b/src/render_text.c
+@@ -13,8 +13,15 @@
+ #include "system.h"
+ #include "text.h"
+ 
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_DialogueTapPressed(void);
++extern int Vitanum_DialogueTapHeld(void);
++#define SPEED_UP_ON_TOUCH_PRESS ((gSystem.touchPressed && sRenderControlFlags.speedUpOnTouch) || Vitanum_DialogueTapPressed())
++#define SPEED_UP_ON_TOUCH_HOLD  ((gSystem.touchHeld && sRenderControlFlags.speedUpOnTouch) || Vitanum_DialogueTapHeld())
++#else
+ #define SPEED_UP_ON_TOUCH_PRESS (gSystem.touchPressed && sRenderControlFlags.speedUpOnTouch)
+ #define SPEED_UP_ON_TOUCH_HOLD  (gSystem.touchHeld && sRenderControlFlags.speedUpOnTouch)
++#endif
+ 
+ typedef struct RenderControlFlags {
+     u8 canABSpeedUpPrint : 1;
+@@ -380,7 +387,11 @@ void TextPrinter_ClearScrollArrow(TextPrinter *printer)
+ static BOOL TextPrinter_Continue(TextPrinter *printer)
+ {
+     if (JOY_NEW(PAD_BUTTON_A | PAD_BUTTON_B)
+-        || (gSystem.touchPressed && sRenderControlFlags.speedUpOnTouch)) {
++        || (gSystem.touchPressed && sRenderControlFlags.speedUpOnTouch)
++#ifdef SDK_BUILD_VITA
++        || Vitanum_DialogueTapPressed()
++#endif
++    ) {
+         Sound_PlayEffect(SE_CONFIRM_sseq_3);
+         sRenderControlFlags.waitBattle = TRUE;
+         return TRUE;

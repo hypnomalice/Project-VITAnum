@@ -470,4 +470,18 @@ int Vitanum_CustomScript(void *fieldPtr, unsigned script, void *object)
     return VMod_HandleScript(f, script, object);
 }
 
+u8 Vitanum_CustomMon_MaxForm(u16 species) { (void)species; return 0; }
+int Vitanum_CustomMon_GetSpriteOverride(u16 species, u8 form, u8 face, u8 shiny, u16 *outNarcID, u16 *outChar, u16 *outPal)
+{
+    (void)species; (void)form; (void)face; (void)shiny;
+    (void)outNarcID; (void)outChar; (void)outPal;
+    return 0;
+}
+int Vitanum_CustomMon_GetPersonalIndex(int species, int form) { (void)species; (void)form; return 0; }
+int Vitanum_CustomMon_GetIconIndex(u32 species, u32 form, u8 *outPalIdx)
+{
+    (void)species; (void)form; (void)outPalIdx;
+    return 0;
+}
+
 #endif /* VITANUM_HAS_PRIVATE_MOD */

@@ -40,7 +40,7 @@ index 6d99608b2f52b4b57bcc044b5ca51c2e046dbc40..a683833ab9e65733fe72ad1a6c60d2cc
      return FALSE;
  }
 diff --git a/src/system.c b/src/system.c
-index 9b26ebdfe10011ccb0f7465b5b61201ec2378f56..803d1f5622ecc8997d084bb7a9fe3238798044e5 100644
+index 9b26ebd..70f150e 100644
 --- a/src/system.c
 +++ b/src/system.c
 @@ -37,7 +37,16 @@ static void ApplyButtonModeToInput(void);
@@ -61,8 +61,25 @@ index 9b26ebdfe10011ccb0f7465b5b61201ec2378f56..803d1f5622ecc8997d084bb7a9fe3238
  static u64 sNextAutorepeatTimeUs;
  
  static u64 MonotonicTimeUs(void)
-@@ -321,7 +330,9 @@ void SleepUnlock(u8 mask)
+@@ -319,9 +328,26 @@ void SleepUnlock(u8 mask)
+     gSystem.inhibitSleep &= ~(mask);
+ }
  
++#ifdef SDK_BUILD_VITA
++static int sVitaDisplayTapPressed = 0;
++static int sVitaDisplayTapHeld = 0;
++
++int Vitanum_DialogueTapPressed(void)
++{
++    return sVitaDisplayTapPressed || gSystem.touchPressed;
++}
++
++int Vitanum_DialogueTapHeld(void)
++{
++    return sVitaDisplayTapHeld || gSystem.touchHeld;
++}
++#endif
++
  void ReadKeypadAndTouchpad(void)
  {
 +#ifndef SDK_BUILD_VITA
@@ -71,7 +88,18 @@ index 9b26ebdfe10011ccb0f7465b5b61201ec2378f56..803d1f5622ecc8997d084bb7a9fe3238
      TPData tp;
      u32 padRead;
  
-@@ -347,10 +358,10 @@ void ReadKeypadAndTouchpad(void)
+@@ -335,6 +361,10 @@ void ReadKeypadAndTouchpad(void)
+ #endif
+         gSystem.touchPressed = 0;
+         gSystem.touchHeld = 0;
++#ifdef SDK_BUILD_VITA
++        sVitaDisplayTapPressed = 0;
++        sVitaDisplayTapHeld = 0;
++#endif
+         return;
+     }
+ 
+@@ -347,10 +377,10 @@ void ReadKeypadAndTouchpad(void)
  #ifdef SDK_PORT
          u64 now = MonotonicTimeUs();
          if (sNextAutorepeatTimeUs == 0) {
@@ -84,7 +112,7 @@ index 9b26ebdfe10011ccb0f7465b5b61201ec2378f56..803d1f5622ecc8997d084bb7a9fe3238
          }
  #else
          if (--gSystem.autorepeatTimer == 0) {
-@@ -362,7 +373,7 @@ void ReadKeypadAndTouchpad(void)
+@@ -362,7 +392,7 @@ void ReadKeypadAndTouchpad(void)
          gSystem.autorepeatTimer = gSystem.autorepeatDelay;
  #ifdef SDK_PORT
          sNextAutorepeatTimeUs = padRead != 0
@@ -93,19 +121,21 @@ index 9b26ebdfe10011ccb0f7465b5b61201ec2378f56..803d1f5622ecc8997d084bb7a9fe3238
              : 0;
  #endif
      }
-@@ -375,6 +386,11 @@ void ReadKeypadAndTouchpad(void)
+@@ -375,6 +405,13 @@ void ReadKeypadAndTouchpad(void)
  
      ApplyButtonModeToInput();
  
 +#ifdef SDK_BUILD_VITA
 +    // The Vita adapter already maps the displayed viewport into DS coordinates.
 +    extern void Vitanum_ReadGameTouch(TPData *point);
++    extern void Vitanum_SampleDisplayTap(int *outPressed, int *outHeld);
 +    Vitanum_ReadGameTouch(&tp);
++    Vitanum_SampleDisplayTap(&sVitaDisplayTapPressed, &sVitaDisplayTapHeld);
 +#else
      if (gSystem.touchAutoSampling == FALSE) {
          while (TP_RequestRawSampling(&tpRaw) != FALSE)
              ;
-@@ -383,6 +399,7 @@ void ReadKeypadAndTouchpad(void)
+@@ -383,6 +420,7 @@ void ReadKeypadAndTouchpad(void)
      }
  
      TP_GetCalibratedPoint(&tp, &tpRaw);

@@ -114,7 +114,7 @@ index bc90f42..e636dd0 100644
      StringTemplate_SetAbilityName(summaryScreen->strFormatter, 0, summaryScreen->monData.ability);
      String *buf = MessageLoader_GetNewString(summaryScreen->msgLoader, PokemonSummary_Text_TemplateAbility);
 diff --git a/src/battle/battle_script.c b/src/battle/battle_script.c
-index d9829d9..26c9477 100644
+index d9829d9..648a1bf 100644
 --- a/src/battle/battle_script.c
 +++ b/src/battle/battle_script.c
 @@ -1713,6 +1713,14 @@ static BOOL BtlCmd_UpdateHealthBarValue(BattleSystem *battleSys, BattleContext *
@@ -169,7 +169,28 @@ index d9829d9..26c9477 100644
      if (battleCtx->battleMons[battler].curHP == 0) {
          battleCtx->faintedMon = battler;
          battleCtx->battleStatusMask |= (FlagIndex(battler) << SYSCTL_MON_FAINTED_SHIFT);
-@@ -10673,6 +10704,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
+@@ -10034,12 +10065,18 @@ static void BattleScript_GetExpTask(SysTask *task, void *inData)
+     }
+ 
+     case SEQ_GET_EXP_LEVEL_UP_SUMMARY_PRINT_DIFF_WAIT:
+-    case SEQ_GET_EXP_LEVEL_UP_SUMMARY_PRINT_TRUE_WAIT:
++    case SEQ_GET_EXP_LEVEL_UP_SUMMARY_PRINT_TRUE_WAIT: {
++#ifdef SDK_BUILD_VITA
++        extern int Vitanum_DialogueTapPressed(void);
++        if ((gSystem.pressedKeys & (PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_X | PAD_BUTTON_Y))
++            || TouchScreen_Tapped() || Vitanum_DialogueTapPressed()) {
++#else
+         if ((gSystem.pressedKeys & (PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_X | PAD_BUTTON_Y)) || TouchScreen_Tapped()) {
++#endif
+             Sound_PlayEffect(SE_CONFIRM_sseq_3);
+             data->seqNum++;
+         }
+-        break;
++    } break;
+ 
+     case SEQ_GET_EXP_LEVEL_UP_CLEAR: {
+         Window *window = BattleSystem_GetWindow(data->battleSys, 1);
+@@ -10673,6 +10710,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
              dexEntryScreenParams.mon = BattleSystem_GetPartyPokemon(data->battleSys, battler, data->battleCtx->selectedPartySlot[battler]);
              dexEntryScreenParams.hasNationalDex = IsNationalDexObtained(BattleSystem_GetPokedex(data->battleSys));
              data->tmpPtr[1] = CharTransfer_PopTaskManager();
@@ -182,7 +203,7 @@ index d9829d9..26c9477 100644
              data->tmpPtr[0] = ov21_021E8D48(&dexEntryScreenParams);
              data->seqNum = SEQ_CATCH_MON_START_FADE_TO_BLACK_FOR_ASK_NICKNAME;
          }
-@@ -10705,6 +10742,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
+@@ -10705,6 +10748,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
          ov21_021E8DD0(data->tmpPtr[0]);
          CharTransfer_PushTaskManager(data->tmpPtr[1]);
          BattleSystem_SetupBattleScreen(data->battleSys);
@@ -195,7 +216,7 @@ index d9829d9..26c9477 100644
          PaletteData_StartFade(paletteData, PLTTBUF_MAIN_BG_F | PLTTBUF_MAIN_OBJ_F, 0xFFFF, 1, 16, 0, 0);
          data->seqNum = SEQ_CATCH_MON_WAIT_FADE_FOR_ASK_NICKNAME;
          break;
-@@ -10717,6 +10760,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
+@@ -10717,6 +10766,12 @@ static void BattleScript_CatchMonTask(SysTask *task, void *inData)
              ov12_0223783C(data->ballRotation);
              PokemonSpriteManager_DeleteAll(monSpriteMan);
              BattlerData_SetTrainerVisibility(BattleSystem_GetBattlerData(data->battleSys, 0), FALSE);
@@ -208,7 +229,7 @@ index d9829d9..26c9477 100644
              BattleSystem_HideBattleScreen(data->battleSys);
              BattleSystem_SetupBattleScreen(data->battleSys);
              Pokemon_BuildSpriteTemplate(&monSpriteTemplate, mon, 2);
-@@ -11011,6 +11060,11 @@ static const struct Fraction sSafariCatchRate[] = {
+@@ -11011,6 +11066,11 @@ static const struct Fraction sSafariCatchRate[] = {
   */
  static int BattleScript_CalcCatchShakes(BattleSystem *battleSys, BattleContext *battleCtx)
  {
@@ -220,7 +241,7 @@ index d9829d9..26c9477 100644
      if (BattleSystem_GetBattleType(battleSys) & BATTLE_TYPE_ALWAYS_CATCH) {
          return BALL_3_SHAKES_SUCCESS;
      }
-@@ -12114,6 +12168,10 @@ static void BattleScript_LoadPartyLevelUpIcon(BattleSystem *battleSys, BattleScr
+@@ -12114,6 +12174,10 @@ static void BattleScript_LoadPartyLevelUpIcon(BattleSystem *battleSys, BattleScr
      }
  
      StringTemplate_SetNickname(strTemplate, 0, Pokemon_GetBoxPokemon(mon));
@@ -1246,7 +1267,7 @@ index 979bd87..038e219 100644
  
      u8 numRoamersOnMap = 0;
 diff --git a/src/pokemon.c b/src/pokemon.c
-index 66d291b..d25c12f 100644
+index 66d291b..ed07d4c 100644
 --- a/src/pokemon.c
 +++ b/src/pokemon.c
 @@ -1065,8 +1065,18 @@ static u32 BoxPokemon_GetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam
@@ -1304,104 +1325,63 @@ index 66d291b..d25c12f 100644
  
      case MON_DATA_NICKNAME_STRING_AND_FLAG: {
          charcode_t baseName[MON_NAME_LEN + 1];
-@@ -2270,6 +2294,11 @@ void SpeciesData_Free(SpeciesData *speciesData)
- 
- u32 SpeciesData_GetFormValue(int monSpecies, int monForm, enum SpeciesDataParam param)
- {
-+#ifdef SDK_BUILD_VITA
-+    if (monSpecies == SPECIES_CELEBI && monForm == 1) {
-+        monSpecies = 905;
-+    } else
-+#endif
-     monSpecies = Pokemon_GetFormNarcIndex(monSpecies, monForm);
- 
-     SpeciesData *speciesData = SpeciesData_FromMonSpecies(monSpecies, HEAP_ID_SYSTEM);
-@@ -2924,6 +2953,33 @@ void BuildPokemonSpriteTemplate(PokemonSpriteTemplate *spriteTemplate, u16 speci
-         spriteTemplate->palette = 244 + shiny + form * 2;
+@@ -2925,6 +2949,18 @@ void BuildPokemonSpriteTemplate(PokemonSpriteTemplate *spriteTemplate, u16 speci
          break;
  
-+#ifdef SDK_BUILD_VITA
-+    case SPECIES_CELEBI:
-+        if (form == 1) {
-+            spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__PL_OTHERPOKE;
-+            spriteTemplate->character = 900 + (face / 2);
-+            spriteTemplate->palette = 902 + shiny;
-+        } else {
-+            spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__PL_POKEGRA;
-+            spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0);
-+            spriteTemplate->palette = species * 6 + 4 + shiny;
-+        }
-+        break;
-+
-+    case SPECIES_BAGON:
-+    case SPECIES_SHELGON:
-+    case SPECIES_SALAMENCE:
-+        spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__PL_POKEGRA;
-+        spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0);
-+        if (form == 1) {
-+            int basePal = (species == SPECIES_BAGON) ? 3100 : (species == SPECIES_SHELGON) ? 3102 : 3104;
-+            spriteTemplate->palette = basePal + shiny;
-+        } else {
-+            spriteTemplate->palette = species * 6 + 4 + shiny;
-+        }
-+        break;
-+#endif
-+
      default:
++#ifdef SDK_BUILD_VITA
++        {
++            extern int Vitanum_CustomMon_GetSpriteOverride(u16 species, u8 form, u8 face, u8 shiny, u16 *outNarcID, u16 *outChar, u16 *outPal);
++            u16 customNarc = 0, customChar = 0, customPal = 0;
++            if (form != 0 && Vitanum_CustomMon_GetSpriteOverride(species, form, face, shiny, &customNarc, &customChar, &customPal)) {
++                spriteTemplate->narcID = customNarc;
++                spriteTemplate->character = customChar;
++                spriteTemplate->palette = customPal;
++                break;
++            }
++        }
++#endif
          spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__PL_POKEGRA;
          spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0); // ternary must remain to match
-@@ -3005,6 +3061,16 @@ u8 Pokemon_SanitizeFormId(u16 monSpecies, u8 monForm)
+         spriteTemplate->palette = species * 6 + 4 + shiny;
+@@ -3005,6 +3041,17 @@ u8 Pokemon_SanitizeFormId(u16 monSpecies, u8 monForm)
              monForm = 0;
          }
          break;
 +#ifdef SDK_BUILD_VITA
-+    case SPECIES_CELEBI:
-+    case SPECIES_BAGON:
-+    case SPECIES_SHELGON:
-+    case SPECIES_SALAMENCE:
-+        if (monForm > 1) {
-+            monForm = 0;
++    default:
++        if (monForm != 0) {
++            extern u8 Vitanum_CustomMon_MaxForm(u16 species);
++            u8 maxCustomForm = Vitanum_CustomMon_MaxForm(monSpecies);
++            if (monForm > maxCustomForm) {
++                monForm = 0;
++            }
 +        }
 +        break;
 +#endif
      }
  
      return monForm;
-@@ -3139,6 +3205,33 @@ static void BuildPokemonSpriteTemplateDP(PokemonSpriteTemplate *spriteTemplate,
-         }
+@@ -3140,6 +3187,18 @@ static void BuildPokemonSpriteTemplateDP(PokemonSpriteTemplate *spriteTemplate,
          break;
  
-+#ifdef SDK_BUILD_VITA
-+    case SPECIES_CELEBI:
-+        if (form == 1) {
-+            spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__PL_OTHERPOKE;
-+            spriteTemplate->character = 900 + (face / 2);
-+            spriteTemplate->palette = 902 + shiny;
-+        } else {
-+            spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__POKEGRA;
-+            spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0);
-+            spriteTemplate->palette = species * 6 + 4 + shiny;
-+        }
-+        break;
-+
-+    case SPECIES_BAGON:
-+    case SPECIES_SHELGON:
-+    case SPECIES_SALAMENCE:
-+        spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__POKEGRA;
-+        spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0);
-+        if (form == 1) {
-+            int basePal = (species == SPECIES_BAGON) ? 3100 : (species == SPECIES_SHELGON) ? 3102 : 3104;
-+            spriteTemplate->palette = basePal + shiny;
-+        } else {
-+            spriteTemplate->palette = species * 6 + 4 + shiny;
-+        }
-+        break;
-+#endif
-+
      default:
++#ifdef SDK_BUILD_VITA
++        {
++            extern int Vitanum_CustomMon_GetSpriteOverride(u16 species, u8 form, u8 face, u8 shiny, u16 *outNarcID, u16 *outChar, u16 *outPal);
++            u16 customNarc = 0, customChar = 0, customPal = 0;
++            if (form != 0 && Vitanum_CustomMon_GetSpriteOverride(species, form, face, shiny, &customNarc, &customChar, &customPal)) {
++                spriteTemplate->narcID = customNarc;
++                spriteTemplate->character = customChar;
++                spriteTemplate->palette = customPal;
++                break;
++            }
++        }
++#endif
          spriteTemplate->narcID = NARC_INDEX_POKETOOL__POKEGRA__POKEGRA;
          spriteTemplate->character = species * 6 + face + (gender != GENDER_FEMALE ? 1 : 0);
-@@ -3716,6 +3809,24 @@ u16 Pokemon_GetEvolutionTargetSpecies(Party *party, Pokemon *mon, u8 evoClass, u
+         spriteTemplate->palette = species * 6 + 4 + shiny;
+@@ -3716,6 +3775,24 @@ u16 Pokemon_GetEvolutionTargetSpecies(Party *party, Pokemon *mon, u8 evoClass, u
                      *evoTypeResult = EVO_LEVEL_ICE_ROCK;
                  }
                  break;
@@ -1426,24 +1406,82 @@ index 66d291b..d25c12f 100644
              }
  
              if (targetSpecies) {
-@@ -4805,6 +4916,12 @@ static void SpeciesData_LoadSpecies(int monSpecies, SpeciesData *speciesData)
+@@ -4928,6 +5005,15 @@ static void *BoxPokemon_GetDataBlock(BoxPokemon *boxMon, u32 personality, enum P
  
- static void SpeciesData_LoadForm(int monSpecies, int monForm, SpeciesData *speciesData)
+ static int Pokemon_GetFormNarcIndex(int monSpecies, int monForm)
  {
 +#ifdef SDK_BUILD_VITA
-+    if (monSpecies == SPECIES_CELEBI && monForm == 1) {
-+        NARC_ReadWholeMemberByIndexPair(speciesData, NARC_INDEX_POKETOOL__PERSONAL__PL_PERSONAL, 905);
-+        return;
++    if (monForm != 0) {
++        extern int Vitanum_CustomMon_GetPersonalIndex(int species, int form);
++        int customPersonal = Vitanum_CustomMon_GetPersonalIndex(monSpecies, monForm);
++        if (customPersonal > 0) {
++            return customPersonal;
++        }
 +    }
 +#endif
-     monSpecies = Pokemon_GetFormNarcIndex(monSpecies, monForm);
-     NARC_ReadWholeMemberByIndexPair(speciesData, NARC_INDEX_POKETOOL__PERSONAL__PL_PERSONAL, monSpecies);
- }
+     // TODO enum values?
+     switch (monSpecies) {
+     case SPECIES_DEOXYS:
 diff --git a/src/scrcmd.c b/src/scrcmd.c
-index 4a1afd7..1952b01 100644
+index 4a1afd7..75fd4f4 100644
 --- a/src/scrcmd.c
 +++ b/src/scrcmd.c
-@@ -6400,6 +6400,14 @@ static BOOL ScrCmd_GetUndergroundTalkCounter(ScriptContext *ctx)
+@@ -1405,9 +1405,18 @@ static BOOL ScrCmd_WaitABPress(ScriptContext *ctx)
+     return TRUE;
+ }
+ 
++#ifdef SDK_BUILD_VITA
++extern int Vitanum_DialogueTapPressed(void);
++#endif
++
+ static BOOL ScriptContext_CheckABPress(ScriptContext *ctx)
+ {
+     // this doesn't match using == TRUE or leaving off a comparison entirely
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_DialogueTapPressed()) {
++        return TRUE;
++    }
++#endif
+     return (gSystem.pressedKeys & (PAD_BUTTON_A | PAD_BUTTON_B)) != FALSE;
+ }
+ 
+@@ -1423,6 +1432,11 @@ static BOOL ScriptContext_DecrementABPressTimer(ScriptContext *ctx)
+     if (gSystem.pressedKeys & (PAD_BUTTON_A | PAD_BUTTON_B)) {
+         return TRUE;
+     }
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_DialogueTapPressed()) {
++        return TRUE;
++    }
++#endif
+ 
+     ctx->data[0]--;
+ 
+@@ -1440,6 +1454,11 @@ static BOOL ScriptContext_CheckABXPadPress(ScriptContext *ctx)
+     if (gSystem.pressedKeys & (PAD_BUTTON_A | PAD_BUTTON_B)) {
+         return TRUE;
+     }
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_DialogueTapPressed()) {
++        return TRUE;
++    }
++#endif
+ 
+     if (gSystem.pressedKeys & PAD_KEY_UP) {
+         PlayerAvatar_TryFace(ctx->fieldSystem->playerAvatar, DIR_NORTH);
+@@ -1470,6 +1489,11 @@ static BOOL ScriptContext_CheckABPadPress(ScriptContext *ctx)
+     if (gSystem.pressedKeys & (PAD_BUTTON_A | PAD_BUTTON_B)) {
+         return TRUE;
+     }
++#ifdef SDK_BUILD_VITA
++    if (Vitanum_DialogueTapPressed()) {
++        return TRUE;
++    }
++#endif
+     return (gSystem.pressedKeys & PAD_KEY) != FALSE;
+ }
+ 
+@@ -6400,6 +6424,14 @@ static BOOL ScrCmd_GetUndergroundTalkCounter(ScriptContext *ctx)
      VarsFlags *varsFlags = SaveData_GetVarsFlags(ctx->fieldSystem->saveData);
      u16 *destVar = ScriptContext_GetVarPointer(ctx);
      *destVar = SystemVars_GetUndergroundTalkCounter(varsFlags);

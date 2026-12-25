@@ -19,7 +19,7 @@ index a851a397ee8735d8a764eac45c8c12da626a0fbc..035ddc2a451ec4438f31e3d566f1ad9d
  } UnkStruct_ov76_0223BF74;
  
 diff --git a/src/applications/bag/main.c b/src/applications/bag/main.c
-index 8baa1d736135e43bdbf7c87176b909ed974e108d..e150505cb915cc221dc4b457f97cf7b6b8491a83 100644
+index 8baa1d7..4ea01b7 100644
 --- a/src/applications/bag/main.c
 +++ b/src/applications/bag/main.c
 @@ -1,3 +1,5 @@
@@ -112,7 +112,57 @@ index 8baa1d736135e43bdbf7c87176b909ed974e108d..e150505cb915cc221dc4b457f97cf7b6
  
      BagUI_FreeSprites(controller);
      FreeItemListMenu(controller);
-@@ -2241,6 +2263,9 @@ const u32 BagApplication_GetItemActionFunc(enum ItemAction action)
+@@ -1390,10 +1412,22 @@ static u8 ProcessItemListMenuInput(BagController *interface)
+     }
+ 
+     #ifdef SDK_BUILD_ARM
+-    u32 selectedItem = ListMenu_ProcessInput(interface->itemList);
++    u32 selectedItem;
+     #else
+-    u64 selectedItem = ListMenu_ProcessInput(interface->itemList);
++    u64 selectedItem;
++    #endif
++    #ifdef SDK_BUILD_VITA
++    BOOL wrapped = FALSE;
++    if (JOY_NEW(PAD_KEY_UP)) {
++        wrapped = ListMenu_TryWrapVertical(interface->itemList, FALSE);
++    } else if (JOY_NEW(PAD_KEY_DOWN)) {
++        wrapped = ListMenu_TryWrapVertical(interface->itemList, TRUE);
++    }
++    if (wrapped) {
++        selectedItem = MENU_NOTHING_CHOSEN;
++    } else
+     #endif
++    selectedItem = ListMenu_ProcessInput(interface->itemList);
+     u16 newCursorScroll, newCursorPos;
+     ListMenu_GetListAndCursorPos(interface->itemList, &newCursorScroll, &newCursorPos);
+ 
+@@ -2002,10 +2036,22 @@ static u8 ProcessItemListInput_MovingItem(BagController *controller)
+     }
+ 
+     #ifdef SDK_BUILD_ARM
+-    u32 selectedItem = ListMenu_ProcessInput(controller->itemList);
++    u32 selectedItem;
+     #else
+-    u64 selectedItem = ListMenu_ProcessInput(controller->itemList);
++    u64 selectedItem;
+     #endif
++    #ifdef SDK_BUILD_VITA
++    BOOL wrapped = FALSE;
++    if (JOY_NEW(PAD_KEY_UP)) {
++        wrapped = ListMenu_TryWrapVertical(controller->itemList, FALSE);
++    } else if (JOY_NEW(PAD_KEY_DOWN)) {
++        wrapped = ListMenu_TryWrapVertical(controller->itemList, TRUE);
++    }
++    if (wrapped) {
++        selectedItem = MENU_NOTHING_CHOSEN;
++    } else
++    #endif
++    selectedItem = ListMenu_ProcessInput(controller->itemList);
+     u16 cursorScroll, cursorPos;
+     ListMenu_GetListAndCursorPos(controller->itemList, &cursorScroll, &cursorPos);
+ 
+@@ -2241,6 +2287,9 @@ const u32 BagApplication_GetItemActionFunc(enum ItemAction action)
  const u64 BagApplication_GetItemActionFunc(enum ItemAction action)
  #endif
  {
