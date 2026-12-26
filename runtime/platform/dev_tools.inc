@@ -508,7 +508,8 @@ int Vitanum_DevToolsInput(unsigned buttons) {
 void Vitanum_DevToolsFieldTick(void *save) {
     Vitanum_DevToolsBindSave(save);
     PoketchSystem *poketch=FieldSystem_GetPoketchSystem();
-    Vitanum_PoketchOverlayAvailable(poketch && (poketch->systemState==POKETCH_SYSTEM_UPDATE || poketch->systemState==POKETCH_SYSTEM_CHANGE_APP) && !PoketechSystem_IsRunningTask(poketch));
+    const int poketchUnlocked = (save && Poketch_IsEnabled(SaveData_GetPoketch(save))) ? 1 : 0;
+    Vitanum_PoketchOverlayAvailable(poketchUnlocked && poketch && (poketch->systemState==POKETCH_SYSTEM_UPDATE || poketch->systemState==POKETCH_SYSTEM_CHANGE_APP) && !PoketechSystem_IsRunningTask(poketch));
     if (!sDev.hp && !sDev.pp) return;
     Party *party=SaveData_GetParty(save);
     for (int i=0;i<Party_GetCurrentCount(party);++i) {

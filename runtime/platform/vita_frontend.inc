@@ -159,7 +159,6 @@ static void EnsureWideMenuTargets();
 static bool sFocusChatArrows;
 static int sScratchSettledSlot = -1;
 static unsigned sScratchSettledState;
-static bool sPoketchOpenPending;
 static GLuint sPoketchTextures[3],sPoketchFramebuffers[3];static unsigned sPoketchSlot;
 #include "ds_focus_state.inc"
 
@@ -168,11 +167,9 @@ static bool PoketchOverlayContext(){
 }
 extern "C" void Vitanum_PoketchOverlayAvailable(int available){sPoketchAvailable.store(!!available);}
 extern "C" int Vitanum_PoketchOverlayInput(unsigned buttons,int x,int y,int allow,int *dsX,int *dsY){
- // Underground uses L for its own radar and must never start the dev Pokétch grant task.
+ // Underground uses L for its own radar; do not auto-grant Poketch before the player earns it in Jubilife City.
  allow=allow&&!sUndergroundCamera.load();
  bool context=allow&&PoketchOverlayContext();
- if(allow && Vitanum_DevToolsContext()==1 && (buttons&0x200u) && !(sPoketchOverlay.previous&0x200u) && !(buttons&8u) && !context){if(sPoketchOpenPending)sPoketchOpenPending=false;else if(Vitanum_RequestPoketchGrant())sPoketchOpenPending=true;}
- if(sPoketchOpenPending&&context){sPoketchOverlay.from=0;sPoketchOverlay.open=1;sPoketchOverlay.gate=0;sPoketchOverlay.start=SDL_GetTicks();sPoketchOpenPending=false;}
  return VitanumPoketch_Input(&sPoketchOverlay,buttons,x,y,context,SDL_GetTicks(),dsX,dsY);
 }
 static void EnsurePoketchTargets();
