@@ -71,7 +71,7 @@ Spawns interactive NPCs with multi-page dialogue, one-time item gifts, persisten
 
 ```ini
 [npc.twinleaf_guide]
-map = 415                     # MapHeaderID (415 = Twinleaf Town)
+map = 411                     # MapHeaderID (411 = Twinleaf Town)
 x = 110                       # World/map tile X coordinate
 z = 873                       # World/map tile Z coordinate
 dir = down                    # up / down / left / right
@@ -90,7 +90,7 @@ For warp NPCs (portals, guides, ferries), add:
 
 ```ini
 confirm_text = Travel to Jubilife City?
-warp_map = 148                # Destination MapHeaderID
+warp_map = 3                  # Destination MapHeaderID (3 = Jubilife City)
 warp_x = 174
 warp_z = 782
 warp_dir = down
@@ -104,7 +104,7 @@ Spawns single or double trainer battles with full 6-Pokemon competitive specs (s
 
 ```ini
 [trainer.sinnoh_veteran]
-map = 415
+map = 411
 x = 114
 z = 873
 dir = left
@@ -151,7 +151,7 @@ Spawns static overworld Pokemon encounters (legendaries, roaming bosses, or spec
 
 ```ini
 [wild.lake_guardian_echo]
-map = 415
+map = 411
 x = 112
 z = 868
 dir = down
@@ -182,17 +182,17 @@ Overrides map weather, area popup & met-location labels, map BGM, and appends wa
 
 ```ini
 [map.twinleaf_custom]
-map = 415
+map = 411
 weather = 0                   # Vanilla OVERWORLD_WEATHER_* ID (0 = clear, 2 = rain, 14 = fog)
 label = Twinleaf Glade        # Custom area popup & met-location name (max 40 custom labels)
 bgm = assets/glade.ogg        # Optional looping OGG Vorbis
 seamless = 1                  # 1 = keep playing seamlessly across linked maps using same track
 
 [warp.secret_door]
-src_map = 415
+src_map = 411
 src_x = 115
 src_z = 870
-dest_map = 148                # Destination MapHeaderID
+dest_map = 3                  # Destination MapHeaderID (3 = Jubilife City)
 dest_warp = 0                 # Destination warp ID on dest_map
 require_flag = badges:1
 ```
@@ -209,7 +209,7 @@ seq = 1110                    # Vanilla SEQ ID (e.g. SEQ_BA_TRAIN)
 file = assets/my_trainer.ogg
 
 [bgm.twinleaf_theme]
-map = 415
+map = 411
 seamless = 0
 file = assets/my_town.ogg
 ```
@@ -224,7 +224,7 @@ Overrides any text entry in `pl_msg.narc` (or another message NARC) without rebu
 
 ```ini
 [str.custom_sign]
-narc = 75                     # Default: NARC_INDEX_MSGDATA__PL_MSG
+narc = 26                     # Default: NARC_INDEX_MSGDATA__PL_MSG
 bank = 433                    # Message bank ID
 entry = 0                     # Entry index inside bank
 text = Welcome to a modded Sinnoh!
@@ -238,7 +238,7 @@ Replaces any raw NARC member dynamically at runtime (custom `land_data` 3D maps,
 
 ```ini
 [narc.custom_map_chunk]
-narc = 64                     # NARC index (from constants/narc.h)
+narc = 67                     # NARC index (from constants/narc.h; 67 = land_data.narc)
 member = 444                  # Member index inside that NARC
 map = -1                      # -1 = global, or a specific MapHeaderID to scope the override
 file = assets/custom_444.bin
@@ -251,3 +251,49 @@ file = assets/custom_444.bin
 1. Open the in-game **Dev Menu** (`L + Start`) and switch to the **INFO** tab — the `Mods: N` counter displays how many enabled mod packs mounted cleanly on boot.
 2. Check stderr/log output for `[vmod]` lines listing every mounted pack, asset count, and loaded blob.
 3. Load order: later-mounted mods override earlier ones on conflicting `narc_overrides.ini`, `strings.ini`, `maps.ini`, or `bgm.ini` entries.
+
+---
+
+## 4. Quick Reference & Best Practices
+
+### Common Sinnoh `MapHeaderID`s
+
+| Location | `MapHeaderID` | Location | `MapHeaderID` |
+| --- | ---: | --- | ---: |
+| Twinleaf Town | `411` | Solaceon Town | `433` |
+| Sandgem Town | `418` | Celestic Town | `442` |
+| Sandgem Lab | `422` | Canalave City | `33` |
+| Jubilife City | `3` | Snowpoint City | `165` |
+| Jubilife TV 2F | `12` | Sunyshore City | `150` |
+| Oreburgh City | `45` | Lost Tower 1F / 5F | `357` / `361` |
+| Floaroma Town | `426` | Spear Pillar | `220` |
+| Eterna City | `65` | Battle Frontier | `559` |
+| Hearthome City | `86` | Pokemon League | `172` |
+
+### Common NARC Indices (`narc_overrides.ini`)
+
+| NARC Index | Archive | Typical Contents |
+| ---: | --- | --- |
+| `4` | `poketool/pokegra/pl_pokegra.narc` | Battle Pokemon sprites & palettes |
+| `19` | `poketool/icongra/pl_poke_icon.narc` | Party & PC box Pokemon icons |
+| `26` | `msgdata/pl_msg.narc` | Dialogue, item, move, and location text banks |
+| `44` | `fielddata/areadata/area_map_tex/map_tex_set.narc` | 3D map tileset `.nsbtx` texture sets |
+| `60` | `poketool/trgra/trfgra.narc` | Trainer front battle sprites & palettes |
+| `67` | `fielddata/land_data/land_data.narc` | 3D overworld map chunks + collision/BDHC |
+| `81` | `data/mmodel/mmodel.narc` | 32x32 / 64x64 overworld character `.nsbtx` sprites |
+| `112` | `graphic/field_encounteffect.narc` | VS cut-in mugshots & banner palettes |
+
+### Save-Safety & Formatting Guidelines
+
+- **Never touch `platinum.nds` or vanilla `save.bin` layout:** Use `mods_flags.ini` predicates (`set_flag`, `require_flag`, `hide_if_flag`) for all custom progression. If you compile custom C extensions, never pass flag IDs `>= 2912` to `VarsFlags_*Flag` (`NUM_FLAGS` is `2912`; `2912+` overflows into the adjacent `Poketch` save block) — use unused `VAR_UNUSED_0x40FA..0x411F` save variables instead.
+- **Platinum dialogue box width:** Standard `FONT_MESSAGE` boxes fit **2 lines** (`<= ~34` characters per line) without scrolling or clipping.
+- **OGG Vorbis BGM:** Encode at **44,100 Hz stereo** with `LOOPSTART` and `LOOPLENGTH` (in samples) aligned on exact musical barlines, with a short cosine crossfade at the wrap point to prevent clicks.
+
+### Advanced: Custom C Extension Hooks (Source Builds)
+
+Modders compiling their own VPK can plug directly into the public hook layer in [custom_encounters.c](../runtime/platform/custom_encounters.c) without modifying core decomp logic:
+
+- **Custom Pokemon Forms:** Override battle sprites, palettes, icons, base stats/types/abilities, and display names per `(species, form)`.
+- **Custom Key Items:** Override bag item names, descriptions, and `Use` actions (`Vitanum_CustomItem_*`).
+- **Native Poke Mart Shops:** Launch Platinum's built-in shop UI from any custom `FieldTask` via `Shop_Start(task, fieldSystem, itemArray, MART_TYPE_NORMAL, FALSE)`.
+- **Example Templates:** Ready-to-edit templates for every supported INI manifest live in [docs/example_mod/](example_mod/).
