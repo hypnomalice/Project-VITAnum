@@ -181,6 +181,9 @@ int Vitanum_DistWorld_LaunchReturnToTurnback(FieldSystem *fieldSystem) { (void)f
 void Vitanum_LaunchDistWorldAizenWarpFromField(FieldSystem *fieldSystem) { (void)fieldSystem; }
 int Vitanum_CustomMon_WriteName(String *dst, int species, int form, int withArticle) { (void)dst; (void)species; (void)form; (void)withArticle; return 0; }
 int Vitanum_CustomMon_WriteShortName(String *dst, BoxPokemon *boxMon) { (void)dst; (void)boxMon; return 0; }
+int Vitanum_CustomKeyItem_CanUse(u16 item) { (void)item; return 0; }
+int Vitanum_CustomKeyItem_UseInBag(SaveData *saveData, u16 item, String *outMsg) { (void)saveData; (void)item; (void)outMsg; return 0; }
+int Vitanum_CustomKeyItem_UseInField(FieldSystem *fieldSystem, u16 item) { (void)fieldSystem; (void)item; return 0; }
 
 /* Official Platinum VS Dialogue Portraits (vanilla QoL feature). */
 #include "dialogue_portrait.inc"

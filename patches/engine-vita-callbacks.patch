@@ -1,5 +1,5 @@
 diff --git a/include/overlay076/struct_ov76_0223BF74.h b/include/overlay076/struct_ov76_0223BF74.h
-index a851a397ee8735d8a764eac45c8c12da626a0fbc..035ddc2a451ec4438f31e3d566f1ad9d85f3fe3d 100644
+index a851a39..035ddc2 100644
 --- a/include/overlay076/struct_ov76_0223BF74.h
 +++ b/include/overlay076/struct_ov76_0223BF74.h
 @@ -1,12 +1,14 @@
@@ -19,7 +19,7 @@ index a851a397ee8735d8a764eac45c8c12da626a0fbc..035ddc2a451ec4438f31e3d566f1ad9d
  } UnkStruct_ov76_0223BF74;
  
 diff --git a/src/applications/bag/main.c b/src/applications/bag/main.c
-index 8baa1d7..4ea01b7 100644
+index 8baa1d7..c6690e9 100644
 --- a/src/applications/bag/main.c
 +++ b/src/applications/bag/main.c
 @@ -1,3 +1,5 @@
@@ -162,7 +162,44 @@ index 8baa1d7..4ea01b7 100644
      u16 cursorScroll, cursorPos;
      ListMenu_GetListAndCursorPos(controller->itemList, &cursorScroll, &cursorPos);
  
-@@ -2241,6 +2287,9 @@ const u32 BagApplication_GetItemActionFunc(enum ItemAction action)
+@@ -2127,7 +2173,9 @@ static void MakeItemActionsMenu(BagController *controller)
+                 itemActionsIdx++;
+             }
+         } else {
+-            if (Item_Get(itemData, ITEM_PARAM_FIELD_USE_FUNC) != ITEM_USE_FUNC_NONE) {
++            extern int Vitanum_CustomKeyItem_CanUse(u16 item);
++            if (Item_Get(itemData, ITEM_PARAM_FIELD_USE_FUNC) != ITEM_USE_FUNC_NONE
++                || Vitanum_CustomKeyItem_CanUse(controller->bagCtx->selectedItem)) {
+                 if (controller->bagCtx->selectedItem == ITEM_BICYCLE && controller->bagCtx->isCycling == TRUE) {
+                     itemActions[itemActionsIdx] = ITEM_ACTION_WALK;
+                 } else if (controller->bagCtx->accessiblePockets[controller->bagCtx->currPocketIdx].pocketType == POCKET_MAIL) {
+@@ -2152,14 +2200,18 @@ static void MakeItemActionsMenu(BagController *controller)
+                 itemActionsIdx++;
+             }
+         }
+-        if (Item_Get(itemData, ITEM_PARAM_CAN_REGISTER)) {
+-            if (Bag_GetRegisteredItem(controller->bag) == controller->bagCtx->selectedItem) {
+-                itemActions[itemActionsIdx] = ITEM_ACTION_DESELECT;
+-            } else {
+-                itemActions[itemActionsIdx] = ITEM_ACTION_REGISTER;
+-            }
++        {
++            extern int Vitanum_CustomKeyItem_CanUse(u16 item);
++            if (Item_Get(itemData, ITEM_PARAM_CAN_REGISTER)
++                || Vitanum_CustomKeyItem_CanUse(controller->bagCtx->selectedItem)) {
++                if (Bag_GetRegisteredItem(controller->bag) == controller->bagCtx->selectedItem) {
++                    itemActions[itemActionsIdx] = ITEM_ACTION_DESELECT;
++                } else {
++                    itemActions[itemActionsIdx] = ITEM_ACTION_REGISTER;
++                }
+ 
+-            itemActionsIdx++;
++                itemActionsIdx++;
++            }
+         }
+     } else if (controller->bagCtx->mode == BAG_MODE_POFFIN_SINGLEPLAYER
+         || controller->bagCtx->mode == BAG_MODE_POFFIN_MULTIPLAYER) {
+@@ -2241,6 +2293,9 @@ const u32 BagApplication_GetItemActionFunc(enum ItemAction action)
  const u64 BagApplication_GetItemActionFunc(enum ItemAction action)
  #endif
  {
@@ -172,8 +209,25 @@ index 8baa1d7..4ea01b7 100644
      return sItemActionFuncs[action];
  }
  
+@@ -2297,6 +2352,16 @@ static int HandleItemUsed(BagController *interface)
+         return BAG_APP_STATE_RUN_ITEM_USE_TASK;
+     }
+ 
++    {
++        extern int Vitanum_CustomKeyItem_UseInBag(SaveData *saveData, u16 item, String *outMsg);
++        if (Vitanum_CustomKeyItem_UseInBag(interface->bagCtx->saveData, interface->bagCtx->selectedItem, interface->stringBuffer)) {
++            Window_FillTilemap(&interface->windows[BAG_UI_WINDOW_MSG_BOX_WIDE], 15);
++            Window_DrawMessageBoxWithScrollCursor(&interface->windows[BAG_UI_WINDOW_MSG_BOX_WIDE], FALSE, BASE_TILE_MSG_BOX_FRAME, 12);
++            interface->msgBoxPrinterID = BagUI_PrintStrBufferToWideMsgBox(interface);
++            return BAG_APP_STATE_SHOWING_ITEM_USE_MSG;
++        }
++    }
++
+     if (BagContext_FormatUsageMessage(interface->bagCtx->saveData, interface->stringBuffer, interface->bagCtx->selectedItem, HEAP_ID_BAG) == TRUE) {
+         Window_FillTilemap(&interface->windows[BAG_UI_WINDOW_MSG_BOX_WIDE], 15);
+         Window_DrawMessageBoxWithScrollCursor(&interface->windows[BAG_UI_WINDOW_MSG_BOX_WIDE], FALSE, BASE_TILE_MSG_BOX_FRAME, 12);
 diff --git a/src/overlay076/ov76_0223D338.c b/src/overlay076/ov76_0223D338.c
-index e039c07f6fa749c1a303cf42a9eeaa80046babfd..64757033a1b8f2e1ffbcb343cd196978342b07d8 100644
+index e039c07..6475703 100644
 --- a/src/overlay076/ov76_0223D338.c
 +++ b/src/overlay076/ov76_0223D338.c
 @@ -1,3 +1,5 @@
@@ -359,7 +413,7 @@ index e039c07f6fa749c1a303cf42a9eeaa80046babfd..64757033a1b8f2e1ffbcb343cd196978
              ov76_0223CA30(&param0->unk_D4.unk_18[0], 0xFFFF);
              break;
 diff --git a/src/underground/menus.c b/src/underground/menus.c
-index c3d56c28ce5b9911380b446167ead9d6ec585f3e..5c182304c30dde21667d1147f93af00ad2863f3f 100644
+index c3d56c2..5c18230 100644
 --- a/src/underground/menus.c
 +++ b/src/underground/menus.c
 @@ -1,3 +1,5 @@
@@ -399,7 +453,7 @@ index c3d56c28ce5b9911380b446167ead9d6ec585f3e..5c182304c30dde21667d1147f93af00a
  };
  // clang-format on
 diff --git a/src/underground/player_talk.c b/src/underground/player_talk.c
-index e02f512e13086241d1c8c9e6e5f58b9c8a8c1aa7..2849191d8ce47e2c2254c3e12518f70fe2f6283e 100644
+index e02f512..2849191 100644
 --- a/src/underground/player_talk.c
 +++ b/src/underground/player_talk.c
 @@ -1,3 +1,5 @@

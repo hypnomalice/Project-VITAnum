@@ -260,6 +260,24 @@ index 04973c9..f138451 100644
  }
  
  void FieldMessage_ClearWindow(Window *window)
+diff --git a/src/item_use_functions.c b/src/item_use_functions.c
+index b3e6d06..e1c504b 100644
+--- a/src/item_use_functions.c
++++ b/src/item_use_functions.c
+@@ -1119,6 +1119,13 @@ static BOOL UseFieldItem(FieldSystem *fieldSystem, u16 item)
+         return FALSE;
+     }
+ 
++    {
++        extern int Vitanum_CustomKeyItem_UseInField(FieldSystem *fieldSystem, u16 item);
++        if (Vitanum_CustomKeyItem_UseInField(fieldSystem, item)) {
++            return TRUE;
++        }
++    }
++
+     itemUseFuncIdx = (u16)Item_LoadParam(item, ITEM_PARAM_FIELD_USE_FUNC, HEAP_ID_FIELD2);
+     checkUse = (ItemCheckUseFunc)ItemUseFunction_Get(ITEM_FUNC_CHECK_CAN_USE, itemUseFuncIdx);
+     useInField = (ItemFieldUseFunc)ItemUseFunction_Get(ITEM_FUNC_USE_IN_FIELD, itemUseFuncIdx);
 diff --git a/src/map_header.c b/src/map_header.c
 index dfc794b..d464132 100644
 --- a/src/map_header.c
@@ -742,10 +760,18 @@ index 5d476c7..bbc509f 100644
  
  static void SoundSystem_UpdateState()
 diff --git a/src/string_template.c b/src/string_template.c
-index efcb23b..4d21dfb 100644
+index efcb23b..9049eda 100644
 --- a/src/string_template.c
 +++ b/src/string_template.c
-@@ -172,8 +172,18 @@ void StringTemplate_SetCounterpartName(StringTemplate *template, u32 idx, const
+@@ -10,6 +10,7 @@
+ #include "generated/abilities.h"
+ #include "generated/genders.h"
+ #include "generated/moves.h"
++#include "generated/trainer_classes.h"
+ 
+ #include "struct_defs/trainer.h"
+ 
+@@ -172,8 +173,18 @@ void StringTemplate_SetCounterpartName(StringTemplate *template, u32 idx, const
  
  void StringTemplate_SetSpeciesName(StringTemplate *template, u32 idx, BoxPokemon *boxMon)
  {
@@ -765,7 +791,7 @@ index efcb23b..4d21dfb 100644
  
      MessageLoader_GetString(loader, species, template->templateBuf);
      SetStringTemplateArg(template, idx, template->templateBuf, NULL);
-@@ -182,6 +192,17 @@ void StringTemplate_SetSpeciesName(StringTemplate *template, u32 idx, BoxPokemon
+@@ -182,6 +193,17 @@ void StringTemplate_SetSpeciesName(StringTemplate *template, u32 idx, BoxPokemon
  
  void StringTemplate_SetSpeciesNameWithArticle(StringTemplate *template, u32 idx, BoxPokemon *boxMon)
  {
@@ -783,7 +809,7 @@ index efcb23b..4d21dfb 100644
      StringTemplate_SetSpeciesNameWithArticleByID(template, idx, BoxPokemon_GetValue(boxMon, MON_DATA_SPECIES, NULL));
  }
  
-@@ -289,6 +310,15 @@ void StringTemplate_SetFlavorName(StringTemplate *template, u32 idx, u32 flavor)
+@@ -289,6 +311,15 @@ void StringTemplate_SetFlavorName(StringTemplate *template, u32 idx, u32 flavor)
  
  void StringTemplate_SetLocationName(StringTemplate *template, u32 idx, u32 location)
  {
@@ -799,13 +825,16 @@ index efcb23b..4d21dfb 100644
      MessageLoader *loader = InitMessageLoader(TEXT_BANK_LOCATION_NAMES, template->heapID);
  
      if (loader) {
-@@ -321,6 +351,13 @@ void StringTemplate_SetTrainerClassNameWithArticle(StringTemplate *template, u32
+@@ -321,6 +352,16 @@ void StringTemplate_SetTrainerClassNameWithArticle(StringTemplate *template, u32
  
  void StringTemplate_SetTrainerClassNameBattle(StringTemplate *template, u32 idx, Trainer *trainer)
  {
 +#ifdef SDK_BUILD_VITA
 +    extern int Vitanum_CustomBattle_ClassNameOverride(String *dst);
-+    if (Vitanum_CustomBattle_ClassNameOverride(template->templateBuf)) {
++    if (trainer
++        && trainer->header.trainerType != TRAINER_CLASS_PLAYER_MALE
++        && trainer->header.trainerType != TRAINER_CLASS_PLAYER_FEMALE
++        && Vitanum_CustomBattle_ClassNameOverride(template->templateBuf)) {
 +        SetStringTemplateArg(template, idx, template->templateBuf, NULL);
 +        return;
 +    }
@@ -813,13 +842,13 @@ index efcb23b..4d21dfb 100644
      MessageLoader *loader = InitMessageLoader(TEXT_BANK_TRAINER_CLASS_NAMES, template->heapID);
  
      if (loader) {
-@@ -332,6 +369,13 @@ void StringTemplate_SetTrainerClassNameBattle(StringTemplate *template, u32 idx,
+@@ -332,6 +373,13 @@ void StringTemplate_SetTrainerClassNameBattle(StringTemplate *template, u32 idx,
  
  void StringTemplate_SetTrainerName(StringTemplate *template, u32 idx, u32 trainerID)
  {
 +#ifdef SDK_BUILD_VITA
 +    extern int Vitanum_CustomBattle_TrainerNameOverride(String *dst);
-+    if (Vitanum_CustomBattle_TrainerNameOverride(template->templateBuf)) {
++    if (trainerID != 0 && Vitanum_CustomBattle_TrainerNameOverride(template->templateBuf)) {
 +        SetStringTemplateArg(template, idx, template->templateBuf, NULL);
 +        return;
 +    }
@@ -827,13 +856,16 @@ index efcb23b..4d21dfb 100644
      SetArgFromArchive(template, idx, trainerID, TEXT_BANK_NPC_TRAINER_NAMES);
  }
  
-@@ -342,6 +386,13 @@ void StringTemplate_SetFrontierTrainerName(StringTemplate *template, u32 idx, u3
+@@ -342,6 +390,16 @@ void StringTemplate_SetFrontierTrainerName(StringTemplate *template, u32 idx, u3
  
  void StringTemplate_SetTrainerNameBattle(StringTemplate *template, u32 idx, Trainer *trainer)
  {
 +#ifdef SDK_BUILD_VITA
 +    extern int Vitanum_CustomBattle_TrainerNameOverride(String *dst);
-+    if (Vitanum_CustomBattle_TrainerNameOverride(template->templateBuf)) {
++    if (trainer
++        && trainer->header.trainerType != TRAINER_CLASS_PLAYER_MALE
++        && trainer->header.trainerType != TRAINER_CLASS_PLAYER_FEMALE
++        && Vitanum_CustomBattle_TrainerNameOverride(template->templateBuf)) {
 +        SetStringTemplateArg(template, idx, template->templateBuf, NULL);
 +        return;
 +    }
@@ -841,7 +873,7 @@ index efcb23b..4d21dfb 100644
      String_CopyChars(template->templateBuf, trainer->name);
      SetStringTemplateArg(template, idx, template->templateBuf, NULL);
  }
-@@ -469,6 +520,15 @@ void StringTemplate_SetBallSealNamePlural(StringTemplate *template, u32 idx, u32
+@@ -469,6 +527,15 @@ void StringTemplate_SetBallSealNamePlural(StringTemplate *template, u32 idx, u32
  
  void StringTemplate_SetMetLocationName(StringTemplate *template, u32 idx, u32 location)
  {
