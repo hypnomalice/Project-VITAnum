@@ -148,9 +148,9 @@ static void devRoomReadReturn(void){
  if(!sDevRoomHaveReturn){Location_Set(&sDevRoomReturn,MAP_HEADER_SANDGEM_TOWN_POKECENTER_1F,0,8,12,FACE_UP);sDevRoomHaveReturn=1;}
 }
 const Location *Vitanum_DevRoomContinue(void *ptr){
- extern const Location *Vitanum_ZeroDemoContinue(void *field);
- const Location *zeroDemo=Vitanum_ZeroDemoContinue(ptr);
- if(zeroDemo)return zeroDemo;
+ extern const Location *Vitanum_CaptureDemoContinue(void *field);
+ const Location *demoLoc=Vitanum_CaptureDemoContinue(ptr);
+ if(demoLoc)return demoLoc;
  FieldSystem *f=ptr;if(!f||sDevRoomBootChecked)return NULL;sDevRoomBootChecked=1;
  FILE *flag=fopen("dev-room-next-load.enabled","rb");int enabled=flag!=NULL;if(flag)fclose(flag);
  if(!enabled&&f->location->mapHeaderID!=DEV_ROOM_MAP)return NULL;
@@ -222,7 +222,7 @@ void Vitanum_DevRoomMapExit(void *ptr){
 static void devRoomTeleportTick(FieldSystem *f);
 static void DevTestLaunchPending(FieldSystem *f);
 void Vitanum_DevRoomFieldTick(void *ptr){
- FieldSystem *f=ptr;extern void Vitanum_ZeroDemoFieldTick(void *field);extern void Vitanum_EmeraldRealmFieldTick(void *field);Vitanum_ZeroDemoFieldTick(f);Vitanum_EmeraldRealmFieldTick(f);DevTestLaunchPending(f);devRoomTeleportTick(f);Vitanum_DevMenuFieldTick(f);if(!devRoomMap(f)||!f->runningFieldMap||!f->fieldEffMan||sDevRoomGrassOwner==f->fieldEffMan)return;
+ FieldSystem *f=ptr;extern void Vitanum_CaptureDemoFieldTick(void *field);extern void Vitanum_Ext_FieldTick(void *field);Vitanum_CaptureDemoFieldTick(f);Vitanum_Ext_FieldTick(f);DevTestLaunchPending(f);devRoomTeleportTick(f);Vitanum_DevMenuFieldTick(f);if(!devRoomMap(f)||!f->runningFieldMap||!f->fieldEffMan||sDevRoomGrassOwner==f->fieldEffMan)return;
  if(!FieldEffectManager_HasRenderer(f->fieldEffMan,19))FieldEffectManager_InitRenderer(f->fieldEffMan,19);
  devCrackInit();sDevRoomGrassOwner=f->fieldEffMan;
  for(unsigned i=0;i<16;++i){VecFx32 pos={(6+(int)i%4)*16*FX32_ONE+8*FX32_ONE,0,(11+(int)i/4)*16*FX32_ONE+18*FX32_ONE};sDevRoomGrass[i]=ov5_021DF84C(f->fieldEffMan,0,&pos);if(sDevRoomGrass[i])Billboard_SetFrameNum(sDevRoomGrass[i],12*FX32_ONE);}

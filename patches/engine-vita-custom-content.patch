@@ -101,7 +101,7 @@ index 8a00538..1aa4c47 100644
              // If there is no valid battler, pick the first one in party order.
              if (battleCtx->aiSwitchedPartySlot[battler] == 6) {
 diff --git a/src/clear_game.c b/src/clear_game.c
-index 1bce3a9..6815a06 100644
+index 1bce3a9..1054859 100644
 --- a/src/clear_game.c
 +++ b/src/clear_game.c
 @@ -160,6 +160,12 @@ static BOOL FieldTask_DoClearGameSequence(FieldTask *task)
@@ -109,8 +109,8 @@ index 1bce3a9..6815a06 100644
              Heap_Free(clearGameStruct);
              Heap_Destroy(HEAP_ID_FIELD1);
 +#ifdef SDK_BUILD_VITA
-+            extern int Vitanum_TryStartAccordPostCredits(FieldTask *task, int fromRunningField);
-+            if (Vitanum_TryStartAccordPostCredits(task, 0)) {
++            extern int Vitanum_Ext_TryStartPostCredits(FieldTask *task, int fromRunningField);
++            if (Vitanum_Ext_TryStartPostCredits(task, 0)) {
 +                return FALSE;
 +            }
 +#endif

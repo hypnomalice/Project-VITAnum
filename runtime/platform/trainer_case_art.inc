@@ -6,20 +6,20 @@ static uint32_t sTrainerCover[VITANUM_CASE_DS_W*VITANUM_CASE_DS_H];
 static uint32_t sTrainerOpenLid[VITANUM_CASE_DS_W*VITANUM_CASE_LID_H];
 static uint32_t sTrainerButton[VITANUM_CASE_BUTTON_W*VITANUM_CASE_BUTTON_H];
 
-static uint32_t sRecTrayBase[VITANUM_CASE_DS_W*VITANUM_CASE_DS_H];
-static uint32_t sRecTray[VITANUM_CASE_DS_W*VITANUM_CASE_DS_H];
-static uint32_t sRecCover[VITANUM_CASE_DS_W*VITANUM_CASE_DS_H];
-static uint32_t sRecOpenLidBase[VITANUM_CASE_DS_W*VITANUM_CASE_LID_H];
-static uint32_t sRecOpenLid[VITANUM_CASE_DS_W*VITANUM_CASE_LID_H];
-static uint32_t sRecordersButton[VITANUM_CASE_BUTTON_W*VITANUM_CASE_BUTTON_H];
-static unsigned sRecArtRev;
+static uint32_t sExtraTrayBase[VITANUM_CASE_DS_W*VITANUM_CASE_DS_H];
+static uint32_t sExtraTray[VITANUM_CASE_DS_W*VITANUM_CASE_DS_H];
+static uint32_t sExtraCover[VITANUM_CASE_DS_W*VITANUM_CASE_DS_H];
+static uint32_t sExtraOpenLidBase[VITANUM_CASE_DS_W*VITANUM_CASE_LID_H];
+static uint32_t sExtraOpenLid[VITANUM_CASE_DS_W*VITANUM_CASE_LID_H];
+static uint32_t sExtraCaseButton[VITANUM_CASE_BUTTON_W*VITANUM_CASE_BUTTON_H];
+static unsigned sExtraArtRev;
 static bool sTrainerArtReady;
 
 const VitanumTrainerCaseArt *Vitanum_TrainerCaseTextures(void)
 {
     static const VitanumTrainerCaseArt art = {
         sTrainerTray, sTrainerCover, sTrainerOpenLid, sTrainerButton,
-        sRecTray, sRecCover, sRecOpenLid, sRecordersButton
+        sExtraTray, sExtraCover, sExtraOpenLid, sExtraCaseButton
     };
     return &art;
 }
@@ -46,7 +46,7 @@ static uint32_t TrainerFrontShade(uint32_t pixel)
 
 /* Restyle Platinum's native badge case into a matte ivory-white textured secondary casing
  * with crisp jet-black accents while preserving Platinum's bevels, corners, and hinge geometry. */
-static uint32_t RecorderCaseMatte(uint32_t pixel, int x, int y)
+static uint32_t ExtraCaseMatte(uint32_t pixel, int x, int y)
 {
     if (!pixel) return 0;
     const unsigned r = pixel & 255u;
@@ -96,18 +96,18 @@ static void DrawCaseButtonLabel(uint32_t *buf, const charcode_t *label, unsigned
     }
 }
 
-/* Bottom-up pixel setter for sRecOpenLid (256x55) and sRecTray (256x168) */
+/* Bottom-up pixel setter for sExtraOpenLid (256x55) and sExtraTray (256x168) */
 static inline void PutLidPx(int x, int y, uint32_t col)
 {
     if (x >= 0 && x < VITANUM_CASE_DS_W && y >= 0 && y < VITANUM_CASE_LID_H) {
-        sRecOpenLid[(VITANUM_CASE_LID_H - 1 - y) * VITANUM_CASE_DS_W + x] = col;
+        sExtraOpenLid[(VITANUM_CASE_LID_H - 1 - y) * VITANUM_CASE_DS_W + x] = col;
     }
 }
 
 static inline void PutTrayPx(int x, int y, uint32_t col)
 {
     if (x >= 0 && x < VITANUM_CASE_DS_W && y >= 0 && y < VITANUM_CASE_DS_H) {
-        sRecTray[(VITANUM_CASE_DS_H - 1 - y) * VITANUM_CASE_DS_W + x] = col;
+        sExtraTray[(VITANUM_CASE_DS_H - 1 - y) * VITANUM_CASE_DS_W + x] = col;
     }
 }
 
@@ -125,12 +125,10 @@ static void FillLidRect(int x0, int y0, int w, int h, uint32_t col)
             PutLidPx(x, y, col);
 }
 
-/* Blit one of the 8 pre-baked 24x24 face-focused portraits (matching vanilla Sinnoh Gym Leader
- * framing — tight face close-up, rounded corners, soft pastel theme backdrop, zero cutoff!)
- * from common/recorders_case_icons.bin (RCIC v1). */
-static void DrawRecorderLidPortrait(int slot, int unlocked)
+/* Blit one of up to 8 optional 24x24 portraits provided by an extension icon pack. */
+static void DrawExtraCaseLidPortrait(int slot, int unlocked)
 {
-    extern int Vitanum_CustomEnc_GetRecorderIcons(const u8 **outData, u32 *outSize);
+    extern int Vitanum_CustomEnc_GetExtraCaseIcons(const u8 **outData, u32 *outSize);
     const int fx = 10 + slot * 30;
     const int fy = 19;
     const int fw = 26, fh = 26;
@@ -155,7 +153,7 @@ static void DrawRecorderLidPortrait(int slot, int unlocked)
     u32 blobSize = 0;
     const u32 hdrSize = 28u;
     const u32 portBytes = 24u * 24u * 4u;
-    if (slot >= 0 && slot < 8 && Vitanum_CustomEnc_GetRecorderIcons(&blob, &blobSize)
+    if (slot >= 0 && slot < 8 && Vitanum_CustomEnc_GetExtraCaseIcons(&blob, &blobSize)
         && blobSize >= hdrSize + 16u * portBytes
         && blob[0] == 'R' && blob[1] == 'C' && blob[2] == 'I' && blob[3] == 'C') {
         const u32 idx = (u32)(unlocked ? slot : (8 + slot));
@@ -171,11 +169,10 @@ static void DrawRecorderLidPortrait(int slot, int unlocked)
     }
 }
 
-/* Draw one of the 8 bespoke character-specific metallic badges inside a clean Platinum-style
- * octagonal engraved velvet socket (reading exact 28x28 pixel art from recorders_case_icons.bin). */
-static void DrawRecorderTrayBadge(int slot, int unlocked)
+/* Draw one of up to 8 optional 28x28 extension badges inside an octagonal velvet socket. */
+static void DrawExtraCaseTrayBadge(int slot, int unlocked)
 {
-    extern int Vitanum_CustomEnc_GetRecorderIcons(const u8 **outData, u32 *outSize);
+    extern int Vitanum_CustomEnc_GetExtraCaseIcons(const u8 **outData, u32 *outSize);
     const int col = slot & 3;
     const int row = slot >> 2;
     const int cx = 42 + col * 57;
@@ -203,7 +200,7 @@ static void DrawRecorderTrayBadge(int slot, int unlocked)
     const u32 hdrSize = 28u;
     const u32 portSection = 16u * 24u * 24u * 4u;
     const u32 badgeBytes  = 28u * 28u * 4u;
-    if (slot >= 0 && slot < 8 && Vitanum_CustomEnc_GetRecorderIcons(&blob, &blobSize)
+    if (slot >= 0 && slot < 8 && Vitanum_CustomEnc_GetExtraCaseIcons(&blob, &blobSize)
         && blobSize >= hdrSize + portSection + 16u * badgeBytes
         && blob[0] == 'R' && blob[1] == 'C' && blob[2] == 'I' && blob[3] == 'C') {
         const u32 idx = (u32)(unlocked ? slot : (8 + slot));
@@ -219,16 +216,21 @@ static void DrawRecorderTrayBadge(int slot, int unlocked)
     }
 }
 
-unsigned Vitanum_RefreshRecordersCaseArt(void)
+unsigned Vitanum_RefreshExtraCaseArt(void)
 {
-    extern uint32_t Vitanum_CustomEnc_GetRecordersBossMask(unsigned *outRev);
+    extern uint32_t Vitanum_CustomEnc_GetExtraCaseMask(unsigned *outRev);
+    extern void Vitanum_CustomEnc_GetExtraCaseLabels(const char **outTitle, const char **outSubHeader);
     unsigned rev = 0;
-    const uint32_t bossMask = Vitanum_CustomEnc_GetRecordersBossMask(&rev);
-    if (rev == sRecArtRev && sRecArtRev != 0) return rev;
-    sRecArtRev = rev ? rev : 1u;
+    const uint32_t bossMask = Vitanum_CustomEnc_GetExtraCaseMask(&rev);
+    if (rev == sExtraArtRev && sExtraArtRev != 0) return rev;
+    sExtraArtRev = rev ? rev : 1u;
 
-    memcpy(sRecTray, sRecTrayBase, sizeof(sRecTray));
-    memcpy(sRecOpenLid, sRecOpenLidBase, sizeof(sRecOpenLid));
+    const char *hdr = "EXTRA CASE";
+    const char *subHdr = "EXTRA BADGES";
+    Vitanum_CustomEnc_GetExtraCaseLabels(&hdr, &subHdr);
+
+    memcpy(sExtraTray, sExtraTrayBase, sizeof(sExtraTray));
+    memcpy(sExtraOpenLid, sExtraOpenLidBase, sizeof(sExtraOpenLid));
 
     /* Crisp jet-black trim framing a matte charcoal velvet interior (exact Platinum tray bounds) */
     FillTrayRect(13, 13, 230, 134, abgr(18, 18, 22));
@@ -247,7 +249,6 @@ unsigned Vitanum_RefreshRecordersCaseArt(void)
     FillTrayRect(18, 140, 2, 2, abgr(18, 18, 22));
     FillTrayRect(236, 140, 2, 2, abgr(18, 18, 22));
     {
-        const char *subHdr = "RECORDER'S BADGES";
         String *ss = Mods_StringFromUtf8(subHdr, HEAP_ID_SYSTEM);
         if (ss) {
             static uint32_t subBuf[180 * 14];
@@ -269,7 +270,6 @@ unsigned Vitanum_RefreshRecordersCaseArt(void)
     FillLidRect(76, 4, 104, 12, abgr(42, 42, 48));
     FillLidRect(77, 5, 102, 10, abgr(24, 24, 28));
     {
-        const char *hdr = "RECORDER'S CASE";
         String *s = Mods_StringFromUtf8(hdr, HEAP_ID_SYSTEM);
         if (s) {
             static uint32_t hdrBuf[104 * 14];
@@ -288,10 +288,10 @@ unsigned Vitanum_RefreshRecordersCaseArt(void)
 
     for (int i = 0; i < 8; ++i) {
         const int unlocked = (bossMask & (1u << i)) ? 1 : 0;
-        DrawRecorderLidPortrait(i, unlocked);
-        DrawRecorderTrayBadge(i, unlocked);
+        DrawExtraCaseLidPortrait(i, unlocked);
+        DrawExtraCaseTrayBadge(i, unlocked);
     }
-    return sRecArtRev;
+    return sExtraArtRev;
 }
 
 void Vitanum_LoadTrainerCaseArt(NARC *narc, enum HeapID heap)
@@ -318,8 +318,8 @@ void Vitanum_LoadTrainerCaseArt(NARC *narc, enum HeapID heap)
         const uint32_t covPx  = TrainerLidTexel(lidScreen, lidCharacters, lidColors, x, y*192/VITANUM_CASE_DS_H);
         sTrainerTray[at] = trayPx;
         sTrainerCover[at] = covPx;
-        sRecTrayBase[at] = RecorderCaseMatte(trayPx, x, y);
-        sRecCover[at]    = RecorderCaseMatte(covPx, x, y);
+        sExtraTrayBase[at] = ExtraCaseMatte(trayPx, x, y);
+        sExtraCover[at]    = ExtraCaseMatte(covPx, x, y);
     }
     for (int y = 0; y < VITANUM_CASE_LID_H; ++y) for (int x = 0; x < 256; ++x) {
         uint32_t value = TrainerLidTexel(lidScreen, lidCharacters, lidColors, x, y < 12 ? 152-y : 77);
@@ -334,24 +334,24 @@ void Vitanum_LoadTrainerCaseArt(NARC *narc, enum HeapID heap)
         }
         const unsigned at = (VITANUM_CASE_LID_H-1-y)*256+x;
         sTrainerOpenLid[at] = value;
-        sRecOpenLidBase[at] = RecorderCaseMatte(value, x, y);
+        sExtraOpenLidBase[at] = ExtraCaseMatte(value, x, y);
     }
     const uint32_t backing = TrainerTrayTexel(trayScreen, trayCharacters, trayColors, 108, 170);
     memset(sTrainerButton, 0, sizeof(sTrainerButton));
-    memset(sRecordersButton, 0, sizeof(sRecordersButton));
+    memset(sExtraCaseButton, 0, sizeof(sExtraCaseButton));
     for (int y = 0; y < 38; ++y) for (int x = 0; x < 38; ++x) {
         const uint32_t value = TrainerTrayTexel(trayScreen, trayCharacters, trayColors, 112+x*32/38, 154+y*32/38);
         if (value != backing) {
             const unsigned at = (VITANUM_CASE_BUTTON_H-1-y)*VITANUM_CASE_BUTTON_W+x+4;
             sTrainerButton[at] = value;
-            sRecordersButton[at] = RecorderCaseMatte(value, x, y);
+            sExtraCaseButton[at] = ExtraCaseMatte(value, x, y);
         }
     }
     {
         const charcode_t bLabel[] = {CHAR_B, CHAR_a, CHAR_d, CHAR_g, CHAR_e, CHAR_s};
         DrawCaseButtonLabel(sTrainerButton, bLabel, sizeof(bLabel) / sizeof(bLabel[0]));
         const charcode_t rLabel[] = {CHAR_J, CHAR_o, CHAR_u, CHAR_r, CHAR_n, CHAR_a, CHAR_l};
-        DrawCaseButtonLabel(sRecordersButton, rLabel, sizeof(rLabel) / sizeof(rLabel[0]));
+        DrawCaseButtonLabel(sExtraCaseButton, rLabel, sizeof(rLabel) / sizeof(rLabel[0]));
     }
     Heap_Free(trayPalFile);
     Heap_Free(trayTileFile);
@@ -359,6 +359,6 @@ void Vitanum_LoadTrainerCaseArt(NARC *narc, enum HeapID heap)
     Heap_Free(lidPalFile);
     Heap_Free(lidTileFile);
     Heap_Free(lidMapFile);
-    sRecArtRev = 0;
+    sExtraArtRev = 0;
     sTrainerArtReady = true;
 }

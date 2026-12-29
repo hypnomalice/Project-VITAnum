@@ -431,11 +431,11 @@ extern "C" void Vitanum_RequestSweepCapture(int index) {
     sSweepCaptureIndex.store(index);
 }
 
-extern "C" int Vitanum_ZeroDemoShouldCaptureFrame(void);
-extern "C" void Vitanum_ZeroDemoRecordFrame(const u8 *rgba960x544);
+extern "C" int Vitanum_CaptureDemoShouldCaptureFrame(void);
+extern "C" void Vitanum_CaptureDemoRecordFrame(const u8 *rgba960x544);
 
 static void CaptureBootFrame() {
-    if (Vitanum_ZeroDemoShouldCaptureFrame()) {
+    if (Vitanum_CaptureDemoShouldCaptureFrame()) {
         static std::vector<u8> sDemoPixels;
         if (sDemoPixels.size() != 960 * 544 * 4) sDemoPixels.resize(960 * 544 * 4);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -443,7 +443,7 @@ static void CaptureBootFrame() {
         glFinish();
         SDL_Delay(2);
         glReadPixels(0, 0, 960, 544, GL_RGBA, GL_UNSIGNED_BYTE, sDemoPixels.data());
-        Vitanum_ZeroDemoRecordFrame(sDemoPixels.data());
+        Vitanum_CaptureDemoRecordFrame(sDemoPixels.data());
         return;
     }
     const u32 frame = sRenderFrame;

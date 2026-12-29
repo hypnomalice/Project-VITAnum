@@ -15,6 +15,9 @@
 #include "field_bgm.h"
 #include "field_map_change.h"
 #include "field_transition.h"
+#include "persisted_map_features.h"
+#include "persisted_map_features_init.h"
+#include "savedata_misc.h"
 #include "poketch_overlay.h"
 #include "wide_menu.h"
 #include "field/field_system.h"
@@ -55,7 +58,7 @@ static void DevText(const char *text,int x,int y,uint32_t color);
 
 /* Pending field actions executed on the next idle overworld frame after closing Dev Menu. */
 enum {
-    DEV_PEND_NONE=0, DEV_PEND_WARP, DEV_PEND_EVOLVE, DEV_PEND_CYNTHIA, DEV_PEND_GIRATINA, DEV_PEND_HOF, DEV_PEND_ACCORD, DEV_PEND_AIZEN
+    DEV_PEND_NONE=0, DEV_PEND_WARP, DEV_PEND_EVOLVE, DEV_PEND_CYNTHIA, DEV_PEND_GIRATINA, DEV_PEND_HOF, DEV_PEND_EXT_1, DEV_PEND_EXT_2
 };
 static int sDevPendAction;
 static int sDevPendMap, sDevPendX, sDevPendZ;
@@ -109,10 +112,12 @@ static const DevWarpEntry sDevWarps[DEV_WARP_COUNT] = {
     {"Mt. Coronet 2F",             MAP_HEADER_MT_CORONET_2F,                      3,  59},
     {"Spear Pillar",               MAP_HEADER_SPEAR_PILLAR,                      31,  52},
     {"Spear Pillar Distorted",     MAP_HEADER_SPEAR_PILLAR_DISTORTED,            31,  52},
-    {"Distortion World 1F",        MAP_HEADER_DISTORTION_WORLD_1F,               20,  45},
-    {"Distortion World B2F",       MAP_HEADER_DISTORTION_WORLD_B2F,              17,  46},
-    {"Distortion World B7F",       MAP_HEADER_DISTORTION_WORLD_B7F,              11,  46},
-    {"Distortion World Giratina",  MAP_HEADER_DISTORTION_WORLD_GIRATINA_ROOM,    15,  26},
+    {"Distortion World 1F",        MAP_HEADER_DISTORTION_WORLD_1F,               55,  41},
+    {"Distortion World B2F",       MAP_HEADER_DISTORTION_WORLD_B2F,              33,  36},
+    {"Distortion World B3F",       MAP_HEADER_DISTORTION_WORLD_B3F,              65,  47},
+    {"Distortion World B6F",       MAP_HEADER_DISTORTION_WORLD_B6F,              85,  75},
+    {"Distortion World B7F",       MAP_HEADER_DISTORTION_WORLD_B7F,              85,  76},
+    {"Distortion World Giratina",  MAP_HEADER_DISTORTION_WORLD_GIRATINA_ROOM,    15,  24},
     {"Victory Road 1F",            MAP_HEADER_VICTORY_ROAD_1F,                    3,  47},
     {"Pokemon League Exterior",    MAP_HEADER_POKEMON_LEAGUE,                   850, 598},
     {"E4: Aaron Room",             MAP_HEADER_POKEMON_LEAGUE_AARON_ROOM,          8,  11},
@@ -139,10 +144,79 @@ void Vitanum_PoketchGrantTick(void *ptr){FieldSystem *f=ptr;if(!sPoketchGrantPen
  FieldSystem_CreateTask(f,DevGrantPoketchTask,NULL);sPoketchGrantPending=0;
 }
 
-typedef struct { int map, x, z, dir; } DevMenuWarpEnv;
+static int sDevDistWorldWarpMap = -1;
+static int sDevDistWorldWarpY = 0;
+
+static int DevIsDistWorldMap(int map) {
+    return map >= MAP_HEADER_DISTORTION_WORLD_1F && map <= MAP_HEADER_DISTORTION_WORLD_TURNBACK_CAVE_ROOM;
+}
+
+static int DevDistWorldFloorY(int map) {
+    switch (map) {
+    case MAP_HEADER_DISTORTION_WORLD_1F:                 return 289;
+    case MAP_HEADER_DISTORTION_WORLD_B1F:                return 257;
+    case MAP_HEADER_DISTORTION_WORLD_B2F:                return 225;
+    case MAP_HEADER_DISTORTION_WORLD_B3F:                return 193;
+    case MAP_HEADER_DISTORTION_WORLD_B4F:                return 161;
+    case MAP_HEADER_DISTORTION_WORLD_B5F:                return 129;
+    case MAP_HEADER_DISTORTION_WORLD_B6F:                return 115;
+    case MAP_HEADER_DISTORTION_WORLD_B7F:                return 65;
+    case MAP_HEADER_DISTORTION_WORLD_GIRATINA_ROOM:      return 1;
+    case MAP_HEADER_DISTORTION_WORLD_TURNBACK_CAVE_ROOM: return 65;
+    default: return 0;
+    }
+}
+
+int Vitanum_DistWorld_ConsumeDevWarpY(int mapHeaderID) {
+    if (sDevDistWorldWarpMap == mapHeaderID && sDevDistWorldWarpY > 0) {
+        int y = sDevDistWorldWarpY;
+        sDevDistWorldWarpMap = -1;
+        sDevDistWorldWarpY = 0;
+        return y;
+    }
+    return 0;
+}
+
+typedef struct {
+    int map, x, z, dir;
+    int distMode; /* 0 = normal, 1 = enter/switch Distortion World, 2 = exit Distortion World */
+    Location nextLoc;
+} DevMenuWarpEnv;
+
 static BOOL DevMenuWarpTask(FieldTask *task) {
+    FieldSystem *f = FieldTask_GetFieldSystem(task);
     DevMenuWarpEnv *w = FieldTask_GetEnv(task);
-    if ((*FieldTask_GetState(task))++ == 0) {
+    int *state = FieldTask_GetState(task);
+    if (w->distMode != 0) {
+        switch (*state) {
+        case 0:
+            *state = 1;
+            Location_Set(&w->nextLoc, w->map, WARP_ID_NONE, w->x, w->z, w->dir);
+            if (w->distMode == 1) {
+                sDevDistWorldWarpMap = w->map;
+                sDevDistWorldWarpY = DevDistWorldFloorY(w->map);
+            }
+            FieldTransition_FadeOutAndFinishMap(task);
+            return FALSE;
+        case 1:
+            *state = 2;
+            if (w->distMode == 1) {
+                PersistedMapFeatures_InitForDistortionWorld(f);
+            } else {
+                PersistedMapFeatures_Init(MiscSaveBlock_GetPersistedMapFeatures(FieldSystem_GetSaveData(f)));
+            }
+            FieldTask_ChangeMapByLocation(task, &w->nextLoc);
+            return FALSE;
+        case 2:
+            *state = 3;
+            FieldTransition_StartMapAndFadeIn(task);
+            return FALSE;
+        default:
+            Heap_Free(w);
+            return TRUE;
+        }
+    }
+    if ((*state)++ == 0) {
         FieldTask_StartMapChangeFull(task, w->map, WARP_ID_NONE, w->x, w->z, w->dir);
         return FALSE;
     }
@@ -226,12 +300,20 @@ void Vitanum_DevMenuFieldTick(void *ptr) {
     if (act == DEV_PEND_WARP) {
         DevMenuWarpEnv *w = Heap_Alloc(HEAP_ID_FIELD2, sizeof(*w));
         if (w) {
+            memset(w, 0, sizeof(*w));
             w->map = sDevPendMap; w->x = sDevPendX; w->z = sDevPendZ;
             w->dir = (sDevPendMap == MAP_HEADER_VERITY_CAVERN || sDevPendMap == MAP_HEADER_SPEAR_PILLAR
                 || sDevPendMap == MAP_HEADER_FLOAROMA_MEADOW || sDevPendMap == MAP_HEADER_FULLMOON_ISLAND_FOREST
                 || sDevPendMap == MAP_HEADER_OLD_CHATEAU_BACK_MIDDLE_ROOM || sDevPendMap == MAP_HEADER_CONTEST_HALL_LOBBY
                 || sDevPendMap == MAP_HEADER_UNUSED_SUNYSHORE_CITY_HOUSE_1 || sDevPendMap == MAP_HEADER_LAKE_ACUITY
-                || sDevPendMap == MAP_HEADER_SNOWPOINT_TEMPLE_1F) ? FACE_UP : FACE_DOWN;
+                || sDevPendMap == MAP_HEADER_SNOWPOINT_TEMPLE_1F
+                || sDevPendMap == MAP_HEADER_DISTORTION_WORLD_B7F
+                || sDevPendMap == MAP_HEADER_DISTORTION_WORLD_GIRATINA_ROOM) ? FACE_UP : FACE_DOWN;
+            if (DevIsDistWorldMap(w->map)) {
+                w->distMode = 1;
+            } else if (f->location && DevIsDistWorldMap(f->location->mapHeaderID)) {
+                w->distMode = 2;
+            }
             FieldSystem_CreateTask(f, DevMenuWarpTask, w);
         }
     } else if (act == DEV_PEND_EVOLVE) {
@@ -244,12 +326,12 @@ void Vitanum_DevMenuFieldTick(void *ptr) {
     } else if (act == DEV_PEND_HOF) {
         FieldSystem_CreateTask(f, DevMenuHofTask, NULL);
 #if VITANUM_HAS_PRIVATE_MOD
-    } else if (act == DEV_PEND_ACCORD) {
-        extern void Vitanum_LaunchAccordPostCreditsFromField(FieldSystem *f);
-        Vitanum_LaunchAccordPostCreditsFromField(f);
-    } else if (act == DEV_PEND_AIZEN) {
-        extern void Vitanum_LaunchDistWorldAizenWarpFromField(FieldSystem *f);
-        Vitanum_LaunchDistWorldAizenWarpFromField(f);
+    } else if (act == DEV_PEND_EXT_1) {
+        extern void Vitanum_Ext_LaunchPostCreditsFromField(FieldSystem *f);
+        Vitanum_Ext_LaunchPostCreditsFromField(f);
+    } else if (act == DEV_PEND_EXT_2) {
+        extern void Vitanum_Ext_LaunchAltWarpFromField(FieldSystem *f);
+        Vitanum_Ext_LaunchAltWarpFromField(f);
 #endif
     }
 }

@@ -80,8 +80,49 @@ struct VitanumFrameTexSlot {
     u64 frame;
     u32 texOff, plttBase, fmt, sSize, tSize, color0, vramTex, vramPltt;
     GLuint id;
+    GLenum wrapS, wrapT;
 };
-static VitanumFrameTexSlot sVitanumFrameTexCache[128];
+static VitanumFrameTexSlot sVitanumFrameTexCache[512];
+
+/* Per-frame GL state & uniform shadow cache to eliminate redundant VitaGL
+ * uniform buffer uploads and driver state churn across hundreds of G3 draws. */
+static GLuint sG3CacheProg = 0;
+static GLuint sG3CacheTex0 = 0;
+static bool sG3CacheBlendInit = false;
+static int sG3CacheDepthMask = -1;
+static GLenum sG3CacheDepthFunc = 0;
+static int sG3CacheCullMode = -1;
+static int sG3CachePolyOffset = -1;
+static bool sG3CacheVaoReady = false;
+
+extern "C" void Vitanum_ResetG3StateCache(void)
+{
+    sG3CacheProg = 0;
+    sG3CacheTex0 = 0;
+    sG3CacheBlendInit = false;
+    sG3CacheDepthMask = -1;
+    sG3CacheDepthFunc = 0;
+    sG3CacheCullMode = -1;
+    sG3CachePolyOffset = -1;
+    sG3CacheVaoReady = false;
+}
+
+static void Vitanum_BindTex0Cached(GLuint texId)
+{
+    if (sG3CacheTex0 != texId) {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, texId);
+        sG3CacheTex0 = texId;
+    }
+}
+
+extern "C" void Vitanum_UseG3ProgCached(GLuint prog)
+{
+    if (sG3CacheProg != prog) {
+        glUseProgram(prog);
+        sG3CacheProg = prog;
+    }
+}
 
 static void VitanumG3RotateStream()
 {
@@ -110,11 +151,14 @@ static void DrawVertices(const G3SIM_Vertex_t *vertices, u32 count)
     const u64 t0 = VitanumG3ProfEnabled() ? SDL_GetPerformanceCounter() : 0;
     // Client-side vertex pointers stream directly into VitaGL's per-frame GXM
     // ring buffer with zero vglMalloc/vglFree and zero glBufferSubData stalls.
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
-    glEnableVertexAttribArray(2);
+    if (!sG3CacheVaoReady) {
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glEnableVertexAttribArray(2);
+        sG3CacheVaoReady = true;
+    }
     const u8 *base = (const u8 *)vertices;
     glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(G3SIM_Vertex_t), base + offsetof(G3SIM_Vertex_t, x));
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(G3SIM_Vertex_t), base + offsetof(G3SIM_Vertex_t, s));
@@ -159,36 +203,190 @@ static void VitanumDrawVertices(const G3SIM_Vertex_t *vertices, u32 count,
     // Ensure G3 FBO and shader program are bound before setting any G3 uniforms
     // (critical for battle/cutscene sub-loops that emit G3 draws outside main.c!).
     Vitanum_BeginNextFrameG3();
-    glUseProgram(g3shaderProgramID);
+    Vitanum_UseG3ProgCached(g3shaderProgramID);
     // Capture the actual submitted geometry, including the coverage tolerance.
-    static GLuint sLastTraceProg = 0;
-    static GLint sSampleGridLoc = -1, sTexSizeLoc = -1, sMetaPassLoc = -1;
-    if (sLastTraceProg != g3shaderProgramID) {
-        sLastTraceProg = g3shaderProgramID;
-        sSampleGridLoc = glGetUniformLocation(g3shaderProgramID, "dsSampleGrid");
-        sTexSizeLoc = glGetUniformLocation(g3shaderProgramID, "dsTextureSize");
-        sMetaPassLoc = glGetUniformLocation(g3shaderProgramID, "dsMetadataPass");
+    struct TraceUniformCache {
+        GLuint prog = 0;
+        GLint sampleGridLoc = -1, texSizeLoc = -1, metaPassLoc = -1;
+        int lastSampleGrid = -1, lastMetaPass = -1;
+        float lastTexW = -1.0f, lastTexH = -1.0f;
+    };
+    static TraceUniformCache sTraceCache[4];
+    TraceUniformCache *tc = &sTraceCache[0];
+    for (int i = 0; i < 4; ++i) {
+        if (sTraceCache[i].prog == g3shaderProgramID) { tc = &sTraceCache[i]; break; }
+        if (sTraceCache[i].prog == 0) {
+            tc = &sTraceCache[i];
+            tc->prog = g3shaderProgramID;
+            tc->sampleGridLoc = glGetUniformLocation(g3shaderProgramID, "dsSampleGrid");
+            tc->texSizeLoc = glGetUniformLocation(g3shaderProgramID, "dsTextureSize");
+            tc->metaPassLoc = glGetUniformLocation(g3shaderProgramID, "dsMetadataPass");
+            break;
+        }
     }
-    if (sSampleGridLoc >= 0) glUniform1i(sSampleGridLoc, (Vitanum_DSScanlinesEnabled() || sampleGridOptIn)?1:0);
-    if (sTexSizeLoc >= 0) glUniform2f(sTexSizeLoc,
-        tex.textureSSize?tex.textureSSize:1,tex.textureTSize?tex.textureTSize:1);
+    const int wantGrid = (Vitanum_DSScanlinesEnabled() || sampleGridOptIn) ? 1 : 0;
+    if (tc->sampleGridLoc >= 0 && tc->lastSampleGrid != wantGrid) {
+        glUniform1i(tc->sampleGridLoc, wantGrid);
+        tc->lastSampleGrid = wantGrid;
+    }
+    if (wantGrid && tc->texSizeLoc >= 0) {
+        const float tw = tex.textureSSize ? (float)tex.textureSSize : 1.0f;
+        const float th = tex.textureTSize ? (float)tex.textureTSize : 1.0f;
+        if (tc->lastTexW != tw || tc->lastTexH != th) {
+            glUniform2f(tc->texSizeLoc, tw, th);
+            tc->lastTexW = tw;
+            tc->lastTexH = th;
+        }
+    }
     TraceG3Draw(vertices, count, attr, tex, wbuffer, translucent);
-    if (sMetaPassLoc >= 0) glUniform1i(sMetaPassLoc, 0);
+    if (tc->metaPassLoc >= 0 && tc->lastMetaPass != 0) {
+        glUniform1i(tc->metaPassLoc, 0);
+        tc->lastMetaPass = 0;
+    }
     if(Vitanum_G3MetadataEnabled())QueueG3Metadata(metadata,vertices,count,attr,tex,wbuffer);
     if(Vitanum_G3MetadataEnabled())TraceG3MetadataVertices(metadata,count);
     const bool applyTreeBias = !translucent && !attr.depthTest;
     if (applyTreeBias) {
-        glEnable(GL_POLYGON_OFFSET_FILL);
+        if (sG3CachePolyOffset != 1) {
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            sG3CachePolyOffset = 1;
+        }
         glPolygonOffset(0.0f, (GLfloat)(sVitanumDrawBias++));
-    } else {
+    } else if (sG3CachePolyOffset != 0) {
         glDisable(GL_POLYGON_OFFSET_FILL);
+        sG3CachePolyOffset = 0;
     }
     DrawG3WithPolygonIDs(vertices,count,attr,tex,wbuffer,translucent);
     if (applyTreeBias) {
         glDisable(GL_POLYGON_OFFSET_FILL);
+        sG3CachePolyOffset = 0;
     }
 }
 ''' + text[end:]
+    poly_state_old = '''static void ApplyPolygonState(const G3SIM_PolygonAttr_t &attr, bool translucent = false)
+{
+    // Accumulate premultiplied RGB and coverage separately. Squaring the
+    // source alpha loses coverage when the 2D compositor blends BG0 later.
+    glEnable(GL_BLEND);
+    glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
+        GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    // Transparent particles must not occlude later particles unless requested
+    // by the polygon. Opaque draws and framebuffer clears still write depth.
+    glDepthMask(!translucent || attr.translucentDepth ? GL_TRUE : GL_FALSE);
+    glDepthFunc(attr.depthTest ? GL_LEQUAL : GL_LESS);
+    if (attr.cullMode == GX_CULL_NONE) {
+        glDisable(GL_CULL_FACE);
+    } else {
+        glEnable(GL_CULL_FACE);
+        glCullFace(attr.cullMode == GX_CULL_ALL ? GL_FRONT_AND_BACK
+            : attr.cullMode == GX_CULL_FRONT ? GL_BACK : GL_FRONT);
+    }
+}'''
+    poly_state_new = '''static void ApplyPolygonState(const G3SIM_PolygonAttr_t &attr, bool translucent = false)
+{
+    if (!sG3CacheBlendInit) {
+        glEnable(GL_BLEND);
+        glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
+            GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        sG3CacheBlendInit = true;
+    }
+    const int wantMask = (!translucent || attr.translucentDepth) ? 1 : 0;
+    if (sG3CacheDepthMask != wantMask) {
+        glDepthMask(wantMask ? GL_TRUE : GL_FALSE);
+        sG3CacheDepthMask = wantMask;
+    }
+    const GLenum wantFunc = attr.depthTest ? GL_LEQUAL : GL_LESS;
+    if (sG3CacheDepthFunc != wantFunc) {
+        glDepthFunc(wantFunc);
+        sG3CacheDepthFunc = wantFunc;
+    }
+    const int wantCull = (int)attr.cullMode;
+    if (sG3CacheCullMode != wantCull) {
+        if (attr.cullMode == GX_CULL_NONE) {
+            glDisable(GL_CULL_FACE);
+        } else {
+            glEnable(GL_CULL_FACE);
+            glCullFace(attr.cullMode == GX_CULL_ALL ? GL_FRONT_AND_BACK
+                : attr.cullMode == GX_CULL_FRONT ? GL_BACK : GL_FRONT);
+        }
+        sG3CacheCullMode = wantCull;
+    }
+}'''
+    if text.count(poly_state_old) != 1:
+        raise ValueError("Review ApplyPolygonState boundary")
+    text = text.replace(poly_state_old, poly_state_new)
+    uloc_struct_old = '''struct G3UniformLocs {
+    GLuint program = 0;
+    GLint myTexture = -1;
+    GLint useTexture = -1;
+    GLint polygonMode = -1;
+    GLint useWBuffer = -1;
+    GLint useFog = -1;
+    GLint fogColor = -1;
+    GLint fogDepthBoundary = -1;
+    GLint fogDensity = -1;
+};'''
+    uloc_struct_new = '''struct G3UniformLocs {
+    GLuint program = 0;
+    GLint myTexture = -1;
+    GLint useTexture = -1;
+    GLint polygonMode = -1;
+    GLint useWBuffer = -1;
+    GLint useFog = -1;
+    GLint fogColor = -1;
+    GLint fogDepthBoundary = -1;
+    GLint fogDensity = -1;
+    int lastMyTexture = -1;
+    int lastUseTexture = -1;
+    int lastPolygonMode = -1;
+    int lastUseWBuffer = -1;
+    int lastUseFog = -1;
+};'''
+    if text.count(uloc_struct_old) != 1:
+        raise ValueError("Review G3UniformLocs struct boundary")
+    text = text.replace(uloc_struct_old, uloc_struct_new)
+    text = text.replace("static const G3UniformLocs &GetG3UniformLocs(GLuint program)",
+                        "static G3UniformLocs &GetG3UniformLocs(GLuint program)")
+    text = text.replace("const G3UniformLocs &uLocs = GetG3UniformLocs(g3shaderProgramID);",
+                        "G3UniformLocs &uLocs = GetG3UniformLocs(g3shaderProgramID);")
+    text = text.replace(
+        "glProgramUniform1i(g3shaderProgramID, uLocs.myTexture, 0);",
+        "if (uLocs.lastMyTexture != 0) { glProgramUniform1i(g3shaderProgramID, uLocs.myTexture, 0); uLocs.lastMyTexture = 0; }"
+    )
+    text = text.replace(
+        "glProgramUniform1i(g3shaderProgramID, uLocs.useTexture, 1);",
+        "if (uLocs.lastUseTexture != 1) { glProgramUniform1i(g3shaderProgramID, uLocs.useTexture, 1); uLocs.lastUseTexture = 1; }"
+    )
+    text = text.replace(
+        "glProgramUniform1i(g3shaderProgramID, GetG3UniformLocs(g3shaderProgramID).useTexture, 0);",
+        "{ G3UniformLocs &ul = GetG3UniformLocs(g3shaderProgramID); if (ul.lastUseTexture != 0) { glProgramUniform1i(g3shaderProgramID, ul.useTexture, 0); ul.lastUseTexture = 0; } }"
+    )
+    text = text.replace(
+        "glProgramUniform1i(g3shaderProgramID, uLocs.useTexture, 0);",
+        "if (uLocs.lastUseTexture != 0) { glProgramUniform1i(g3shaderProgramID, uLocs.useTexture, 0); uLocs.lastUseTexture = 0; }"
+    )
+    text = text.replace(
+        "glProgramUniform1i(g3shaderProgramID, uLocs.polygonMode, s_curPolygonAttr.polygonMode);",
+        "if (uLocs.lastPolygonMode != (int)s_curPolygonAttr.polygonMode) { glProgramUniform1i(g3shaderProgramID, uLocs.polygonMode, s_curPolygonAttr.polygonMode); uLocs.lastPolygonMode = (int)s_curPolygonAttr.polygonMode; }"
+    )
+    text = text.replace(
+        "glProgramUniform1i(g3shaderProgramID, uLocs.polygonMode, item->polygonAttr.polygonMode);",
+        "if (uLocs.lastPolygonMode != (int)item->polygonAttr.polygonMode) { glProgramUniform1i(g3shaderProgramID, uLocs.polygonMode, item->polygonAttr.polygonMode); uLocs.lastPolygonMode = (int)item->polygonAttr.polygonMode; }"
+    )
+    text = text.replace(
+        "glProgramUniform1i(g3shaderProgramID, uLocs.useWBuffer, s_SIM_useWBuffer);",
+        "if (uLocs.lastUseWBuffer != (int)s_SIM_useWBuffer) { glProgramUniform1i(g3shaderProgramID, uLocs.useWBuffer, s_SIM_useWBuffer); uLocs.lastUseWBuffer = (int)s_SIM_useWBuffer; }"
+    )
+    text = text.replace(
+        "glProgramUniform1i(g3shaderProgramID, uLocs.useWBuffer, item->useWBuffer);",
+        "if (uLocs.lastUseWBuffer != (int)item->useWBuffer) { glProgramUniform1i(g3shaderProgramID, uLocs.useWBuffer, item->useWBuffer); uLocs.lastUseWBuffer = (int)item->useWBuffer; }"
+    )
+    text = text.replace(
+        "glProgramUniform1i(g3shaderProgramID, uLocs.useFog, useFog);",
+        "if (uLocs.lastUseFog != useFog) { glProgramUniform1i(g3shaderProgramID, uLocs.useFog, useFog); uLocs.lastUseFog = useFog; }"
+    )
     needle = "\tGLuint textureId = 0;"
     if text.count(needle) != 1:
         raise ValueError("Review the immediate G3 program selection boundary")
@@ -198,9 +396,9 @@ static void VitanumDrawVertices(const G3SIM_Vertex_t *vertices, u32 count,
         raise ValueError("Review the G3 texture lookup boundary")
     text = text.replace(tex_start, tex_start + """
         const u64 vitanumTexT0 = VitanumG3ProfEnabled() ? SDL_GetPerformanceCounter() : 0;
-        const u32 vitanumTexIdx = ((s_texImageParam.textureOffset >> 3) ^ (s_texPlttBase >> 3) ^ ((u32)s_texImageParam.textureFormat << 5)) & 127u;
+        const u32 vitanumTexIdx = ((s_texImageParam.textureOffset >> 3) ^ (s_texPlttBase >> 3) ^ ((u32)s_texImageParam.textureFormat << 5)) & 511u;
         VitanumFrameTexSlot &vitanumTexSlot = sVitanumFrameTexCache[vitanumTexIdx];
-        if (vitanumTexSlot.frame == sTextureCacheFrame + 1
+        const bool vitanumTexHit = (vitanumTexSlot.frame == sTextureCacheFrame + 1
             && vitanumTexSlot.texOff == s_texImageParam.textureOffset
             && vitanumTexSlot.plttBase == s_texPlttBase
             && vitanumTexSlot.fmt == (u32)s_texImageParam.textureFormat
@@ -208,19 +406,23 @@ static void VitanumDrawVertices(const G3SIM_Vertex_t *vertices, u32 count,
             && vitanumTexSlot.tSize == s_texImageParam.textureTSize
             && vitanumTexSlot.color0 == (u32)s_texImageParam.color0
             && vitanumTexSlot.vramTex == (u32)s_SIM_GXVRamTex
-            && vitanumTexSlot.vramPltt == (u32)s_SIM_GXVRamTexPltt) {
+            && vitanumTexSlot.vramPltt == (u32)s_SIM_GXVRamTexPltt);
+        if (vitanumTexHit) {
             textureId = vitanumTexSlot.id;
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, textureId);
+            Vitanum_BindTex0Cached(textureId);
         } else {""")
     comp_vec = "        std::vector<u16> compressedDescriptors;"
     if text.count(comp_vec) != 1:
         raise ValueError("Review COMP4x4 descriptor vector")
     text = text.replace(comp_vec, "        static std::vector<u16> compressedDescriptors;")
-    tex_wrap = "        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,"
+    tex_wrap = '''        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
+            !s_texImageParam.repeatS ? GL_CLAMP_TO_EDGE : s_texImageParam.flipS ? GL_MIRRORED_REPEAT : GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
+            !s_texImageParam.repeatT ? GL_CLAMP_TO_EDGE : s_texImageParam.flipT ? GL_MIRRORED_REPEAT : GL_REPEAT);'''
     if text.count(tex_wrap) != 1:
         raise ValueError("Review the G3 texture wrap boundary")
-    text = text.replace(tex_wrap, """        vitanumTexSlot.frame = sTextureCacheFrame + 1;
+    text = text.replace(tex_wrap, """        sG3CacheTex0 = textureId;
+        vitanumTexSlot.frame = sTextureCacheFrame + 1;
         vitanumTexSlot.texOff = s_texImageParam.textureOffset;
         vitanumTexSlot.plttBase = s_texPlttBase;
         vitanumTexSlot.fmt = (u32)s_texImageParam.textureFormat;
@@ -230,9 +432,20 @@ static void VitanumDrawVertices(const G3SIM_Vertex_t *vertices, u32 count,
         vitanumTexSlot.vramTex = (u32)s_SIM_GXVRamTex;
         vitanumTexSlot.vramPltt = (u32)s_SIM_GXVRamTexPltt;
         vitanumTexSlot.id = textureId;
+        vitanumTexSlot.wrapS = 0;
+        vitanumTexSlot.wrapT = 0;
         }
         if (vitanumTexT0) sG3ProfTexTicks += SDL_GetPerformanceCounter() - vitanumTexT0;
-""" + tex_wrap)
+        const GLenum wantWrapS = !s_texImageParam.repeatS ? GL_CLAMP_TO_EDGE : s_texImageParam.flipS ? GL_MIRRORED_REPEAT : GL_REPEAT;
+        const GLenum wantWrapT = !s_texImageParam.repeatT ? GL_CLAMP_TO_EDGE : s_texImageParam.flipT ? GL_MIRRORED_REPEAT : GL_REPEAT;
+        if (vitanumTexSlot.wrapS != wantWrapS) {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wantWrapS);
+            vitanumTexSlot.wrapS = wantWrapS;
+        }
+        if (vitanumTexSlot.wrapT != wantWrapT) {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wantWrapT);
+            vitanumTexSlot.wrapT = wantWrapT;
+        }""")
     needle = "        ApplyPolygonState(item->polygonAttr, true);"
     if text.count(needle) != 1:
         raise ValueError("Review the deferred G3 program selection boundary")
@@ -413,8 +626,11 @@ static void Vitanum_BindAndSyncG3Fog(GLuint program, const G3UniformLocs &uLocs)
         raise ValueError("Review deferred G3 fog uniform boundary")
     text = text.replace(deferred_fog_needle,
         "        const int itemUseFog = getbit(s_reg_G3X_DISP3DCNT, 7) && item->polygonAttr.fogEnable;\n"
-        "        glProgramUniform1i(g3shaderProgramID, uLocs.useFog, itemUseFog);\n"
+        "        if (uLocs.lastUseFog != itemUseFog) { glProgramUniform1i(g3shaderProgramID, uLocs.useFog, itemUseFog); uLocs.lastUseFog = itemUseFog; }\n"
         "        if (itemUseFog) Vitanum_BindAndSyncG3Fog(g3shaderProgramID, uLocs);")
+    deferred_tex_needle = "\t\t\tglActiveTexture(GL_TEXTURE0);\n\t\t\tglBindTexture(GL_TEXTURE_2D, item->textureId);"
+    if text.count(deferred_tex_needle) == 1:
+        text = text.replace(deferred_tex_needle, "\t\t\tVitanum_BindTex0Cached(item->textureId);")
     text += '\n#include "vita_g3_metadata.inc"\n#include "vita_g3_edges.inc"\n#include "vita_g3_ids.inc"\n#include "vita_g3_layers.inc"\n#include "vita_g3_resolve.inc"\n#include "vita_g3_sampling.inc"\n#include "vita_g3_trace.inc"\n'
     marker='\tmemcpy(&s_G3DrawVerts[s_G3DrawCurVertIdx], vtx, sizeof(G3SIM_Vertex_t));'
     if text.count(marker)!=1:raise ValueError('Review the bounded vertex arena')

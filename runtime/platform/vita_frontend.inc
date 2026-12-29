@@ -510,8 +510,8 @@ void Vitanum_SetArcadeStopReady(int ready)
     sArcadeStopReady.store(ready != 0);
 }
 
-static bool sTrainerCaseActive, sTrainerCaseOpen, sRecordersListOpen;
-static u32 sTrainerCaseChanged, sRecordersCaseChanged;
+static bool sTrainerCaseActive, sTrainerCaseOpen, sExtraCaseOpen;
+static u32 sTrainerCaseChanged, sExtraCaseChanged;
 
 int Vitanum_TrainerCaseActive(void)
 {
@@ -522,32 +522,32 @@ void Vitanum_SetTrainerCaseActive(int active)
 {
     sTrainerCaseActive = active != 0;
     sTrainerCaseOpen = false;
-    sRecordersListOpen = false;
+    sExtraCaseOpen = false;
     sTrainerCaseChanged = SDL_GetTicks() - 201u;
-    sRecordersCaseChanged = SDL_GetTicks() - 201u;
+    sExtraCaseChanged = SDL_GetTicks() - 201u;
 }
 
 void Vitanum_SetTrainerCaseOpen(int open)
 {
     sTrainerCaseOpen = open != 0;
-    if (sTrainerCaseOpen && sRecordersListOpen) {
-        sRecordersListOpen = false;
-        sRecordersCaseChanged = SDL_GetTicks();
+    if (sTrainerCaseOpen && sExtraCaseOpen) {
+        sExtraCaseOpen = false;
+        sExtraCaseChanged = SDL_GetTicks();
     }
     sTrainerCaseChanged = SDL_GetTicks();
 }
 
-int Vitanum_RecordersListOpen(void)
+int Vitanum_ExtraCaseOpen(void)
 {
-    return (sTrainerCaseActive && sRecordersListOpen && Vitanum_CustomEnc_HasRecordersListActive()) ? 1 : 0;
+    return (sTrainerCaseActive && sExtraCaseOpen && Vitanum_CustomEnc_HasExtraCaseActive()) ? 1 : 0;
 }
 
-void Vitanum_SetRecordersListOpen(int open)
+void Vitanum_SetExtraCaseOpen(int open)
 {
-    const bool next = (open != 0 && Vitanum_CustomEnc_HasRecordersListActive());
-    if (next != sRecordersListOpen) {
-        sRecordersListOpen = next;
-        sRecordersCaseChanged = SDL_GetTicks();
+    const bool next = (open != 0 && Vitanum_CustomEnc_HasExtraCaseActive());
+    if (next != sExtraCaseOpen) {
+        sExtraCaseOpen = next;
+        sExtraCaseChanged = SDL_GetTicks();
     }
 }
 
@@ -862,8 +862,11 @@ static bool Vitanum_IsFast3DActive() { return sFast3DActive; }
 static bool sG3NeedsBind;
 static bool sG3NeedsClear;
 
+extern "C" void Vitanum_ResetG3StateCache(void);
+
 extern "C" void Vitanum_BeginNextFrameG3(void) {
     if (!sG3NeedsBind && !sG3NeedsClear) return;
+    Vitanum_ResetG3StateCache();
     glBindFramebuffer(GL_FRAMEBUFFER, g3FrameBuffer);
     glBindRenderbuffer(GL_RENDERBUFFER, g3RenderBufferId);
     const unsigned g3HalfH = sG3Height / 2;

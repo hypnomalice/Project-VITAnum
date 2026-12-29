@@ -365,7 +365,54 @@ static inline bool VitanumIsIntUV(float v) {
     text=text.replace(marker,'    G3SIM_Vertex_t glVerts[42];')
     marker='    if(numVerts < 3 || numVerts > 4) {'
     if text.count(marker)!=1:raise ValueError('Review the clipped polygon limit')
-    text=text.replace(marker,'    if(numVerts < 3 || numVerts > 16) {')
+    text=text.replace(marker,'    if(s_curPolygonAttr.cullMode == GX_CULL_ALL && !Vitanum_G3MetadataEnabled()) return;\n    if(numVerts < 3 || numVerts > 16) {')
+    wsize_old = '''    // Get the W size and remove the polygon if W is 0
+    u32 wsize = 0;
+    for(int i=0; i < numVerts; i++) {
+        const G3SIM_FxVtx_t * curVtx = &fxVerts[i];
+        u32 w = curVtx->w;
+        if(w == 0){
+            addPolygon = FALSE;
+        }
+        while ((wsize < 32) && (w >> wsize)) {
+            wsize += 4;
+        }
+    }'''
+    wsize_new = '''    /* Screen-space backface culling (matches glFrontFace(GL_CW) + ApplyPolygonState):
+     * GX_CULL_BACK -> glCullFace(GL_FRONT/CW, cross < 0); GX_CULL_FRONT -> glCullFace(GL_BACK/CCW, cross > 0).
+     * Rejects ~45% of closed-mesh 3D triangles before W-norm, UV-inset, coverage expansion, and GPU submit. */
+    if (!Vitanum_G3MetadataEnabled() && !Vitanum_DSScanlinesEnabled()
+        && (s_curPolygonAttr.cullMode == GX_CULL_BACK || s_curPolygonAttr.cullMode == GX_CULL_FRONT)) {
+        const float c0 = (glVerts[1].x - glVerts[0].x) * (glVerts[2].y - glVerts[0].y)
+                       - (glVerts[1].y - glVerts[0].y) * (glVerts[2].x - glVerts[0].x);
+        if (numVerts == 3) {
+            if ((s_curPolygonAttr.cullMode == GX_CULL_BACK && c0 < 0.0f)
+                || (s_curPolygonAttr.cullMode == GX_CULL_FRONT && c0 > 0.0f)) {
+                return;
+            }
+        } else if (numVerts == 4) {
+            const float c1 = (glVerts[3].x - glVerts[2].x) * (glVerts[0].y - glVerts[2].y)
+                           - (glVerts[3].y - glVerts[2].y) * (glVerts[0].x - glVerts[2].x);
+            if ((s_curPolygonAttr.cullMode == GX_CULL_BACK && c0 < 0.0f && c1 < 0.0f)
+                || (s_curPolygonAttr.cullMode == GX_CULL_FRONT && c0 > 0.0f && c1 > 0.0f)) {
+                return;
+            }
+        }
+    }
+
+    // Get the W size and remove the polygon if W is 0
+    u32 maxW = 0;
+    for(int i=0; i < numVerts; i++) {
+        u32 w = (u32)fxVerts[i].w;
+        if(w == 0){
+            addPolygon = FALSE;
+        }
+        if (w > maxW) maxW = w;
+    }
+    u32 wsize = maxW ? (((31u - (u32)__builtin_clz(maxW)) & ~3u) + 4u) : 0u;'''
+    if text.count(wsize_old) != 1:
+        raise ValueError('Review SubmitClippedPolygon wsize boundary')
+    text = text.replace(wsize_old, wsize_new)
     marker='    // If we have a quad, convert it into 2 triangles'
     if text.count(marker)!=1:raise ValueError('Review polygon triangulation')
     text=text.replace(marker,'''    /* Prevent GL_REPEAT wrap-around bleed at exact integer UV edges on float GPUs

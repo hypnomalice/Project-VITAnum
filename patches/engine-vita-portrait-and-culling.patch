@@ -1,0 +1,297 @@
+diff --git a/src/gfx_box_test.c b/src/gfx_box_test.c
+index 75b7440..d570339 100644
+--- a/src/gfx_box_test.c
++++ b/src/gfx_box_test.c
+@@ -8,13 +8,127 @@ static void SetBoxTestParams(const fx16 x, const fx16 y, const fx16 z, const fx1
+ static u32 PerformBoxTest(const GXBoxTestParam *boxTestParam);
+ static void ReduceFx32ToFx16AndScale(const fx32 in, fx16 *outVal, int *outScale);
+ 
+-u32 GFXBoxTest_IsModelInView(const NNSG3dResMdl *model, const VecFx32 *positionPtr, const MtxFx33 *rotation, const VecFx32 *scale)
++#ifdef SDK_BUILD_VITA
++static u32 Vitanum_CpuBoxTestInView(
++    fx16 bx, fx16 by, fx16 bz, fx16 bw, fx16 bh, fx16 bd,
++    fx32 boxPosScale, const VecFx32 *pos, const MtxFx33 *rot, const VecFx32 *scale)
+ {
+-    GXBoxTestParam boxTestParam;
++    if (bw == 0 && bh == 0 && bd == 0) {
++        return 1;
++    }
++    const MtxFx43 *cam = NNS_G3dGlbGetCameraMtx();
++    const MtxFx44 *proj = NNS_G3dGlbGetProjectionMtx();
++    const float inv4096 = 1.0f / 4096.0f;
++    const float ps = (float)boxPosScale * inv4096;
++    const float sx = (float)scale->x * inv4096 * ps;
++    const float sy = (float)scale->y * inv4096 * ps;
++    const float sz = (float)scale->z * inv4096 * ps;
++
++    /* Model = Scale(boxPosScale * scale) * Rot + Trans */
++    float m00, m01, m02, m10, m11, m12, m20, m21, m22;
++    if (rot != NULL) {
++        m00 = sx * (float)rot->_00 * inv4096; m01 = sx * (float)rot->_01 * inv4096; m02 = sx * (float)rot->_02 * inv4096;
++        m10 = sy * (float)rot->_10 * inv4096; m11 = sy * (float)rot->_11 * inv4096; m12 = sy * (float)rot->_12 * inv4096;
++        m20 = sz * (float)rot->_20 * inv4096; m21 = sz * (float)rot->_21 * inv4096; m22 = sz * (float)rot->_22 * inv4096;
++    } else {
++        m00 = sx; m01 = 0.0f; m02 = 0.0f;
++        m10 = 0.0f; m11 = sy; m12 = 0.0f;
++        m20 = 0.0f; m21 = 0.0f; m22 = sz;
++    }
++    const float tx = (float)pos->x * inv4096;
++    const float ty = (float)pos->y * inv4096;
++    const float tz = (float)pos->z * inv4096;
++
++    /* MV = Model * Camera (4x3) */
++    const float c00 = (float)cam->_00 * inv4096, c01 = (float)cam->_01 * inv4096, c02 = (float)cam->_02 * inv4096;
++    const float c10 = (float)cam->_10 * inv4096, c11 = (float)cam->_11 * inv4096, c12 = (float)cam->_12 * inv4096;
++    const float c20 = (float)cam->_20 * inv4096, c21 = (float)cam->_21 * inv4096, c22 = (float)cam->_22 * inv4096;
++    const float c30 = (float)cam->_30 * inv4096, c31 = (float)cam->_31 * inv4096, c32 = (float)cam->_32 * inv4096;
++
++    const float v00 = m00 * c00 + m01 * c10 + m02 * c20;
++    const float v01 = m00 * c01 + m01 * c11 + m02 * c21;
++    const float v02 = m00 * c02 + m01 * c12 + m02 * c22;
++    const float v10 = m10 * c00 + m11 * c10 + m12 * c20;
++    const float v11 = m10 * c01 + m11 * c11 + m12 * c21;
++    const float v12 = m10 * c02 + m11 * c12 + m12 * c22;
++    const float v20 = m20 * c00 + m21 * c10 + m22 * c20;
++    const float v21 = m20 * c01 + m21 * c11 + m22 * c21;
++    const float v22 = m20 * c02 + m21 * c12 + m22 * c22;
++    const float v30 = tx * c00 + ty * c10 + tz * c20 + c30;
++    const float v31 = tx * c01 + ty * c11 + tz * c21 + c31;
++    const float v32 = tx * c02 + ty * c12 + tz * c22 + c32;
++
++    /* MVP = MV * Projection (4x4) */
++    const float p00 = (float)proj->_00 * inv4096, p01 = (float)proj->_01 * inv4096, p02 = (float)proj->_02 * inv4096, p03 = (float)proj->_03 * inv4096;
++    const float p10 = (float)proj->_10 * inv4096, p11 = (float)proj->_11 * inv4096, p12 = (float)proj->_12 * inv4096, p13 = (float)proj->_13 * inv4096;
++    const float p20 = (float)proj->_20 * inv4096, p21 = (float)proj->_21 * inv4096, p22 = (float)proj->_22 * inv4096, p23 = (float)proj->_23 * inv4096;
++    const float p30 = (float)proj->_30 * inv4096, p31 = (float)proj->_31 * inv4096, p32 = (float)proj->_32 * inv4096, p33 = (float)proj->_33 * inv4096;
++
++    const float r0x = v00 * p00 + v01 * p10 + v02 * p20;
++    const float r0y = v00 * p01 + v01 * p11 + v02 * p21;
++    const float r0z = v00 * p02 + v01 * p12 + v02 * p22;
++    const float r0w = v00 * p03 + v01 * p13 + v02 * p23;
++
++    const float r1x = v10 * p00 + v11 * p10 + v12 * p20;
++    const float r1y = v10 * p01 + v11 * p11 + v12 * p21;
++    const float r1z = v10 * p02 + v11 * p12 + v12 * p22;
++    const float r1w = v10 * p03 + v11 * p13 + v12 * p23;
++
++    const float r2x = v20 * p00 + v21 * p10 + v22 * p20;
++    const float r2y = v20 * p01 + v21 * p11 + v22 * p21;
++    const float r2z = v20 * p02 + v21 * p12 + v22 * p22;
++    const float r2w = v20 * p03 + v21 * p13 + v22 * p23;
++
++    const float r3x = v30 * p00 + v31 * p10 + v32 * p20 + p30;
++    const float r3y = v30 * p01 + v31 * p11 + v32 * p21 + p31;
++    const float r3z = v30 * p02 + v31 * p12 + v32 * p22 + p32;
++    const float r3w = v30 * p03 + v31 * p13 + v32 * p23 + p33;
++
++    const float x0 = (float)bx * inv4096, x1 = (float)((s32)bx + (s32)bw) * inv4096;
++    const float y0 = (float)by * inv4096, y1 = (float)((s32)by + (s32)bh) * inv4096;
++    const float z0 = (float)bz * inv4096, z1 = (float)((s32)bz + (s32)bd) * inv4096;
++
++    unsigned outsideAll = 0x3Fu;
++    for (int corner = 0; corner < 8; ++corner) {
++        const float cx = (corner & 1) ? x1 : x0;
++        const float cy = (corner & 2) ? y1 : y0;
++        const float cz = (corner & 4) ? z1 : z0;
++        const float px = cx * r0x + cy * r1x + cz * r2x + r3x;
++        const float py = cx * r0y + cy * r1y + cz * r2y + r3y;
++        const float pz = cx * r0z + cy * r1z + cz * r2z + r3z;
++        const float pw = cx * r0w + cy * r1w + cz * r2w + r3w;
++        unsigned outside = 0;
++        if (px < -pw) outside |= 1u;
++        if (px >  pw) outside |= 2u;
++        if (py < -pw) outside |= 4u;
++        if (py >  pw) outside |= 8u;
++        if (pz < -pw) outside |= 16u;
++        if (pz >  pw) outside |= 32u;
++        outsideAll &= outside;
++        if (outsideAll == 0) {
++            return 1;
++        }
++    }
++    return 0;
++}
++#endif
+ 
++u32 GFXBoxTest_IsModelInView(const NNSG3dResMdl *model, const VecFx32 *positionPtr, const MtxFx33 *rotation, const VecFx32 *scale)
++{
+     VecFx32 position = *positionPtr;
+     NNSG3dResMdlInfo *modelInfo = NNS_G3dGetMdlInfo(model);
+ 
++#ifdef SDK_BUILD_VITA
++    NNS_G3dGlbSetBaseTrans(&position);
++    NNS_G3dGlbSetBaseRot(rotation);
++    NNS_G3dGlbSetBaseScale(scale);
++    return Vitanum_CpuBoxTestInView(
++        modelInfo->boxX, modelInfo->boxY, modelInfo->boxZ,
++        modelInfo->boxW, modelInfo->boxH, modelInfo->boxD,
++        modelInfo->boxPosScale, &position, rotation, scale);
++#else
++    GXBoxTestParam boxTestParam;
++
+     SetBoxTestParams(modelInfo->boxX, modelInfo->boxY, modelInfo->boxZ, modelInfo->boxW, modelInfo->boxH, modelInfo->boxD, &boxTestParam);
+ 
+     NNS_G3dGlbSetBaseTrans(&position);
+@@ -28,10 +142,18 @@ u32 GFXBoxTest_IsModelInView(const NNSG3dResMdl *model, const VecFx32 *positionP
+     NNS_G3dGePopMtx(1);
+ 
+     return boxTestResult;
++#endif
+ }
+ 
+ u32 GFXBoxTest_IsBoxAtPositionInView(const VecFx32 *position, const GFXTestBox *box)
+ {
++#ifdef SDK_BUILD_VITA
++    VecFx32 scale = { box->xScale * FX32_ONE, box->yScale * FX32_ONE, box->zScale * FX32_ONE };
++    NNS_G3dGlbSetBaseTrans(position);
++    return Vitanum_CpuBoxTestInView(
++        0, 0, 0, box->width, box->height, box->depth,
++        FX32_ONE, position, NNS_G3dGlbGetBaseRot(), &scale);
++#else
+     GXBoxTestParam boxTestParam;
+     SetBoxTestParams(0, 0, 0, box->width, box->height, box->depth, &boxTestParam);
+ 
+@@ -44,6 +166,7 @@ u32 GFXBoxTest_IsBoxAtPositionInView(const VecFx32 *position, const GFXTestBox *
+     NNS_G3dGePopMtx(1);
+ 
+     return boxTestResult;
++#endif
+ }
+ 
+ void GFXBoxTest_MakeBox(const fx32 width, const fx32 height, const fx32 depth, GFXTestBox *box)
+diff --git a/src/map_object.c b/src/map_object.c
+index e1ad203..b2419a7 100644
+--- a/src/map_object.c
++++ b/src/map_object.c
+@@ -347,6 +347,12 @@ void MapObject_Delete(MapObject *mapObj)
+ {
+ #ifdef SDK_PORT
+     GameSpeed_DeleteObject(mapObj);
++#endif
++#ifdef SDK_BUILD_VITA
++    {
++        extern void Vitanum_DialoguePortrait_OnObjectDeleted(const void *obj);
++        Vitanum_DialoguePortrait_OnObjectDeleted(mapObj);
++    }
+ #endif
+     const MapObjectManager *mapObjMan = MapObject_MapObjectManager(mapObj);
+ 
+diff --git a/src/overlay005/land_data.c b/src/overlay005/land_data.c
+index 8aa80f5..f5fcfc4 100644
+--- a/src/overlay005/land_data.c
++++ b/src/overlay005/land_data.c
+@@ -23,6 +23,9 @@
+ 
+ #include "comm_manager.h"
+ #include "easy3d.h"
++#ifdef SDK_BUILD_VITA
++#include "gfx_box_test.h"
++#endif
+ #include "heap.h"
+ #include "map_matrix.h"
+ #include "narc.h"
+@@ -1235,8 +1238,14 @@ static void LandDataManager_RenderLoadedMap(const u8 index, const LandDataManage
+     if (landDataMan->loadedMaps[index]->valid == TRUE) {
+         VecFx32 scale = { FX32_ONE, FX32_ONE, FX32_ONE };
+         MtxFx33 rotationMatrix = { FX32_ONE, 0, 0, 0, FX32_ONE, 0, 0, 0, FX32_ONE };
+-
++#ifdef SDK_BUILD_VITA
++        if (landDataMan->loadedMaps[index]->mapRenderObj.resMdl == NULL
++            || GFXBoxTest_IsModelInView(landDataMan->loadedMaps[index]->mapRenderObj.resMdl, &position, &rotationMatrix, &scale)) {
++            Easy3D_DrawRenderObj(&landDataMan->loadedMaps[index]->mapRenderObj, &position, &rotationMatrix, &scale);
++        }
++#else
+         Easy3D_DrawRenderObj(&landDataMan->loadedMaps[index]->mapRenderObj, &position, &rotationMatrix, &scale);
++#endif
+     }
+ 
+     if (landDataMan->loadedMaps[index]->valid == TRUE && landDataMan->loadedMaps[index]->mapPropManager != NULL) {
+@@ -2205,7 +2214,14 @@ static void LandDataManager_DistortionWorldRenderNextFloorMap(const u8 index, co
+     position.z += landDataMan->offset.z;
+ 
+     if (landDataMan->loadedMaps[index]->valid == TRUE) {
++#ifdef SDK_BUILD_VITA
++        if (landDataMan->loadedMaps[index]->mapRenderObj.resMdl == NULL
++            || GFXBoxTest_IsModelInView(landDataMan->loadedMaps[index]->mapRenderObj.resMdl, &position, &rotationMatrix, &scale)) {
++            Easy3D_DrawRenderObj(&landDataMan->loadedMaps[index]->mapRenderObj, &position, &rotationMatrix, &scale);
++        }
++#else
+         Easy3D_DrawRenderObj(&landDataMan->loadedMaps[index]->mapRenderObj, &position, &rotationMatrix, &scale);
++#endif
+     }
+ }
+ 
+diff --git a/src/overlay005/script_message.c b/src/overlay005/script_message.c
+index a0278bc..58475f7 100644
+--- a/src/overlay005/script_message.c
++++ b/src/overlay005/script_message.c
+@@ -10,6 +10,10 @@
+ #include "game_options.h"
+ #include "message.h"
+ #include "save_player.h"
++#ifdef SDK_BUILD_VITA
++#include "savedata_misc.h"
++#include "trainer_info.h"
++#endif
+ #include "script_manager.h"
+ #include "string_gf.h"
+ #include "string_template.h"
+@@ -28,7 +32,7 @@ static u8 GetTextFrameDelay(ScriptContext *ctx);
+ static void InitScriptMessage(FieldSystem *fieldSystem, ScriptMessage *msgData);
+ static void Init_ScriptMessageTemplate(FieldSystem *fieldSystem, StringTemplate *template, ScriptMessage *msgData);
+ static void OpenMessageBox(FieldSystem *fieldSystem, ScriptMessage *msgData);
+-static void LoadAndFormatMessage(ScriptMessage *msgData, const MessageLoader *msgLoader, u32 bufferEntryID);
++static void LoadAndFormatMessage(FieldSystem *fieldSystem, ScriptMessage *msgData, const MessageLoader *msgLoader, u32 bufferEntryID);
+ static void GetStringFromSentence(ScriptMessage *msgData, u16 sentenceType, u16 sentenceID, u16 word1, u16 word2);
+ static void PrintFieldMessage(ScriptMessage *msgData, int fontID, int renderDelay, int canSkipDelay, BOOL autoScroll);
+ static void PrintTextMessage(ScriptMessage *msgData, int fontID);
+@@ -49,7 +53,7 @@ void ScriptMessage_Show(ScriptContext *ctx, const MessageLoader *msgLoader, u16
+ 
+     InitScriptMessage(ctx->fieldSystem, &msgData);
+     OpenMessageBox(ctx->fieldSystem, &msgData);
+-    LoadAndFormatMessage(&msgData, msgLoader, messageID);
++    LoadAndFormatMessage(ctx->fieldSystem, &msgData, msgLoader, messageID);
+ 
+     if (msgOptions == NULL) {
+         renderDelay = GetTextFrameDelay(ctx);
+@@ -70,7 +74,7 @@ void ScriptMessage_ShowInstant(ScriptContext *ctx, const MessageLoader *msgLoade
+ 
+     InitScriptMessage(ctx->fieldSystem, &msgData);
+     OpenMessageBox(ctx->fieldSystem, &msgData);
+-    LoadAndFormatMessage(&msgData, msgLoader, messageID);
++    LoadAndFormatMessage(ctx->fieldSystem, &msgData, msgLoader, messageID);
+     PrintTextMessage(&msgData, FONT_MESSAGE);
+ }
+ 
+@@ -95,7 +99,7 @@ void ScriptMessage_ShowTemplate(ScriptContext *fieldSystem, StringTemplate *temp
+ 
+     Init_ScriptMessageTemplate(fieldSystem->fieldSystem, template, &msgData);
+     OpenMessageBox(fieldSystem->fieldSystem, &msgData);
+-    LoadAndFormatMessage(&msgData, fieldSystem->loader, bufferEntryID);
++    LoadAndFormatMessage(fieldSystem->fieldSystem, &msgData, fieldSystem->loader, bufferEntryID);
+     PrintFieldMessage(&msgData, FONT_MESSAGE, GetTextFrameDelay(fieldSystem), canSkipDelay, FALSE);
+ }
+ 
+@@ -135,10 +139,21 @@ static void OpenMessageBox(FieldSystem *fieldSystem, ScriptMessage *msgData)
+     Window_FillTilemap(msgData->window, 15);
+ }
+ 
+-static void LoadAndFormatMessage(ScriptMessage *msgData, const MessageLoader *msgLoader, u32 bufferEntryID)
++static void LoadAndFormatMessage(FieldSystem *fieldSystem, ScriptMessage *msgData, const MessageLoader *msgLoader, u32 bufferEntryID)
+ {
+     MessageLoader_GetString(msgLoader, bufferEntryID, msgData->tempBuf);
+     StringTemplate_Format(msgData->template, msgData->msgBuf, msgData->tempBuf);
++#ifdef SDK_BUILD_VITA
++    if (fieldSystem != NULL && fieldSystem->saveData != NULL) {
++        extern void Vitanum_DialoguePortrait_OnMessage(const u16 *chars, const u16 *rivalName, const u16 *playerName);
++        const MiscSaveBlock *misc = SaveData_MiscSaveBlockConst(fieldSystem->saveData);
++        const TrainerInfo *info = SaveData_GetTrainerInfo(fieldSystem->saveData);
++        Vitanum_DialoguePortrait_OnMessage(
++            String_GetData(msgData->msgBuf),
++            misc ? MiscSaveBlock_RivalName(misc) : NULL,
++            info ? TrainerInfo_Name(info) : NULL);
++    }
++#endif
+ }
+ 
+ static void GetStringFromSentence(ScriptMessage *msgData, u16 sentenceType, u16 sentenceID, u16 word1, u16 word2)

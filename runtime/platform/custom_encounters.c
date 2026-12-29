@@ -158,27 +158,29 @@ static int VMod_HandleScript(FieldSystem *f, unsigned script, void *object);
 int Vitanum_CustomContentEnabled(void) { return 0; }
 void Vitanum_SetCustomContentEnabled(int enabled) { (void)enabled; }
 void Vitanum_CustomEnc_PrepareDevBossWarp(int mode) { (void)mode; }
-void Vitanum_CustomEnc_PrepareEmeraldWarp(int realm) { (void)realm; }
-int Vitanum_CustomEnc_HasRecordersList(void *saveDataPtr) { (void)saveDataPtr; return 0; }
-int Vitanum_CustomEnc_HasRecordersListActive(void) { return 0; }
-uint32_t Vitanum_CustomEnc_GetRecordersStatusMask(unsigned *outRev) { if (outRev) *outRev = 1u; return 0u; }
-uint32_t Vitanum_CustomEnc_GetRecordersBossMask(unsigned *outRev) { if (outRev) *outRev = 1u; return 0u; }
-int Vitanum_CustomEnc_GetRecorderIcons(const u8 **outData, u32 *outSize) { (void)outData; (void)outSize; return 0; }
-int Vitanum_TryStartAccordPostCredits(FieldTask *task, int fromRunningField) { (void)task; (void)fromRunningField; return 0; }
-void Vitanum_LaunchAccordPostCreditsFromField(FieldSystem *f) { (void)f; }
+void Vitanum_Ext_PrepareRealmWarp(int realm) { (void)realm; }
+int Vitanum_CustomEnc_HasExtraCase(void *saveDataPtr) { (void)saveDataPtr; return 0; }
+int Vitanum_CustomEnc_HasExtraCaseActive(void) { return 0; }
+uint32_t Vitanum_CustomEnc_GetExtraCaseStatusMask(unsigned *outRev) { if (outRev) *outRev = 1u; return 0u; }
+uint32_t Vitanum_CustomEnc_GetExtraCaseMask(unsigned *outRev) { if (outRev) *outRev = 1u; return 0u; }
+int Vitanum_CustomEnc_GetExtraCaseIcons(const u8 **outData, u32 *outSize) { (void)outData; (void)outSize; return 0; }
+void Vitanum_CustomEnc_GetExtraCaseLabels(const char **outTitle, const char **outSubHeader) { (void)outTitle; (void)outSubHeader; }
+int Vitanum_Ext_TryStartPostCredits(FieldTask *task, int fromRunningField) { (void)task; (void)fromRunningField; return 0; }
+void Vitanum_Ext_LaunchPostCreditsFromField(FieldSystem *f) { (void)f; }
 void Vitanum_OnBattleReturnBeforeFadeIn(void *fieldPtr, int resultMask) { (void)fieldPtr; (void)resultMask; }
-void Vitanum_EmeraldRealmFieldTick(void *fieldPtr) { (void)fieldPtr; }
+void Vitanum_Ext_FieldTick(void *fieldPtr) { (void)fieldPtr; }
 void Vitanum_CustomEnc_NotifyArceusCleared(void *saveDataPtr) { (void)saveDataPtr; }
 void Vitanum_CustomEnc_NotifyHeatranCaught(void *saveDataPtr) { (void)saveDataPtr; }
-int Vitanum_ZeroDemoEnabled(void) { return 0; }
-const Location *Vitanum_ZeroDemoContinue(void *field) { (void)field; return NULL; }
-void Vitanum_ZeroDemoFieldTick(void *fieldPtr) { (void)fieldPtr; }
-void Vitanum_ZeroDemoRecordAudio(const int16_t *stereoInterleaved, int numFrames) { (void)stereoInterleaved; (void)numFrames; }
-int Vitanum_ZeroDemoShouldCaptureFrame(void) { return 0; }
-void Vitanum_ZeroDemoRecordFrame(const u8 *rgba960x544) { (void)rgba960x544; }
-int Vitanum_DistWorld_AizenActive(FieldSystem *fieldSystem) { (void)fieldSystem; return 0; }
+int Vitanum_CaptureDemoEnabled(void) { return 0; }
+const Location *Vitanum_CaptureDemoContinue(void *field) { (void)field; return NULL; }
+void Vitanum_CaptureDemoFieldTick(void *fieldPtr) { (void)fieldPtr; }
+unsigned Vitanum_CaptureDemoButtons(unsigned physical) { return physical; }
+void Vitanum_CaptureDemoRecordAudio(const int16_t *stereoInterleaved, int numFrames) { (void)stereoInterleaved; (void)numFrames; }
+int Vitanum_CaptureDemoShouldCaptureFrame(void) { return 0; }
+void Vitanum_CaptureDemoRecordFrame(const u8 *rgba960x544) { (void)rgba960x544; }
+int Vitanum_DistWorld_ExtActive(FieldSystem *fieldSystem) { (void)fieldSystem; return 0; }
 int Vitanum_DistWorld_LaunchReturnToTurnback(FieldSystem *fieldSystem) { (void)fieldSystem; return 0; }
-void Vitanum_LaunchDistWorldAizenWarpFromField(FieldSystem *fieldSystem) { (void)fieldSystem; }
+void Vitanum_Ext_LaunchAltWarpFromField(FieldSystem *fieldSystem) { (void)fieldSystem; }
 int Vitanum_CustomMon_WriteName(String *dst, int species, int form, int withArticle) { (void)dst; (void)species; (void)form; (void)withArticle; return 0; }
 int Vitanum_CustomMon_WriteShortName(String *dst, BoxPokemon *boxMon) { (void)dst; (void)boxMon; return 0; }
 int Vitanum_CustomKeyItem_CanUse(u16 item) { (void)item; return 0; }

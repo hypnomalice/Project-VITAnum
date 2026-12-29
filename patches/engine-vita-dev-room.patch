@@ -1,5 +1,5 @@
 diff --git a/include/data/map_headers.h b/include/data/map_headers.h
-index fc35efd03c5691c22b380846d41b1b8e5d6a363f..2cabaffdf918750c6344e8293ba454ca0bf6400c 100644
+index fc35efd..2cabaff 100644
 --- a/include/data/map_headers.h
 +++ b/include/data/map_headers.h
 @@ -7169,6 +7169,31 @@ static const MapHeader sMapHeaders[] = {
@@ -43,7 +43,7 @@ index fc35efd03c5691c22b380846d41b1b8e5d6a363f..2cabaffdf918750c6344e8293ba454ca
          .areaDataArchiveID = area_data_033,
          .preloadedMapObjectsArchiveID = 0xF,
 diff --git a/src/field_map_change.c b/src/field_map_change.c
-index b39b7a5fff5814d826d816b115a0c70488dcebfb..6f1b8f0b6eaf4e6a6622923a7b60a70ac71f2f15 100644
+index b39b7a5..6f1b8f0 100644
 --- a/src/field_map_change.c
 +++ b/src/field_map_change.c
 @@ -284,6 +284,10 @@ void FieldMapChange_UpdateGameData(FieldSystem *fieldSystem, BOOL noWarp)
@@ -100,7 +100,7 @@ index b39b7a5fff5814d826d816b115a0c70488dcebfb..6f1b8f0b6eaf4e6a6622923a7b60a70a
          ctx->state++;
          break;
 diff --git a/src/map_header_data.c b/src/map_header_data.c
-index 11cbc7afe1a613ce6e2d97c71b0ef10e2b52ffb8..de5a73b83f3895f4882cf69ae8900be3f9d9768d 100644
+index 11cbc7a..de5a73b 100644
 --- a/src/map_header_data.c
 +++ b/src/map_header_data.c
 @@ -227,6 +227,9 @@ void MapHeaderData_Load(FieldSystem *fieldSystem, enum MapHeaderID mapHeaderID)
@@ -127,7 +127,7 @@ index 11cbc7afe1a613ce6e2d97c71b0ef10e2b52ffb8..de5a73b83f3895f4882cf69ae8900be3
  
  static void MapHeaderData_LoadInitScripts(MapHeaderData *data, int headerID)
 diff --git a/src/script_manager.c b/src/script_manager.c
-index 736effab7e32c1d1ca5ae6838dca3540d9fbb981..52d822cccaabd857548b7521fc66c9133de61c07 100644
+index 736effa..f63f3db 100644
 --- a/src/script_manager.c
 +++ b/src/script_manager.c
 @@ -83,6 +83,9 @@ static u16 FieldSystem_GetFrameTableInitScriptID(FieldSystem *fieldSystem, const
@@ -159,10 +159,10 @@ index 736effab7e32c1d1ca5ae6838dca3540d9fbb981..52d822cccaabd857548b7521fc66c913
  
 +#ifdef SDK_BUILD_VITA
 +    {
-+        extern void Vitanum_DialoguePortrait_SetByGfxId(int gfxId, int mapId);
++        extern void Vitanum_DialoguePortrait_SetByGfxIdEx(int gfxId, int mapId, const void *ownerObj);
 +        int gfxId = (object != NULL) ? (int)MapObject_GetGraphicsID(object) : -1;
 +        int mapId = (fieldSystem && fieldSystem->location) ? (int)fieldSystem->location->mapHeaderID : -1;
-+        Vitanum_DialoguePortrait_SetByGfxId(gfxId, mapId);
++        Vitanum_DialoguePortrait_SetByGfxIdEx(gfxId, mapId, object);
 +    }
 +#endif
 +
@@ -170,7 +170,7 @@ index 736effab7e32c1d1ca5ae6838dca3540d9fbb981..52d822cccaabd857548b7521fc66c913
          ScriptManager_SetHiddenItem(scriptManager, scriptID);
      }
 diff --git a/src/terrain_collision_manager.c b/src/terrain_collision_manager.c
-index 1ce0bf9cca9d3167170c619ce46c3592542f3155..f27d83b580b59d2a801152119787b4c34b88978d 100644
+index 1ce0bf9..f27d83b 100644
 --- a/src/terrain_collision_manager.c
 +++ b/src/terrain_collision_manager.c
 @@ -253,7 +253,12 @@ u8 TerrainCollisionManager_GetTileBehavior(const FieldSystem *fieldSystem, const
@@ -187,7 +187,7 @@ index 1ce0bf9cca9d3167170c619ce46c3592542f3155..f27d83b580b59d2a801152119787b4c3
  
      return INVALID_TILE_BEHAVIOR;
 diff --git a/src/underground/mining.c b/src/underground/mining.c
-index 740daea68c1b1d6b5fe0093a81184b814ee18477..a414390f10480f980d9bc121a157c2d61590790c 100644
+index 740daea..a414390 100644
 --- a/src/underground/mining.c
 +++ b/src/underground/mining.c
 @@ -317,6 +317,25 @@ static void Mining_SendNormalRadarResults(void);
@@ -619,7 +619,7 @@ index 740daea68c1b1d6b5fe0093a81184b814ee18477..a414390f10480f980d9bc121a157c2d6
 +int Vitanum_DevMiningActive(void){return sVitanumDevMining;}
 +#endif
 diff --git a/src/underground/text_printer.c b/src/underground/text_printer.c
-index 7b98873795853ef4ac0db7b36430034602b2eb93..6345d514e8f1aea27579c3bbc3d72dc48031c12b 100644
+index 7b98873..6345d51 100644
 --- a/src/underground/text_printer.c
 +++ b/src/underground/text_printer.c
 @@ -147,6 +147,10 @@ static String *UndergroundTextPrinter_GetString(UndergroundTextPrinter *textPrin

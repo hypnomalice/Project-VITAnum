@@ -120,7 +120,7 @@ index c0a5bd7ef90c0843c5ead0fdec07621ac7c9efde..9ffb1c81f92ba4d6792439cd53db13c6
      arenaLo += size;
      arenaLo = (u8 *)OSi_ROUND(arenaLo, align);
 diff --git a/libraries/sim/src/sim_audio.cpp b/libraries/sim/src/sim_audio.cpp
-index fd76477a0380e1877e5b2779eec6662d999cea60..e800a9cb44a106e64860a31fb936d8d93f828f6f 100644
+index fd76477a0380e1877e5b2779eec6662d999cea60..e43d193f053950477f31877b7db798912a5e99f5 100644
 --- a/libraries/sim/src/sim_audio.cpp
 +++ b/libraries/sim/src/sim_audio.cpp
 @@ -5,6 +5,9 @@
@@ -138,7 +138,7 @@ index fd76477a0380e1877e5b2779eec6662d999cea60..e800a9cb44a106e64860a31fb936d8d9
  static void PanOutput(s32 in, s32 * left, s32 * right, int chNo);
  
 +#ifdef SDK_BUILD_VITA
-+extern "C" void Vitanum_ZeroDemoRecordAudio(const int16_t *stereoInterleaved, int numFrames);
++extern "C" void Vitanum_CaptureDemoRecordAudio(const int16_t *stereoInterleaved, int numFrames);
 +#endif
  void SIM_Audio_Callback(void *userdata, Uint8 *stream, int len)
  {
@@ -160,7 +160,7 @@ index fd76477a0380e1877e5b2779eec6662d999cea60..e800a9cb44a106e64860a31fb936d8d9
 +        }
 +    }
 +    Vitanum_CustomBGM_Mix(tempbuf, len / 4, s_requestedAudioSpec.freq);
-+    Vitanum_ZeroDemoRecordAudio(tempbuf, len / 4);
++    Vitanum_CaptureDemoRecordAudio(tempbuf, len / 4);
 +    #endif
      #ifdef SDK_TRACY_ENABLE
      TracyCZoneEnd(ctx);

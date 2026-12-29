@@ -39,9 +39,20 @@ typedef struct {
     char name[64];
     char author[64];
     char version[24];
+    char description[96];
     char rootDir[VMOD_PATH_LEN];
     int enabled;
+    int npcCount;
+    int trainerCount;
+    int wildCount;
+    int narcCount;
+    int bgmCount;
 } VModPack;
+
+typedef struct {
+    char id[48];
+    int enabled;
+} VModConfigEntry;
 
 typedef struct {
     char name[48];
@@ -196,6 +207,10 @@ typedef struct {
 static int                sVModInit = 0;
 static VModPack           sVMods[VMOD_MAX_MODS];
 static int                sVModCount = 0;
+static int                sVModActiveCount = 0;
+static VModConfigEntry    sVModConfig[VMOD_MAX_MODS * 2];
+static int                sVModConfigCount = 0;
+static char               sVModConfigFile[VMOD_PATH_LEN];
 static VModFlag           sVModFlags[VMOD_MAX_FLAGS];
 static int                sVModFlagCount = 0;
 static char               sVModFlagsFile[VMOD_PATH_LEN];
@@ -489,10 +504,83 @@ static void VMod_OnModIni(const char *sec, const char *k, const char *v, void *c
 {
     (void)sec;
     VModPack *p = (VModPack *)ctx;
-    if (VMod_StrEqI(k, "name"))        snprintf(p->name, sizeof(p->name), "%s", v);
-    else if (VMod_StrEqI(k, "author")) snprintf(p->author, sizeof(p->author), "%s", v);
-    else if (VMod_StrEqI(k, "version")) snprintf(p->version, sizeof(p->version), "%s", v);
-    else if (VMod_StrEqI(k, "enabled")) p->enabled = VMod_ParseInt(v, 1) ? 1 : 0;
+    if (VMod_StrEqI(k, "name"))             snprintf(p->name, sizeof(p->name), "%s", v);
+    else if (VMod_StrEqI(k, "author"))      snprintf(p->author, sizeof(p->author), "%s", v);
+    else if (VMod_StrEqI(k, "version"))     snprintf(p->version, sizeof(p->version), "%s", v);
+    else if (VMod_StrEqI(k, "description")) snprintf(p->description, sizeof(p->description), "%s", v);
+    else if (VMod_StrEqI(k, "enabled"))     p->enabled = VMod_ParseInt(v, 1) ? 1 : 0;
+}
+
+/* ---- Persistent Mod Enable/Disable Config (mods_config.ini) ---- */
+static void VMod_LoadConfig(void)
+{
+    sVModConfigCount = 0;
+#ifdef __vita__
+    snprintf(sVModConfigFile, sizeof(sVModConfigFile), "ux0:data/VITAnum/mods_config.ini");
+#else
+    snprintf(sVModConfigFile, sizeof(sVModConfigFile), "mods_config.ini");
+#endif
+    FILE *f = fopen(sVModConfigFile, "rb");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof(line), f)) {
+        VMod_Trim(line);
+        if (!line[0] || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char *k = line;
+        char *v = eq + 1;
+        VMod_Trim(k);
+        VMod_Trim(v);
+        if (k[0] && sVModConfigCount < (int)(sizeof(sVModConfig) / sizeof(sVModConfig[0]))) {
+            snprintf(sVModConfig[sVModConfigCount].id, sizeof(sVModConfig[0].id), "%s", k);
+            sVModConfig[sVModConfigCount].enabled = VMod_ParseInt(v, 1) ? 1 : 0;
+            sVModConfigCount++;
+        }
+    }
+    fclose(f);
+}
+
+static int VMod_LookupConfigOverride(const char *modId, int *outEnabled)
+{
+    if (!modId || !modId[0]) return 0;
+    for (int i = 0; i < sVModConfigCount; ++i) {
+        if (VMod_StrEqI(sVModConfig[i].id, modId)) {
+            if (outEnabled) *outEnabled = sVModConfig[i].enabled ? 1 : 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int VMod_SaveConfig(void)
+{
+    if (!sVModConfigFile[0]) {
+#ifdef __vita__
+        snprintf(sVModConfigFile, sizeof(sVModConfigFile), "ux0:data/VITAnum/mods_config.ini");
+#else
+        snprintf(sVModConfigFile, sizeof(sVModConfigFile), "mods_config.ini");
+#endif
+    }
+    FILE *f = fopen(sVModConfigFile, "wb");
+    if (!f) return 0;
+    fprintf(f, "[enabled]\n");
+    for (int i = 0; i < sVModCount; ++i) {
+        fprintf(f, "%s = %d\n", sVMods[i].id, sVMods[i].enabled ? 1 : 0);
+    }
+    /* Preserve toggles for any temporarily absent packs in mods_config.ini. */
+    for (int c = 0; c < sVModConfigCount; ++c) {
+        int found = 0;
+        for (int i = 0; i < sVModCount; ++i) {
+            if (VMod_StrEqI(sVMods[i].id, sVModConfig[c].id)) { found = 1; break; }
+        }
+        if (!found) {
+            fprintf(f, "%s = %d\n", sVModConfig[c].id, sVModConfig[c].enabled ? 1 : 0);
+        }
+    }
+    fclose(f);
+    return 1;
 }
 
 static void VMod_OnNarcIni(const char *sec, const char *k, const char *v, void *ctx)
@@ -846,27 +934,43 @@ static void VMod_OnWildsIni(const char *sec, const char *k, const char *v, void 
     }
 }
 
-static void VMod_MountModDir(const char *modRoot, const char *folderName)
+static void VMod_DiscoverModDir(const char *modRoot, const char *folderName)
 {
     if (sVModCount >= VMOD_MAX_MODS) return;
+    /* Deduplicate by folder id across fallback scan roots. */
+    for (int i = 0; i < sVModCount; ++i) {
+        if (VMod_StrEqI(sVMods[i].id, folderName)) return;
+    }
     char iniPath[VMOD_PATH_LEN];
     snprintf(iniPath, sizeof(iniPath), "%s/mod.ini", modRoot);
     FILE *chk = fopen(iniPath, "rb");
     if (!chk) return;
     fclose(chk);
 
-    VModPack *p = &sVMods[sVModCount];
+    VModPack *p = &sVMods[sVModCount++];
     memset(p, 0, sizeof(*p));
     snprintf(p->id, sizeof(p->id), "%s", folderName);
     snprintf(p->name, sizeof(p->name), "%s", folderName);
     snprintf(p->rootDir, sizeof(p->rootDir), "%s", modRoot);
     p->enabled = 1;
     VMod_ParseIniFile(iniPath, VMod_OnModIni, p);
-    if (!p->enabled) {
-        fprintf(stderr, "[vmod] skipping disabled mod '%s'\n", p->name);
-        return;
+    int cfgEnabled = 0;
+    if (VMod_LookupConfigOverride(p->id, &cfgEnabled)) {
+        p->enabled = cfgEnabled;
     }
-    sVModCount++;
+}
+
+static void VMod_MountDiscoveredPack(VModPack *p)
+{
+    if (!p || !p->enabled) return;
+    const char *modRoot = p->rootDir;
+    char iniPath[VMOD_PATH_LEN];
+
+    const int narcBefore    = sVModNarcCount;
+    const int mapBefore     = sVModMapCount;
+    const int npcBefore     = sVModNpcCount;
+    const int trainerBefore = sVModTrainerCount;
+    const int wildBefore    = sVModWildCount;
 
     VModLoadCtx lctx = { modRoot, -1 };
     snprintf(iniPath, sizeof(iniPath), "%s/narc_overrides.ini", modRoot);
@@ -876,7 +980,8 @@ static void VMod_MountModDir(const char *modRoot, const char *folderName)
     memset(&bctx, 0, sizeof(bctx));
     bctx.modRoot = modRoot; bctx.seq = -1; bctx.map = -1;
     snprintf(iniPath, sizeof(iniPath), "%s/bgm.ini", modRoot);
-    if (VMod_ParseIniFile(iniPath, VMod_OnBgmIni, &bctx)) VMod_FlushBgm(&bctx);
+    int hadBgmIni = VMod_ParseIniFile(iniPath, VMod_OnBgmIni, &bctx);
+    if (hadBgmIni) VMod_FlushBgm(&bctx);
 
     VModMapsCtx mctx = { modRoot, 0, -1 };
     snprintf(iniPath, sizeof(iniPath), "%s/maps.ini", modRoot);
@@ -898,9 +1003,29 @@ static void VMod_MountModDir(const char *modRoot, const char *folderName)
     snprintf(iniPath, sizeof(iniPath), "%s/wild_encounters.ini", modRoot);
     VMod_ParseIniFile(iniPath, VMod_OnWildsIni, &lctx);
 
+    p->narcCount    = sVModNarcCount - narcBefore;
+    p->npcCount     = sVModNpcCount - npcBefore;
+    p->trainerCount = sVModTrainerCount - trainerBefore;
+    p->wildCount    = sVModWildCount - wildBefore;
+    p->bgmCount     = (sVModMapCount - mapBefore) + (hadBgmIni ? 1 : 0);
+    sVModActiveCount++;
+
     fprintf(stderr, "[vmod] mounted mod '%s' v%s by %s (%s)\n",
         p->name, p->version[0] ? p->version : "1.0",
         p->author[0] ? p->author : "unknown", modRoot);
+}
+
+static void VMod_SortDiscovered(void)
+{
+    for (int i = 1; i < sVModCount; ++i) {
+        VModPack key = sVMods[i];
+        int j = i - 1;
+        while (j >= 0 && strcmp(sVMods[j].id, key.id) > 0) {
+            sVMods[j + 1] = sVMods[j];
+            j--;
+        }
+        sVMods[j + 1] = key;
+    }
 }
 
 static void VMod_ScanBaseDir(const char *baseDir)
@@ -914,7 +1039,7 @@ static void VMod_ScanBaseDir(const char *baseDir)
         if (SCE_S_ISDIR(ent.d_stat.st_mode)) {
             char sub[VMOD_PATH_LEN];
             snprintf(sub, sizeof(sub), "%s/%s", baseDir, ent.d_name);
-            VMod_MountModDir(sub, ent.d_name);
+            VMod_DiscoverModDir(sub, ent.d_name);
         }
     }
     sceIoDclose(dfd);
@@ -926,10 +1051,59 @@ static void VMod_ScanBaseDir(const char *baseDir)
         if (ent->d_name[0] == '.') continue;
         char sub[VMOD_PATH_LEN];
         snprintf(sub, sizeof(sub), "%s/%s", baseDir, ent->d_name);
-        VMod_MountModDir(sub, ent->d_name);
+        VMod_DiscoverModDir(sub, ent->d_name);
     }
     closedir(dir);
 #endif
+}
+
+static void VMod_ClearAllRuntimeData(void)
+{
+    for (int i = 0; i < VMOD_MAX_BLOBS; ++i) {
+        if (sVModBlobs[i].data) {
+            free(sVModBlobs[i].data);
+        }
+        memset(&sVModBlobs[i], 0, sizeof(sVModBlobs[i]));
+    }
+    sVModCount = 0;
+    sVModActiveCount = 0;
+    sVModNarcCount = 0;
+    sVModMapCount = 0;
+    sVModWarpCount = 0;
+    sVModStringCount = 0;
+    sVModNpcCount = 0;
+    sVModTrainerCount = 0;
+    sVModWildCount = 0;
+    sVModCurMapHeader = -1;
+    sVModCurMModelCount = 0;
+    sVModActiveTrainerIdx = -1;
+    Vitanum_CustomBGM_ResetModTracks();
+}
+
+static void VMod_ScanAndMountAll(void)
+{
+#ifdef __vita__
+    sceIoMkdir("ux0:data/VITAnum", 0777);
+    sceIoMkdir("ux0:data/VITAnum/mods", 0777);
+#endif
+    VMod_LoadConfig();
+#ifdef __vita__
+    VMod_ScanBaseDir("ux0:data/VITAnum/mods");
+#else
+    VMod_ScanBaseDir("mods");
+    VMod_ScanBaseDir("ux0:data/VITAnum/mods");
+#endif
+    VMod_SortDiscovered();
+    for (int i = 0; i < sVModCount; ++i) {
+        if (sVMods[i].enabled) {
+            VMod_MountDiscoveredPack(&sVMods[i]);
+        } else {
+            fprintf(stderr, "[vmod] discovered disabled mod '%s' (%s)\n", sVMods[i].name, sVMods[i].id);
+        }
+    }
+    fprintf(stderr, "[vmod] initialized: %d/%d mod(s) active, %d narc, %d maps, %d warps, %d strings, %d npcs, %d trainers, %d wilds\n",
+        sVModActiveCount, sVModCount, sVModNarcCount, sVModMapCount, sVModWarpCount,
+        sVModStringCount, sVModNpcCount, sVModTrainerCount, sVModWildCount);
 }
 
 void VitanumMod_Init(void)
@@ -937,21 +1111,71 @@ void VitanumMod_Init(void)
     if (sVModInit) return;
     sVModInit = 1;
     VMod_LoadFlags();
-#ifdef __vita__
-    VMod_ScanBaseDir("ux0:data/VITAnum/mods");
-#else
-    VMod_ScanBaseDir("mods");
-    VMod_ScanBaseDir("ux0:data/VITAnum/mods");
-#endif
-    fprintf(stderr, "[vmod] initialized: %d mod(s), %d narc, %d maps, %d warps, %d strings, %d npcs, %d trainers, %d wilds\n",
-        sVModCount, sVModNarcCount, sVModMapCount, sVModWarpCount,
-        sVModStringCount, sVModNpcCount, sVModTrainerCount, sVModWildCount);
+    VMod_ScanAndMountAll();
+}
+
+void VitanumMod_Reload(void)
+{
+    sVModInit = 1;
+    VMod_ClearAllRuntimeData();
+    VMod_LoadFlags();
+    VMod_ScanAndMountAll();
+}
+
+int VitanumMod_GetModCount(void)
+{
+    VitanumMod_Init();
+    return sVModCount;
 }
 
 int VitanumMod_GetLoadedModCount(void)
 {
     VitanumMod_Init();
-    return sVModCount;
+    return sVModActiveCount;
+}
+
+int VitanumMod_GetModInfo(int index, VitanumModInfo *out)
+{
+    VitanumMod_Init();
+    if (!out || index < 0 || index >= sVModCount) return 0;
+    const VModPack *p = &sVMods[index];
+    memset(out, 0, sizeof(*out));
+    snprintf(out->id, sizeof(out->id), "%s", p->id);
+    snprintf(out->name, sizeof(out->name), "%s", p->name);
+    snprintf(out->author, sizeof(out->author), "%s", p->author);
+    snprintf(out->version, sizeof(out->version), "%s", p->version);
+    snprintf(out->description, sizeof(out->description), "%s", p->description);
+    out->enabled      = p->enabled ? 1 : 0;
+    out->npcCount     = p->npcCount;
+    out->trainerCount = p->trainerCount;
+    out->wildCount    = p->wildCount;
+    out->narcCount    = p->narcCount;
+    out->bgmCount     = p->bgmCount;
+    return 1;
+}
+
+void VitanumMod_SetModEnabled(int index, int enabled)
+{
+    VitanumMod_Init();
+    if (index < 0 || index >= sVModCount) return;
+    sVMods[index].enabled = enabled ? 1 : 0;
+}
+
+int VitanumMod_SaveAndApplyConfig(void)
+{
+    VitanumMod_Init();
+    if (!VMod_SaveConfig()) return 0;
+    VitanumMod_Reload();
+    return 1;
+}
+
+const char *VitanumMod_GetModsDirDisplay(void)
+{
+#ifdef __vita__
+    return "ux0:data/VITAnum/mods/";
+#else
+    return "mods/";
+#endif
 }
 
 /* ---- Runtime Hook Integration ---- */
@@ -984,7 +1208,7 @@ static int VMod_AssignMapMModelDonor(const char *mmodelPath)
 static int VMod_NarcOverride(int narcID, int memberIndex, const u8 **outData, u32 *outSize)
 {
     VitanumMod_Init();
-    if (sVModCount == 0) return 0;
+    if (sVModActiveCount == 0) return 0;
 
     /* 1. Active mod trainer battle graphics (5-frame sprite, mugshot, banner) */
     if (sVModActiveTrainerIdx >= 0 && sVModActiveTrainerIdx < sVModTrainerCount) {

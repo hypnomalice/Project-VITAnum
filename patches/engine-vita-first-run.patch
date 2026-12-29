@@ -512,23 +512,27 @@ index 9e56847..34a6998 100644
      TrainerInfo_SetMoney(SaveData_GetTrainerInfo(saveData), 3000);
      SystemFlag_SetBagAcquired(SaveData_GetVarsFlags(saveData));
 diff --git a/src/main_menu/main_menu.c b/src/main_menu/main_menu.c
-index 8d90afc..92a1fb8 100644
+index 8d90afc..deacbc1 100644
 --- a/src/main_menu/main_menu.c
 +++ b/src/main_menu/main_menu.c
-@@ -54,6 +54,12 @@
+@@ -54,6 +54,16 @@
  #include "res/text/bank/main_menu_options.h"
  #include "res/text/bank/unk_0695.h"
  
 +#ifdef SDK_BUILD_VITA
++#include <stdio.h>
 +#include "mods/runtime.h"
 +extern const ApplicationManagerTemplate *Vitanum_OptionsMenuTemplate(void);
++extern const ApplicationManagerTemplate *Vitanum_ModsMenuTemplate(void);
++extern int VitanumMod_GetModCount(void);
++extern int VitanumMod_GetLoadedModCount(void);
 +extern int Vitanum_AutoTestEnabled(void);
 +#endif
 +
  FS_EXTERN_OVERLAY(game_start);
  FS_EXTERN_OVERLAY(game_opening);
  FS_EXTERN_OVERLAY(main_menu);
-@@ -98,12 +104,18 @@ enum MainMenuNextApp {
+@@ -98,12 +108,20 @@ enum MainMenuNextApp {
      NEXT_APP_GBA_MIGRATION,
      NEXT_APP_WII_CONNECTION,
      NEXT_APP_WFC_SETTINGS,
@@ -536,6 +540,7 @@ index 8d90afc..92a1fb8 100644
 +    NEXT_APP_WII_MSG_SETTINGS,
 +#ifdef SDK_BUILD_VITA
 +    NEXT_APP_VITANUM_OPTIONS,
++    NEXT_APP_VITANUM_MODS,
 +#endif
  };
  
@@ -544,21 +549,23 @@ index 8d90afc..92a1fb8 100644
      MAIN_MENU_OPTION_NEW_GAME,
 +#ifdef SDK_BUILD_VITA
 +    MAIN_MENU_OPTION_VITANUM_OPTIONS,
++    MAIN_MENU_OPTION_VITANUM_MODS,
 +#endif
      MAIN_MENU_OPTION_MYSTERY_GIFT,
      MAIN_MENU_OPTION_RANGER_LINK,
      MAIN_MENU_OPTION_GBA_MIGRATION,
-@@ -240,6 +252,9 @@ typedef struct MainMenuOptionTemplate {
+@@ -240,6 +258,10 @@ typedef struct MainMenuOptionTemplate {
  } MainMenuOptionTemplate;
  
  static BOOL RenderContinueOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *param2, int yPos);
 +#ifdef SDK_BUILD_VITA
 +static BOOL RenderVitanumOptionsOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *param2, int yPos);
++static BOOL RenderVitanumModsOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *param2, int yPos);
 +#endif
  static BOOL RenderMysteryGiftOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *param2, int yPos);
  static BOOL RenderRangerLinkOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *param2, int yPos);
  static BOOL RenderGBAMigrationOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *param2, int yPos);
-@@ -264,6 +279,14 @@ static MainMenuOptionTemplate sOptions[NUM_MAIN_MENU_OPTIONS] = {
+@@ -264,6 +286,20 @@ static MainMenuOptionTemplate sOptions[NUM_MAIN_MENU_OPTIONS] = {
          .textEntryID = MainMenuOptions_Text_NewGame,
          .renderFunc = NULL,
      },
@@ -569,11 +576,17 @@ index 8d90afc..92a1fb8 100644
 +        .textEntryID = -1,
 +        .renderFunc = RenderVitanumOptionsOption,
 +    },
++    [MAIN_MENU_OPTION_VITANUM_MODS] = {
++        .appToLoad = NEXT_APP_VITANUM_MODS,
++        .height = TEXT_LINES_TILES(1),
++        .textEntryID = -1,
++        .renderFunc = RenderVitanumModsOption,
++    },
 +#endif
      [MAIN_MENU_OPTION_MYSTERY_GIFT] = {
          .appToLoad = NEXT_APP_MYSTERY_GIFT,
          .height = TEXT_LINES_TILES(1),
-@@ -714,6 +737,11 @@ static void SetTemplateNumberCustomFormatting(StringTemplate *strTemplate, int n
+@@ -714,6 +750,11 @@ static void SetTemplateNumberCustomFormatting(StringTemplate *strTemplate, int n
  
  static BOOL RenderContinueOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *window, int yPos)
  {
@@ -585,7 +598,7 @@ index 8d90afc..92a1fb8 100644
      StringTemplate *strTemplate; // Forward-declaration required to match.
  
      MessageLoader *msgLoader = MessageLoader_Init(MSG_LOADER_LOAD_ON_DEMAND, NARC_INDEX_MSGDATA__PL_MSG, TEXT_BANK_MAIN_MENU_OPTIONS, HEAP_ID_MAIN_MENU);
-@@ -764,6 +792,28 @@ static BOOL RenderContinueOption(MainMenuAppData *appData, enum MainMenuOption o
+@@ -764,6 +805,66 @@ static BOOL RenderContinueOption(MainMenuAppData *appData, enum MainMenuOption o
      return TRUE;
  }
  
@@ -609,12 +622,50 @@ index 8d90afc..92a1fb8 100644
 +
 +    return TRUE;
 +}
++
++static BOOL RenderVitanumModsOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *window, int yPos)
++{
++    if (window->window->bgConfig == NULL) {
++        Window_Add(appData->bgConfig, window->window, window->bgLayer, 3, yPos, window->width, window->height, window->textPltt, window->baseTile);
++        Window_FillTilemap(window->window, window->backgroundColorIdx);
++        String *label = Mods_StringFromUtf8("MODS", HEAP_ID_MAIN_MENU);
++        Text_AddPrinterWithParamsAndColor(window->window, FONT_SYSTEM, label, 0, 0, TEXT_SPEED_NO_TRANSFER, TEXT_COLOR(1, 2, 15), NULL);
++        String_Free(label);
++
++        int total = VitanumMod_GetModCount();
++        int active = VitanumMod_GetLoadedModCount();
++        if (total > 0) {
++            char badge[24];
++            if (active > 0) {
++                snprintf(badge, sizeof(badge), "%d/%d ON", active, total);
++            } else {
++                snprintf(badge, sizeof(badge), "%d FOUND", total);
++            }
++            String *badgeStr = Mods_StringFromUtf8(badge, HEAP_ID_MAIN_MENU);
++            int badgeW = Font_CalcStringWidth(FONT_SYSTEM, badgeStr, 0);
++            int x = window->width * 8 - badgeW - 2;
++            if (x < 64) x = 64;
++            Text_AddPrinterWithParamsAndColor(window->window, FONT_SYSTEM, badgeStr, x, 0, TEXT_SPEED_NO_TRANSFER,
++                active > 0 ? TEXT_COLOR(3, 4, 15) : TEXT_COLOR(1, 2, 15), NULL);
++            String_Free(badgeStr);
++        }
++    } else {
++        Window_SetXPos(window->window, 3);
++        Window_SetYPos(window->window, yPos);
++    }
++
++    Window_DrawStandardFrame(window->window, FALSE, window->frameBaseTile, window->framePltt);
++    ClearWirelessIcon(appData, OPTION_WINDOW_WIDTH, yPos);
++    appData->optionApps[option] = sOptions[option].appToLoad;
++
++    return TRUE;
++}
 +#endif
 +
  static BOOL RenderGBAMigrationOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *window, int yPos)
  {
      if (appData->agbGameType == 0) {
-@@ -868,6 +918,13 @@ static BOOL RenderWiiConnectionOption(MainMenuAppData *appData, enum MainMenuOpt
+@@ -868,6 +969,13 @@ static BOOL RenderWiiConnectionOption(MainMenuAppData *appData, enum MainMenuOpt
  
  static BOOL RenderWFCSettingsOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *window, int yPos)
  {
@@ -628,7 +679,7 @@ index 8d90afc..92a1fb8 100644
      MainMenuUtil_ShowWindowAtPos(appData->bgConfig, window, 3, yPos, sOptions[option].textEntryID);
      appData->optionWirelessIconTypes[option] = WIRELESS_ICON_WIFI;
  
-@@ -879,6 +936,13 @@ static BOOL RenderWFCSettingsOption(MainMenuAppData *appData, enum MainMenuOptio
+@@ -879,6 +987,13 @@ static BOOL RenderWFCSettingsOption(MainMenuAppData *appData, enum MainMenuOptio
  
  static BOOL RenderWiiMsgSettingsOption(MainMenuAppData *appData, enum MainMenuOption option, MainMenuWindow *window, int yPos)
  {
@@ -642,7 +693,7 @@ index 8d90afc..92a1fb8 100644
      MainMenuUtil_ShowWindowAtPos(appData->bgConfig, window, 3, yPos, sOptions[option].textEntryID);
      appData->optionWirelessIconTypes[option] = WIRELESS_ICON_NONE;
  
-@@ -962,12 +1026,20 @@ static void FocusNextOption(MainMenuAppData *appData, int direction)
+@@ -962,12 +1077,20 @@ static void FocusNextOption(MainMenuAppData *appData, int direction)
  
          // Top of the list
          if (nextFocused == -1) {
@@ -663,7 +714,7 @@ index 8d90afc..92a1fb8 100644
          }
  
          // Reached either the top or the bottom of the list
-@@ -1135,6 +1207,9 @@ static BOOL MainMenu_Init(ApplicationManager *appMan, int *unused)
+@@ -1135,6 +1258,9 @@ static BOOL MainMenu_Init(ApplicationManager *appMan, int *unused)
  
      if (!SaveData_DataExists(appData->saveData)) {
          appData->isNewGame = TRUE;
@@ -673,7 +724,7 @@ index 8d90afc..92a1fb8 100644
      }
  
      Sound_ConfigureBGMChannelsAndReverb(SOUND_CHANNEL_CONFIG_DEFAULT);
-@@ -1179,7 +1254,11 @@ static BOOL MainMenu_Main(ApplicationManager *appMan, int *state)
+@@ -1179,7 +1305,11 @@ static BOOL MainMenu_Main(ApplicationManager *appMan, int *state)
      case MAIN_MENU_STATE_CHECK_NEW_GAME_AND_GBA:
          appData->wirelessCheckState = MAIN_MENU_WIRELESS_CHECK_IDLE;
  
@@ -685,7 +736,7 @@ index 8d90afc..92a1fb8 100644
              appData->nextApplication = NEXT_APP_GAME_INTRO;
              MainMenuUtil_StartScreenFadeToState(FADE_TYPE_BRIGHTNESS_OUT, MAIN_MENU_STATE_EXIT, state, MAIN_MENU_STATE_WAIT_SCREEN_TRANSITION);
          } else {
-@@ -1222,9 +1301,19 @@ static BOOL MainMenu_Main(ApplicationManager *appMan, int *state)
+@@ -1222,9 +1352,19 @@ static BOOL MainMenu_Main(ApplicationManager *appMan, int *state)
              }
  
              if (appData->nextApplication == NEXT_APP_GAME_INTRO) {
@@ -705,13 +756,16 @@ index 8d90afc..92a1fb8 100644
              } else {
                  if ((appData->nextApplication == NEXT_APP_WII_CONNECTION) || (appData->nextApplication == NEXT_APP_WFC_SETTINGS)) {
                      MainMenuUtil_SetFadeToWhite(TRUE);
-@@ -1327,6 +1416,11 @@ static void EnqueueNextApplication(MainMenuAppData *appData)
+@@ -1327,6 +1467,14 @@ static void EnqueueNextApplication(MainMenuAppData *appData)
      case NEXT_APP_TITLE_SCREEN:
          EnqueueApplication(FS_OVERLAY_ID(game_opening), &gTitleScreenAppTemplate);
          break;
 +#ifdef SDK_BUILD_VITA
 +    case NEXT_APP_VITANUM_OPTIONS:
 +        EnqueueApplication(FS_OVERLAY_ID_NONE, Vitanum_OptionsMenuTemplate());
++        break;
++    case NEXT_APP_VITANUM_MODS:
++        EnqueueApplication(FS_OVERLAY_ID_NONE, Vitanum_ModsMenuTemplate());
 +        break;
 +#endif
      }

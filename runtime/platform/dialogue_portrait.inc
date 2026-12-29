@@ -14,6 +14,8 @@
  * Enabled in both Dev and Tester VPKs (configurable via Options -> VS PORTRAIT).
  * ============================================================================ */
 
+#include "constants/charcode.h"
+#include "cyrus_portrait_data.h"
 #include "narc.h"
 #include "private_mod_detect.h"
 
@@ -71,6 +73,7 @@ enum PortraitSourceKind {
     PSRC_TRFGRA_SCAN = 2,    /* trfgra.narc member 4 (160x80 scan, left 80x80) */
     PSRC_TRFGRA_FRAME = 3,   /* trfgra.narc member 0 specific frame */
     PSRC_INTRO_64X128 = 4,   /* demo/intro/intro.narc 64x128 portrait cropped to 64x80 */
+    PSRC_EMBEDDED_96X64 = 5, /* Embedded native 96x64 4bpp VS bust portrait */
 };
 
 typedef struct OfficialPortraitEntry {
@@ -103,8 +106,8 @@ static const OfficialPortraitEntry sOfficialPortraits[] = {
     { OBJ_EVENT_GFX_ARGENTA,      VITANUM_PORTRAIT_ARGENTA,      PSRC_VS_NARC,       121, 122, 0 },
     { OBJ_EVENT_GFX_PALMER,       VITANUM_PORTRAIT_PALMER,       PSRC_VS_NARC,       125, 126, 0 },
 
-    /* 9 Major Story & Partner Trainers -> clean 80x80 trainer sprites */
-    { OBJ_EVENT_GFX_CYRUS,        VITANUM_PORTRAIT_CYRUS,        PSRC_TRFGRA_SCAN,   86,   0, 0 },
+    /* Native 96x64 Cyrus VS bust + 8 Major Story & Partner Trainers (80x80 trfgra) */
+    { OBJ_EVENT_GFX_CYRUS,        VITANUM_PORTRAIT_CYRUS,        PSRC_EMBEDDED_96X64, 0,   0, 0 },
     { OBJ_EVENT_GFX_MARS,         VITANUM_PORTRAIT_MARS,         PSRC_TRFGRA_SCAN,   72,   0, 0 },
     { OBJ_EVENT_GFX_JUPITER,      VITANUM_PORTRAIT_JUPITER,      PSRC_TRFGRA_SCAN,   87,   0, 0 },
     { OBJ_EVENT_GFX_SATURN,       VITANUM_PORTRAIT_SATURN,       PSRC_TRFGRA_SCAN,   88,   0, 0 },
@@ -131,6 +134,7 @@ static volatile int sPortraitMessageOpen = 0;
 static volatile int sPortraitReady = 0;
 static volatile unsigned sPortraitRevision = 0;
 static volatile int sPortraitAnimFrame = 0;
+static const void *sPortraitOwnerObj = NULL;
 
 /* Display geometry for the currently decoded portrait (sleeker ~22% smaller scale) */
 static int sPortraitDrawW = 226;
@@ -500,6 +504,36 @@ static int PortraitDecodeIntro64x128(int ncgrMember, int nclrMember, int cropTop
     return 1;
 }
 
+static int PortraitDecodeEmbedded96x64(const uint16_t pal16[16], const uint8_t *pixels4bpp)
+{
+    if (!pal16 || !pixels4bpp) return 0;
+    memset(sPortraitRGBA, 0, sizeof(sPortraitRGBA));
+
+    uint32_t pal[16];
+    for (int i = 0; i < 16; ++i) {
+        pal[i] = PortraitBgr555ToRgba(pal16[i], i == 0);
+    }
+
+    const int yBase = 16; /* Bottom-aligned into 96x80 (rows 16..79) */
+    for (int y = 0; y < 64; ++y) {
+        uint32_t *dst = sPortraitRGBA + (yBase + y) * VITANUM_PORTRAIT_TEX_W;
+        const uint8_t *src = pixels4bpp + y * 48;
+        for (int xb = 0; xb < 48; ++xb) {
+            uint8_t b = src[xb];
+            dst[xb * 2]     = pal[b & 0xFu];
+            dst[xb * 2 + 1] = pal[(b >> 4) & 0xFu];
+        }
+    }
+
+    /* Match official 96x64 VS mugshot framing */
+    sPortraitDrawW = 226;
+    sPortraitDrawH = 188;
+    sPortraitTuckPx = 8;
+    sPortraitSideMarginPx = 6;
+    PortraitBuildShadowFromSprite();
+    return 1;
+}
+
 static int PortraitLoadForSpeaker(int portraitId)
 {
     if (portraitId <= VITANUM_PORTRAIT_NONE || portraitId >= VITANUM_PORTRAIT_COUNT) return 0;
@@ -537,6 +571,10 @@ static int PortraitLoadForSpeaker(int portraitId)
                 ok = PortraitDecodeTrfgraFrame80x80(entry->arg0, entry->arg1);
             } else if (entry->kind == PSRC_INTRO_64X128) {
                 ok = PortraitDecodeIntro64x128(entry->arg0, entry->arg1, entry->arg2);
+            } else if (entry->kind == PSRC_EMBEDDED_96X64) {
+                if (portraitId == VITANUM_PORTRAIT_CYRUS) {
+                    ok = PortraitDecodeEmbedded96x64(sCyrusVsPortraitPal16, sCyrusVsPortrait4bpp);
+                }
             }
         }
     }
@@ -558,20 +596,33 @@ static int PortraitLoadForSpeaker(int portraitId)
 void Vitanum_DialoguePortrait_Clear(void)
 {
     sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
+    sPortraitOwnerObj = NULL;
     sPortraitMessageOpen = 0;
     sPortraitAnimFrame = 0;
+}
+
+void Vitanum_DialoguePortrait_OnObjectDeleted(const void *obj)
+{
+    if (obj != NULL && obj == sPortraitOwnerObj) {
+        sPortraitOwnerObj = NULL;
+        sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
+        sPortraitAnimFrame = 0;
+    }
 }
 
 void Vitanum_DialoguePortrait_SetCustom(int portraitId)
 {
     if (!Vitanum_CustomContentEnabled() || Vitanum_DialoguePortraitMode() == 0) {
         sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
+        sPortraitOwnerObj = NULL;
         return;
     }
     if (portraitId <= VITANUM_PORTRAIT_NONE || portraitId >= VITANUM_PORTRAIT_COUNT) {
         sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
+        sPortraitOwnerObj = NULL;
         return;
     }
+    sPortraitOwnerObj = NULL;
     if (PortraitLoadForSpeaker(portraitId)) {
         if (sPortraitSpeaker != portraitId) {
             sPortraitAnimFrame = 0;
@@ -580,10 +631,11 @@ void Vitanum_DialoguePortrait_SetCustom(int portraitId)
     }
 }
 
-void Vitanum_DialoguePortrait_SetByGfxId(int gfxId, int mapId)
+void Vitanum_DialoguePortrait_SetByGfxIdEx(int gfxId, int mapId, const void *ownerObj)
 {
     if (Vitanum_DialoguePortraitMode() == 0) {
         sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
+        sPortraitOwnerObj = NULL;
         return;
     }
     int matched = VITANUM_PORTRAIT_NONE;
@@ -614,8 +666,168 @@ void Vitanum_DialoguePortrait_SetByGfxId(int gfxId, int mapId)
             sPortraitAnimFrame = 0;
         }
         sPortraitSpeaker = matched;
+        sPortraitOwnerObj = ownerObj;
     } else {
         sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
+        sPortraitOwnerObj = NULL;
+    }
+}
+
+void Vitanum_DialoguePortrait_SetByGfxId(int gfxId, int mapId)
+{
+    Vitanum_DialoguePortrait_SetByGfxIdEx(gfxId, mapId, NULL);
+}
+
+static int PortraitDecodeCharAscii(u16 ch)
+{
+    if (ch >= CHAR_A && ch <= CHAR_Z) return 'a' + (int)(ch - CHAR_A);
+    if (ch >= CHAR_a && ch <= CHAR_z) return 'a' + (int)(ch - CHAR_a);
+    if (ch >= CHAR_0 && ch <= CHAR_9) return '0' + (int)(ch - CHAR_0);
+    if (ch == CHAR_SPACE || ch == CHAR_NUM_SPACE) return ' ';
+    if (ch == CHAR_PERIOD) return '.';
+    if (ch == CHAR_MINUS) return '-';
+    if (ch == CHAR_COLON) return ':';
+    return 0;
+}
+
+static int PortraitDecodeCharsLower(const u16 *src, char *dst, int dstCap)
+{
+    int out = 0;
+    if (!src || dstCap <= 1) {
+        if (dst && dstCap > 0) dst[0] = '\0';
+        return 0;
+    }
+    for (int i = 0; src[i] != CHAR_EOS && i < 64 && out < dstCap - 1; ++i) {
+        u16 ch = src[i];
+        if (ch == CHAR_CR) break;
+        if (ch == CHAR_FORMAT_ARG) {
+            /* Format tag: 0xFFFE, cmd, argCount, args... */
+            if (src[i + 1] == CHAR_EOS || src[i + 2] == CHAR_EOS) break;
+            int nArgs = (int)src[i + 2];
+            if (nArgs < 0 || nArgs > 8) break;
+            i += 2 + nArgs;
+            continue;
+        }
+        int c = PortraitDecodeCharAscii(ch);
+        if (c) dst[out++] = (char)c;
+    }
+    dst[out] = '\0';
+    return out;
+}
+
+static int PortraitLookupSpeakerName(const char *name, const char *rivalLower)
+{
+    static const struct { const char *name; int id; } kSpeakers[] = {
+        { "cynthia",        VITANUM_PORTRAIT_CYNTHIA },
+        { "cyrus",          VITANUM_PORTRAIT_CYRUS },
+        { "mars",           VITANUM_PORTRAIT_MARS },
+        { "jupiter",        VITANUM_PORTRAIT_JUPITER },
+        { "saturn",         VITANUM_PORTRAIT_SATURN },
+        { "rowan",          VITANUM_PORTRAIT_ROWAN },
+        { "prof. rowan",    VITANUM_PORTRAIT_ROWAN },
+        { "professor rowan",VITANUM_PORTRAIT_ROWAN },
+        { "barry",          VITANUM_PORTRAIT_BARRY },
+        { "lucas",          VITANUM_PORTRAIT_LUCAS },
+        { "dawn",           VITANUM_PORTRAIT_DAWN },
+        { "roark",          VITANUM_PORTRAIT_ROARK },
+        { "gardenia",       VITANUM_PORTRAIT_GARDENIA },
+        { "maylene",        VITANUM_PORTRAIT_MAYLENE },
+        { "wake",           VITANUM_PORTRAIT_CRASHER_WAKE },
+        { "crasher wake",   VITANUM_PORTRAIT_CRASHER_WAKE },
+        { "fantina",        VITANUM_PORTRAIT_FANTINA },
+        { "byron",          VITANUM_PORTRAIT_BYRON },
+        { "candice",        VITANUM_PORTRAIT_CANDICE },
+        { "volkner",        VITANUM_PORTRAIT_VOLKNER },
+        { "aaron",          VITANUM_PORTRAIT_AARON },
+        { "bertha",         VITANUM_PORTRAIT_BERTHA },
+        { "flint",          VITANUM_PORTRAIT_FLINT },
+        { "lucian",         VITANUM_PORTRAIT_LUCIAN },
+        { "palmer",         VITANUM_PORTRAIT_PALMER },
+        { "thorton",        VITANUM_PORTRAIT_THORTON },
+        { "dahlia",         VITANUM_PORTRAIT_DAHLIA },
+        { "darach",         VITANUM_PORTRAIT_DARACH },
+        { "argenta",        VITANUM_PORTRAIT_ARGENTA },
+        { "cheryl",         VITANUM_PORTRAIT_CHERYL },
+        { "riley",          VITANUM_PORTRAIT_RILEY },
+        { "marley",         VITANUM_PORTRAIT_MARLEY },
+        { "buck",           VITANUM_PORTRAIT_BUCK },
+        { "mira",           VITANUM_PORTRAIT_MIRA },
+    };
+    if (rivalLower && rivalLower[0] && strcmp(name, rivalLower) == 0) {
+        return VITANUM_PORTRAIT_BARRY;
+    }
+    for (size_t i = 0; i < sizeof(kSpeakers) / sizeof(kSpeakers[0]); ++i) {
+        if (strcmp(name, kSpeakers[i].name) == 0) {
+            return kSpeakers[i].id;
+        }
+    }
+    return VITANUM_PORTRAIT_NONE;
+}
+
+void Vitanum_DialoguePortrait_OnMessage(const u16 *chars, const u16 *rivalName, const u16 *playerName)
+{
+    if (Vitanum_DialoguePortraitMode() == 0 || !chars) return;
+
+    char line[64];
+    int len = PortraitDecodeCharsLower(chars, line, (int)sizeof(line));
+    if (len <= 0) return;
+
+    /* Check for "<Speaker>: ..." prefix within the first 22 chars of line 1 */
+    const char *colon = strchr(line, ':');
+    if (colon && (colon - line) >= 2 && (colon - line) <= 22) {
+        char speaker[24];
+        int n = (int)(colon - line);
+        int s = 0;
+        while (s < n && line[s] == ' ') ++s;
+        while (n > s && line[n - 1] == ' ') --n;
+        int slen = n - s;
+        if (slen >= 2 && slen < (int)sizeof(speaker)) {
+            int hasAlpha = 0, hasDigit = 0;
+            for (int k = 0; k < slen; ++k) {
+                char c = line[s + k];
+                speaker[k] = c;
+                if (c >= 'a' && c <= 'z') hasAlpha = 1;
+                if (c >= '0' && c <= '9') hasDigit = 1;
+            }
+            speaker[slen] = '\0';
+            if (hasAlpha && !hasDigit) {
+                char rivalLower[24] = {0};
+                if (rivalName) PortraitDecodeCharsLower(rivalName, rivalLower, (int)sizeof(rivalLower));
+                int matched = PortraitLookupSpeakerName(speaker, rivalLower);
+                sPortraitOwnerObj = NULL;
+                if (matched != VITANUM_PORTRAIT_NONE && PortraitLoadForSpeaker(matched)) {
+                    if (sPortraitSpeaker != matched) {
+                        sPortraitAnimFrame = 0;
+                    }
+                    sPortraitSpeaker = matched;
+                } else {
+                    /* Named speaker without a portrait (e.g., Looker, Charon, Mom, Grunt) */
+                    sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
+                    sPortraitAnimFrame = 0;
+                }
+                return;
+            }
+        }
+    }
+
+    /* Clear lingering portrait on narration/system lines (healing, item pickup, etc.) */
+    if (strstr(line, "fully healed") != NULL || strstr(line, "restored to full health") != NULL) {
+        sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
+        sPortraitAnimFrame = 0;
+        return;
+    }
+    if (sPortraitOwnerObj == NULL && playerName) {
+        char playerLower[24] = {0};
+        int plen = PortraitDecodeCharsLower(playerName, playerLower, (int)sizeof(playerLower));
+        if (plen >= 2 && strncmp(line, playerLower, (size_t)plen) == 0 && line[plen] == ' ') {
+            if (strstr(line + plen, "received") != NULL
+                || strstr(line + plen, "obtained") != NULL
+                || strstr(line + plen, "put ") != NULL
+                || strstr(line + plen, "handed") != NULL) {
+                sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
+                sPortraitAnimFrame = 0;
+            }
+        }
     }
 }
 

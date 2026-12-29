@@ -308,31 +308,31 @@ void Vitanum_PollInput(void)
     if (trainerActive) {
         const unsigned trEdge = buttons & ~trainerPrevButtons;
         trainerPrevButtons = buttons;
-        const bool hasRecList = Vitanum_CustomEnc_HasRecordersListActive() != 0;
-        const bool recOpen = Vitanum_RecordersListOpen() != 0;
-        if (hasRecList && (trEdge & (PAD_BUTTON_L | PAD_BUTTON_Y))) {
-            Vitanum_SetRecordersListOpen(!recOpen);
+        const bool hasExtraCase = Vitanum_CustomEnc_HasExtraCaseActive() != 0;
+        const bool extraOpen = Vitanum_ExtraCaseOpen() != 0;
+        if (hasExtraCase && (trEdge & (PAD_BUTTON_L | PAD_BUTTON_Y))) {
+            Vitanum_SetExtraCaseOpen(!extraOpen);
             buttons &= ~(PAD_BUTTON_L | PAD_BUTTON_Y);
             briefTapButtons &= ~(PAD_BUTTON_L | PAD_BUTTON_Y);
-        } else if (recOpen && (trEdge & (PAD_BUTTON_B | PAD_BUTTON_A))) {
-            Vitanum_SetRecordersListOpen(0);
+        } else if (extraOpen && (trEdge & (PAD_BUTTON_B | PAD_BUTTON_A))) {
+            Vitanum_SetExtraCaseOpen(0);
             buttons &= ~(PAD_BUTTON_B | PAD_BUTTON_A);
             briefTapButtons &= ~(PAD_BUTTON_B | PAD_BUTTON_A);
-        } else if (recOpen) {
+        } else if (extraOpen) {
             buttons &= ~(PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_X | PAD_BUTTON_Y | PAD_BUTTON_L);
             briefTapButtons &= ~(PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_X | PAD_BUTTON_Y | PAD_BUTTON_L);
         }
         if (trainerTouch && !trainerHeld) {
-            if (hasRecList && x >= 8 && x < 120 && y >= 204 && y < 326) {
-                Vitanum_SetRecordersListOpen(!recOpen);
+            if (hasExtraCase && x >= 8 && x < 120 && y >= 204 && y < 326) {
+                Vitanum_SetExtraCaseOpen(!extraOpen);
                 trainerContact = 3;
-            } else if (recOpen && x >= 842 && y >= 204 && y < 326) {
-                Vitanum_SetRecordersListOpen(0);
+            } else if (extraOpen && x >= 842 && y >= 204 && y < 326) {
+                Vitanum_SetExtraCaseOpen(0);
                 trainerContact = 1;
-            } else if (recOpen && !(x >= 224 && x < 736 && y >= 84 && y < 530)) {
-                Vitanum_SetRecordersListOpen(0);
+            } else if (extraOpen && !(x >= 224 && x < 736 && y >= 84 && y < 530)) {
+                Vitanum_SetExtraCaseOpen(0);
                 trainerContact = 3;
-            } else if (recOpen) {
+            } else if (extraOpen) {
                 trainerContact = 3;
             } else if (x >= 842 && y >= 204 && y < 326) trainerContact = 1;
             else if (Vitanum_TrainerCaseTouchReady() && x >= VITANUM_CASE_X && y >= VITANUM_CASE_Y

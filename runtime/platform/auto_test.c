@@ -123,7 +123,7 @@ void Vitanum_AutoTestUndergroundTick(FieldSystem *field)
 
 void Vitanum_AutoTestField(FieldSystem *field)
 {
-    { extern int Vitanum_ZeroDemoEnabled(void); if (Vitanum_ZeroDemoEnabled()) return; }
+    { extern int Vitanum_CaptureDemoEnabled(void); if (Vitanum_CaptureDemoEnabled()) return; }
     if (SweepRequested() && (!sSweepFeaturesFirst || Vitanum_AutoSuiteFinished())) {
         SweepField(field);
         return;
@@ -330,7 +330,7 @@ unsigned Vitanum_AutoTestInput(int *x, int *y)
         "switch and battle dock", "move grid", "battle turn", "PP confirmation", "closing moves after use",
         "leaving battle", "suite", "done"
     };
-    { extern int Vitanum_ZeroDemoEnabled(void); if (Vitanum_ZeroDemoEnabled()) { *x = *y = -1; return 0; } }
+    { extern int Vitanum_CaptureDemoEnabled(void); if (Vitanum_CaptureDemoEnabled()) { *x = *y = -1; return 0; } }
     if (SweepRequested() && (!sSweepFeaturesFirst || Vitanum_AutoSuiteFinished()))
         return SweepInput(x, y);
     if (sStep == AUTO_SUITE) return Vitanum_AutoSuiteInput(x, y);

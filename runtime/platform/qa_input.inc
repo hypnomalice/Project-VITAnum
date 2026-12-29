@@ -27,19 +27,19 @@ int Vitanum_QAStartChoice(void)
 }
 
 #ifdef __cplusplus
-extern "C" int Vitanum_ZeroDemoEnabled(void);
-extern "C" unsigned Vitanum_ZeroDemoButtons(unsigned physical);
+extern "C" int Vitanum_CaptureDemoEnabled(void);
+extern "C" unsigned Vitanum_CaptureDemoButtons(unsigned physical);
 #else
-extern int Vitanum_ZeroDemoEnabled(void);
-extern unsigned Vitanum_ZeroDemoButtons(unsigned physical);
+extern int Vitanum_CaptureDemoEnabled(void);
+extern unsigned Vitanum_CaptureDemoButtons(unsigned physical);
 #endif
 
 static unsigned QAButtons(unsigned physical)
 {
     sQATouchActive=sQAOwnsInput=0;
-    if (Vitanum_ZeroDemoEnabled()) {
+    if (Vitanum_CaptureDemoEnabled()) {
         sQAOwnsInput = 1;
-        return Vitanum_ZeroDemoButtons(physical);
+        return Vitanum_CaptureDemoButtons(physical);
     }
     if (Vitanum_AutoTestEnabled()) {
         unsigned mask = Vitanum_AutoTestInput(&sQAX, &sQAY);

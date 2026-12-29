@@ -554,3 +554,5 @@ static BOOL Exit(ApplicationManager *app, int *state)
 }
 
 static const ApplicationManagerTemplate sFirstRunTemplate = {Init, Main, Exit, FS_OVERLAY_ID_NONE};
+
+#include "mods_menu.inc"

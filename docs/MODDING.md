@@ -4,14 +4,18 @@ Project VITAnum includes a built-in, zero-recompile **Data-Driven Mod Loader** (
 
 ---
 
-## 1. Where Mods Live
+## 1. Where Mods Live & Loading from the Main Menu
 
 Drop each mod pack as a subfolder inside:
 
-- **PS Vita:** `ux0:data/VITAnum/mods/<your_mod_id>/`
+- **PS Vita:** `ux0:data/VITAnum/mods/<your_mod_id>/` (created automatically on launch)
 - **Vita3K / Local Testing:** `mods/<your_mod_id>/` (or `ux0:data/VITAnum/mods/<your_mod_id>/`)
 
-A folder is mounted automatically on boot if it contains a `mod.ini` file with `enabled = 1` (the default). Mods work even when built-in experimental custom content is OFF.
+Then open **`MODS`** directly from the Platinum **Main Menu** (below `VITANUM OPTIONS`):
+
+- Every folder containing a `mod.ini` appears in the Main Menu **`MODS`** list (sorted alphabetically by folder name).
+- Toggle individual mods **ON / OFF** with `A` (or Left/Right / touch), press `SELECT` to rescan the `mods/` folder after dropping in new packs, and press **CONFIRM** (or `B` / `Start`) to save your selection and reload active mods before choosing **Continue** or **New Game**.
+- Your ON/OFF choices are persisted separately in `ux0:data/VITAnum/mods_config.ini` (or `mods_config.ini` on PC), overriding each pack's default `enabled` value in `mod.ini`.
 
 ```text
 ux0:data/VITAnum/mods/
@@ -47,6 +51,7 @@ All manifest files use standard INI syntax (`[section]`, `key = value`, `#` or `
 name = My Sinnoh Pack
 author = YourName
 version = 1.0
+description = Adds new trainers and music to Sinnoh.
 enabled = 1
 ```
 
@@ -248,9 +253,10 @@ file = assets/custom_444.bin
 
 ## 3. Verifying Your Mod Loaded
 
-1. Open the in-game **Dev Menu** (`L + Start`) and switch to the **INFO** tab — the `Mods: N` counter displays how many enabled mod packs mounted cleanly on boot.
-2. Check stderr/log output for `[vmod]` lines listing every mounted pack, asset count, and loaded blob.
-3. Load order: later-mounted mods override earlier ones on conflicting `narc_overrides.ini`, `strings.ini`, `maps.ini`, or `bgm.ini` entries.
+1. Open **`MODS`** from the Platinum **Main Menu** — you'll see every discovered pack, its ON/OFF toggle, version/author, and a live summary of loaded NPCs, Trainers, Wild Encounters, Assets, and BGM.
+2. You can also open the in-game **Dev Menu** (`L + Start`) and switch to the **INFO** tab — the `Mods: N` counter displays how many enabled mod packs are active.
+3. Check stderr/log output for `[vmod]` lines listing every mounted pack, asset count, and loaded blob.
+4. Load order: mods are mounted alphabetically by folder ID; later-mounted mods override earlier ones on conflicting `narc_overrides.ini`, `strings.ini`, `maps.ini`, or `bgm.ini` entries.
 
 ---
 

@@ -56,10 +56,11 @@ u8 G2SIM_WindowMask(int x, int y, u8 isSub, bool objWindow);
 namespace SIM { extern const char *G3ZFragmentShader; }
 static GLuint sG3ZProgram, sG3WProgram;
 extern "C" void Vitanum_SetDSViewport(unsigned);
+extern "C" void Vitanum_UseG3ProgCached(GLuint prog);
 extern "C" void Vitanum_SelectG3DepthMode(unsigned wbuffer) {
     GLuint program = wbuffer ? sG3WProgram : sG3ZProgram;
     g3shaderProgramID = program;
-    glUseProgram(program);
+    Vitanum_UseG3ProgCached(program);
 }
 static void DrawScreenQuad();
 static void CaptureRasterInputs(BOOL, const GLint *, const GLint *, const float *);

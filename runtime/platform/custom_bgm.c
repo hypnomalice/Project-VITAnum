@@ -124,6 +124,32 @@ void Vitanum_CustomBGM_SetSeamless(uint16_t seqID)
     SDL_UnlockAudio();
 }
 
+void Vitanum_CustomBGM_ResetModTracks(void)
+{
+    /* Stop if a dynamic external-mod track is currently playing. */
+    if (sBgm.vorbis && sBgm.seqID >= VITANUM_BGM_DYNAMIC_BASE &&
+        sBgm.seqID < VITANUM_BGM_DYNAMIC_BASE + VITANUM_BGM_DYNAMIC_MAX) {
+        Vitanum_CustomBGM_Stop(0);
+    }
+    SDL_LockAudio();
+    if (sSeamlessSeqID >= VITANUM_BGM_DYNAMIC_BASE &&
+        sSeamlessSeqID < VITANUM_BGM_DYNAMIC_BASE + VITANUM_BGM_DYNAMIC_MAX) {
+        sSeamlessSeqID = 0;
+    }
+    for (unsigned i = 0; i < sModSeqOverrideCount; ++i) {
+        uint16_t sid = sModSeqOverrides[i].seqID;
+        if (sid < 4096) {
+            sVanillaChecked[sid >> 3] &= (uint8_t)~(1u << (sid & 7u));
+            sVanillaHasOverride[sid >> 3] &= (uint8_t)~(1u << (sid & 7u));
+        }
+    }
+    sDynamicTrackCount = 0;
+    sModSeqOverrideCount = 0;
+    memset(sDynamicTracks, 0, sizeof(sDynamicTracks));
+    memset(sModSeqOverrides, 0, sizeof(sModSeqOverrides));
+    SDL_UnlockAudio();
+}
+
 static int StrCasePrefix(const char *s, const char *prefix)
 {
     while (*prefix) {

@@ -28,6 +28,10 @@ uint16_t Vitanum_CustomBGM_RegisterTrackPath(const char *fullPath);
 /* Registers a mod-supplied .ogg override for any vanilla Platinum SDAT seqID (0..4095). */
 void Vitanum_CustomBGM_RegisterSeqOverride(uint16_t vanillaSeqID, const char *fullPath);
 
+/* Clears all dynamically registered external-mod tracks and vanilla seqID overrides
+ * (called when reloading external mods from the Main Menu). */
+void Vitanum_CustomBGM_ResetModTracks(void);
+
 /* Attempts to start a custom OGG BGM for seqID (either a VITANUM_BGM_* ID, a dynamic
  * mod track ID, or an explicit assets/custom/bgm/seq_<id>.ogg override). Returns 1 if handled. */
 int Vitanum_CustomBGM_TryPlay(uint16_t seqID);
