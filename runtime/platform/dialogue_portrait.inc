@@ -106,8 +106,8 @@ static const OfficialPortraitEntry sOfficialPortraits[] = {
     { OBJ_EVENT_GFX_ARGENTA,      VITANUM_PORTRAIT_ARGENTA,      PSRC_VS_NARC,       121, 122, 0 },
     { OBJ_EVENT_GFX_PALMER,       VITANUM_PORTRAIT_PALMER,       PSRC_VS_NARC,       125, 126, 0 },
 
-    /* Native 96x64 Cyrus VS bust + 8 Major Story & Partner Trainers (80x80 trfgra) */
-    { OBJ_EVENT_GFX_CYRUS,        VITANUM_PORTRAIT_CYRUS,        PSRC_EMBEDDED_96X64, 0,   0, 0 },
+    /* 9 Major Story & Partner Trainers (vanilla 80x80 trfgra battle sprites) */
+    { OBJ_EVENT_GFX_CYRUS,        VITANUM_PORTRAIT_CYRUS,        PSRC_TRFGRA_SCAN,   86,   0, 0 },
     { OBJ_EVENT_GFX_MARS,         VITANUM_PORTRAIT_MARS,         PSRC_TRFGRA_SCAN,   72,   0, 0 },
     { OBJ_EVENT_GFX_JUPITER,      VITANUM_PORTRAIT_JUPITER,      PSRC_TRFGRA_SCAN,   87,   0, 0 },
     { OBJ_EVENT_GFX_SATURN,       VITANUM_PORTRAIT_SATURN,       PSRC_TRFGRA_SCAN,   88,   0, 0 },
@@ -135,6 +135,8 @@ static volatile int sPortraitReady = 0;
 static volatile unsigned sPortraitRevision = 0;
 static volatile int sPortraitAnimFrame = 0;
 static const void *sPortraitOwnerObj = NULL;
+static int sPortraitRoomOwner = 0;
+static int sPortraitCustomLocked = 0;
 
 /* Display geometry for the currently decoded portrait (sleeker ~22% smaller scale) */
 static int sPortraitDrawW = 226;
@@ -412,16 +414,12 @@ static int PortraitDecodeTrfgraScan80x80(int trainerClass)
     return 1;
 }
 
-static int PortraitDecodeTrfgraFrame80x80(int trainerClass, int frameIdx)
+static int PortraitDecodeTrfgraFrameBuf80x80(const u8 *nclrData, u32 nclrSize, const u8 *frameData, u32 frameSize, int tuckPx)
 {
-    static u8 nclrBuf[552];
-    static u8 frameBuf[3200];
-    NARC_ReadWholeMemberByIndexPair(nclrBuf, NARC_INDEX_POKETOOL__TRGRA__TRFGRA, trainerClass * 5 + 1);
-    NARC_ReadFromMemberByIndexPair(frameBuf, NARC_INDEX_POKETOOL__TRGRA__TRFGRA,
-        trainerClass * 5 + 0, 48 + frameIdx * 3200, 3200);
+    if (!nclrData || nclrSize < 72 || !frameData || frameSize < 3200) return 0;
 
     uint32_t pal[16];
-    PortraitDecodePal16(nclrBuf, pal);
+    PortraitDecodePal16(nclrData, pal);
     memset(sPortraitRGBA, 0, sizeof(sPortraitRGBA));
 
     static const int sub[6][4] = {
@@ -434,7 +432,7 @@ static int PortraitDecodeTrfgraFrame80x80(int trainerClass, int frameIdx)
         for (int i = 0; i < bw * bh; ++i) {
             int tx = 8 + (ox + (i % bw)) * 8;
             int ty = (oy + (i / bw)) * 8;
-            const u8 *tile = frameBuf + ti * 32;
+            const u8 *tile = frameData + ti * 32;
             for (int py = 0; py < 8; ++py) {
                 uint32_t *dst = sPortraitRGBA + (ty + py) * VITANUM_PORTRAIT_TEX_W + tx;
                 const u8 *row = tile + py * 4;
@@ -451,10 +449,20 @@ static int PortraitDecodeTrfgraFrame80x80(int trainerClass, int frameIdx)
     PortraitBottomAlign80();
     sPortraitDrawW = 216;
     sPortraitDrawH = 180;
-    sPortraitTuckPx = 22;
+    sPortraitTuckPx = tuckPx;
     sPortraitSideMarginPx = -10;
     PortraitBuildShadowFromSprite();
     return 1;
+}
+
+static int PortraitDecodeTrfgraFrame80x80(int trainerClass, int frameIdx)
+{
+    static u8 nclrBuf[552];
+    static u8 frameBuf[3200];
+    NARC_ReadWholeMemberByIndexPair(nclrBuf, NARC_INDEX_POKETOOL__TRGRA__TRFGRA, trainerClass * 5 + 1);
+    NARC_ReadFromMemberByIndexPair(frameBuf, NARC_INDEX_POKETOOL__TRGRA__TRFGRA,
+        trainerClass * 5 + 0, 48 + frameIdx * 3200, 3200);
+    return PortraitDecodeTrfgraFrameBuf80x80(nclrBuf, sizeof(nclrBuf), frameBuf, sizeof(frameBuf), 22);
 }
 
 static int PortraitDecodeIntro64x128(int ncgrMember, int nclrMember, int cropTopY)
@@ -597,6 +605,8 @@ void Vitanum_DialoguePortrait_Clear(void)
 {
     sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
     sPortraitOwnerObj = NULL;
+    sPortraitRoomOwner = 0;
+    sPortraitCustomLocked = 0;
     sPortraitMessageOpen = 0;
     sPortraitAnimFrame = 0;
 }
@@ -615,14 +625,20 @@ void Vitanum_DialoguePortrait_SetCustom(int portraitId)
     if (!Vitanum_CustomContentEnabled() || Vitanum_DialoguePortraitMode() == 0) {
         sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
         sPortraitOwnerObj = NULL;
+        sPortraitRoomOwner = 0;
+        sPortraitCustomLocked = 0;
         return;
     }
     if (portraitId <= VITANUM_PORTRAIT_NONE || portraitId >= VITANUM_PORTRAIT_COUNT) {
         sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
         sPortraitOwnerObj = NULL;
+        sPortraitRoomOwner = 0;
+        sPortraitCustomLocked = 0;
         return;
     }
     sPortraitOwnerObj = NULL;
+    sPortraitRoomOwner = 0;
+    sPortraitCustomLocked = 1;
     if (PortraitLoadForSpeaker(portraitId)) {
         if (sPortraitSpeaker != portraitId) {
             sPortraitAnimFrame = 0;
@@ -636,9 +652,12 @@ void Vitanum_DialoguePortrait_SetByGfxIdEx(int gfxId, int mapId, const void *own
     if (Vitanum_DialoguePortraitMode() == 0) {
         sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
         sPortraitOwnerObj = NULL;
+        sPortraitRoomOwner = 0;
+        sPortraitCustomLocked = 0;
         return;
     }
     int matched = VITANUM_PORTRAIT_NONE;
+    int isRoomOwner = 0;
     if (gfxId >= 0) {
 #if VITANUM_HAS_PRIVATE_MOD
 #include "../../local-mods/private/code/private_portraits_gfxguard.inc"
@@ -652,24 +671,27 @@ void Vitanum_DialoguePortrait_SetByGfxIdEx(int gfxId, int mapId, const void *own
     } else {
         /* Walk-in room triggers (object == NULL) inside single-boss League rooms */
         switch (mapId) {
-        case MAP_HEADER_POKEMON_LEAGUE_AARON_ROOM:    matched = VITANUM_PORTRAIT_AARON;   break;
-        case MAP_HEADER_POKEMON_LEAGUE_BERTHA_ROOM:   matched = VITANUM_PORTRAIT_BERTHA;  break;
-        case MAP_HEADER_POKEMON_LEAGUE_FLINT_ROOM:    matched = VITANUM_PORTRAIT_FLINT;   break;
-        case MAP_HEADER_POKEMON_LEAGUE_LUCIAN_ROOM:   matched = VITANUM_PORTRAIT_LUCIAN;  break;
-        case MAP_HEADER_POKEMON_LEAGUE_CHAMPION_ROOM: matched = VITANUM_PORTRAIT_CYNTHIA; break;
+        case MAP_HEADER_POKEMON_LEAGUE_AARON_ROOM:    matched = VITANUM_PORTRAIT_AARON;   isRoomOwner = 1; break;
+        case MAP_HEADER_POKEMON_LEAGUE_BERTHA_ROOM:   matched = VITANUM_PORTRAIT_BERTHA;  isRoomOwner = 1; break;
+        case MAP_HEADER_POKEMON_LEAGUE_FLINT_ROOM:    matched = VITANUM_PORTRAIT_FLINT;   isRoomOwner = 1; break;
+        case MAP_HEADER_POKEMON_LEAGUE_LUCIAN_ROOM:   matched = VITANUM_PORTRAIT_LUCIAN;  isRoomOwner = 1; break;
+        case MAP_HEADER_POKEMON_LEAGUE_CHAMPION_ROOM: matched = VITANUM_PORTRAIT_CYNTHIA; isRoomOwner = 1; break;
         default: break;
         }
     }
 
+    sPortraitCustomLocked = 0;
     if (matched != VITANUM_PORTRAIT_NONE && PortraitLoadForSpeaker(matched)) {
         if (sPortraitSpeaker != matched) {
             sPortraitAnimFrame = 0;
         }
         sPortraitSpeaker = matched;
         sPortraitOwnerObj = ownerObj;
+        sPortraitRoomOwner = isRoomOwner;
     } else {
         sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
         sPortraitOwnerObj = NULL;
+        sPortraitRoomOwner = 0;
     }
 }
 
@@ -687,6 +709,7 @@ static int PortraitDecodeCharAscii(u16 ch)
     if (ch == CHAR_PERIOD) return '.';
     if (ch == CHAR_MINUS) return '-';
     if (ch == CHAR_COLON) return ':';
+    if (ch == CHAR_QUESTION) return '?';
     return 0;
 }
 
@@ -725,6 +748,7 @@ static int PortraitLookupSpeakerName(const char *name, const char *rivalLower)
         { "saturn",         VITANUM_PORTRAIT_SATURN },
         { "rowan",          VITANUM_PORTRAIT_ROWAN },
         { "prof. rowan",    VITANUM_PORTRAIT_ROWAN },
+        { "professor",      VITANUM_PORTRAIT_ROWAN },
         { "professor rowan",VITANUM_PORTRAIT_ROWAN },
         { "barry",          VITANUM_PORTRAIT_BARRY },
         { "lucas",          VITANUM_PORTRAIT_LUCAS },
@@ -782,26 +806,29 @@ void Vitanum_DialoguePortrait_OnMessage(const u16 *chars, const u16 *rivalName, 
         while (n > s && line[n - 1] == ' ') --n;
         int slen = n - s;
         if (slen >= 2 && slen < (int)sizeof(speaker)) {
-            int hasAlpha = 0, hasDigit = 0;
+            int hasSpeakerChar = 0;
             for (int k = 0; k < slen; ++k) {
                 char c = line[s + k];
                 speaker[k] = c;
-                if (c >= 'a' && c <= 'z') hasAlpha = 1;
-                if (c >= '0' && c <= '9') hasDigit = 1;
+                if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '?') {
+                    hasSpeakerChar = 1;
+                }
             }
             speaker[slen] = '\0';
-            if (hasAlpha && !hasDigit) {
+            if (hasSpeakerChar) {
                 char rivalLower[24] = {0};
                 if (rivalName) PortraitDecodeCharsLower(rivalName, rivalLower, (int)sizeof(rivalLower));
                 int matched = PortraitLookupSpeakerName(speaker, rivalLower);
                 sPortraitOwnerObj = NULL;
+                sPortraitRoomOwner = 0;
+                sPortraitCustomLocked = 0;
                 if (matched != VITANUM_PORTRAIT_NONE && PortraitLoadForSpeaker(matched)) {
                     if (sPortraitSpeaker != matched) {
                         sPortraitAnimFrame = 0;
                     }
                     sPortraitSpeaker = matched;
                 } else {
-                    /* Named speaker without a portrait (e.g., Looker, Charon, Mom, Grunt) */
+                    /* Named/unknown speaker without a portrait (e.g., Looker, Charon, Mom, Grunt 1/2, ???) */
                     sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
                     sPortraitAnimFrame = 0;
                 }
@@ -810,8 +837,26 @@ void Vitanum_DialoguePortrait_OnMessage(const u16 *chars, const u16 *rivalName, 
         }
     }
 
+    /* Targeted match for Cyrus's unprefixed Lake Verity intro lines (unique in pl_msg.narc) */
+    if (sPortraitOwnerObj == NULL
+        && (strstr(line, "the flowing time") != NULL
+            || strncmp(line, "allow me to pass", 16) == 0)) {
+        sPortraitRoomOwner = 0;
+        sPortraitCustomLocked = 0;
+        if (PortraitLoadForSpeaker(VITANUM_PORTRAIT_CYRUS)) {
+            if (sPortraitSpeaker != VITANUM_PORTRAIT_CYRUS) {
+                sPortraitAnimFrame = 0;
+            }
+            sPortraitSpeaker = VITANUM_PORTRAIT_CYRUS;
+        }
+        return;
+    }
+
     /* Clear lingering portrait on narration/system lines (healing, item pickup, etc.) */
-    if (strstr(line, "fully healed") != NULL || strstr(line, "restored to full health") != NULL) {
+    if (strstr(line, "fully healed") != NULL
+        || strstr(line, "restored to full health") != NULL
+        || strncmp(line, "you received", 12) == 0
+        || strncmp(line, "you obtained", 12) == 0) {
         sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
         sPortraitAnimFrame = 0;
         return;
@@ -841,6 +886,11 @@ void Vitanum_DialoguePortrait_SetMessageOpen(int open)
     } else {
         sPortraitMessageOpen = 0;
         sPortraitAnimFrame = 0;
+        if (sPortraitOwnerObj == NULL && !sPortraitRoomOwner && !sPortraitCustomLocked) {
+            /* Cutscene / multi-speaker script: reset speaker on CloseMessage so an unprefixed
+             * next box (another NPC, unnamed speaker, cry, or narrator) never shows the old portrait. */
+            sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
+        }
     }
 }
 

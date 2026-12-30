@@ -254,7 +254,7 @@ file = assets/custom_444.bin
 ## 3. Verifying Your Mod Loaded
 
 1. Open **`MODS`** from the Platinum **Main Menu** — you'll see every discovered pack, its ON/OFF toggle, version/author, and a live summary of loaded NPCs, Trainers, Wild Encounters, Assets, and BGM.
-2. You can also open the in-game **Dev Menu** (`L + Start`) and switch to the **INFO** tab — the `Mods: N` counter displays how many enabled mod packs are active.
+2. You can also open the in-game **Dev Menu** (`R + Start`) and switch to the **INFO** tab — the `Mods: N` counter displays how many enabled mod packs are active.
 3. Check stderr/log output for `[vmod]` lines listing every mounted pack, asset count, and loaded blob.
 4. Load order: mods are mounted alphabetically by folder ID; later-mounted mods override earlier ones on conflicting `narc_overrides.ini`, `strings.ini`, `maps.ini`, or `bgm.ini` entries.
 

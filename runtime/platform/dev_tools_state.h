@@ -39,10 +39,11 @@ static inline unsigned VitanumDev_TabRows(unsigned tab, unsigned customEnabled) 
 }
 
 /* DS pad bits; independent of renderer, filesystem and game state.
- * Bits: A=1, B=2, Start=8, Right=16, Left=32, Up=64, Down=128, R=256(0x100), L=512(0x200), X=1024(0x400), Y=2048(0x800). */
+ * Bits: A=1, B=2, Start=8, Right=16, Left=32, Up=64, Down=128, R=256(0x100), L=512(0x200), X=1024(0x400), Y=2048(0x800).
+ * Dev Menu chord: R + Start (0x108) — avoids reVita (L + Start) and Poketch (L). */
 static inline int VitanumDev_Step(VitanumDevState *s, uint32_t buttons, int context) {
     uint32_t pressed=buttons & ~s->previous;
-    const int chord=(buttons&0x208u)==0x208u && (pressed&0x208u);
+    const int chord=(buttons&0x108u)==0x108u && (pressed&0x108u);
     s->previous=buttons;
     if (s->releaseGate) { if (!buttons) s->releaseGate=0; return 0; }
     if (!s->active) {

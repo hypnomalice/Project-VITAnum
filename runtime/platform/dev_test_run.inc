@@ -227,7 +227,7 @@ static void DevTestDraw(uint32_t ink)
     }
     DevText(sTestMessage ? sTestMessage : sTestAutosavePaused
         ? "Autosave paused until restart. Don't save test progress."
-        : "After the check, return here with L+Start.", 22, 217, ink);
-    snprintf(line, sizeof(line), "%s Back   L+Start Return to game", back);
+        : "After the check, return here with R+Start.", 22, 217, ink);
+    snprintf(line, sizeof(line), "%s Back   R+Start Return to game", back);
     DevText(line, 22, 242, ink);
 }

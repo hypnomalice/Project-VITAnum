@@ -15,7 +15,7 @@ VitanumPoketch_Input(&s,0,884,208,1,174,&x,&y);assert(x==224&&y==32);VitanumPoke
 VitanumPoketch_Input(&s,0,420,330,1,180,&x,&y);assert(s.transparent&&x<0);VitanumPoketch_Input(&s,0,420,330,1,181,&x,&y);assert(s.transparent&&x<0);VitanumPoketch_Input(&s,0,600,300,1,182,&x,&y);assert(x<0);VitanumPoketch_Input(&s,0,-1,-1,1,183,&x,&y);VitanumPoketch_Input(&s,0,420,330,1,184,&x,&y);assert(!s.transparent);VitanumPoketch_Input(&s,0,-1,-1,1,185,&x,&y);
 VitanumPoketch_Input(&s,0,396,120,1,186,&x,&y);assert(x<0);VitanumPoketch_Input(&s,0,600,300,1,187,&x,&y);assert(x<0);VitanumPoketch_Input(&s,0,-1,-1,1,188,&x,&y);
 VitanumPoketch_Input(&s,0x212,-1,-1,1,200,&x,&y);assert(!s.open);VitanumPoketch_Input(&s,0x12,-1,-1,1,360,&x,&y);assert(!s.gate);VitanumPoketch_Input(&s,0x212,-1,-1,1,361,&x,&y);assert(s.open);VitanumPoketch_Input(&s,0,-1,-1,0,400,&x,&y);assert(!s.open);
-VitanumDevState d={0};VitanumDev_Step(&d,0x208,1);assert(d.active);VitanumDev_Step(&d,0,1);d.cursor=DEV_ROOM-1;assert(VitanumDev_Step(&d,1,1)==DEV_ROOM);VitanumDev_Step(&d,0,1);assert(VitanumDev_Step(&d,1,2)==0);assert(DEV_ACTION_COUNT==11 && DEV_TEST_RUN==10);
+VitanumDevState d={0};VitanumDev_Step(&d,0x108,1);assert(d.active);VitanumDev_Step(&d,0,1);d.cursor=DEV_ROOM-1;assert(VitanumDev_Step(&d,1,1)==DEV_ROOM);VitanumDev_Step(&d,0,1);assert(VitanumDev_Step(&d,1,2)==0);assert(DEV_ACTION_COUNT==11 && DEV_TEST_RUN==10);
 VitanumDev_Step(&d,0,1);d.cursor=DEV_TEST_RUN-1;assert(VitanumDev_Step(&d,1,1)==DEV_TEST_RUN);
 puts("New watch geometry: native LCD corners and both raised button hit regions, one-shot LCD transparency, rejected casing drags, 160ms slide and walking toggle; developer menu with Test Run and field-only teleport passed.");return 0;}
 '''

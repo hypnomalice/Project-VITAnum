@@ -390,7 +390,7 @@ static void VitanumDrawVertices(const G3SIM_Vertex_t *vertices, u32 count,
     needle = "\tGLuint textureId = 0;"
     if text.count(needle) != 1:
         raise ValueError("Review the immediate G3 program selection boundary")
-    text = text.replace(needle, "    Vitanum_SelectG3DepthMode(s_SIM_useWBuffer);\n" + needle)
+    text = text.replace(needle, "    Vitanum_BeginNextFrameG3();\n    Vitanum_SelectG3DepthMode(s_SIM_useWBuffer);\n" + needle)
     tex_start = "\tif( s_texImageParam.textureFormat != GX_TEXFMT_NONE )\n\t{"
     if text.count(tex_start) != 1:
         raise ValueError("Review the G3 texture lookup boundary")

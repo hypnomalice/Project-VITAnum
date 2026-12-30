@@ -361,6 +361,9 @@ static Menu *CustomOpenYesNoMenu(FieldSystem *f)
 /* Data-driven external mod loader (ux0:data/VITAnum/mods/<pack>/). */
 #include "vitanum_mod_loader.inc"
 
+/* Vanilla-integrated post-game Route 217 Photographers (Patrick & Krystya). */
+#include "photographers_encounter.inc"
+
 /* Public engine hook surface wired cleanly to vitanum_mod_loader. */
 int Vitanum_CustomWeatherOverride(int weather)
 {
@@ -369,6 +372,7 @@ int Vitanum_CustomWeatherOverride(int weather)
 
 int Vitanum_CustomBattle_IsZero(void)
 {
+    if (Photographers_IsBattleActive()) return 1;
     return VMod_HasActiveTrainer();
 }
 
@@ -440,23 +444,25 @@ String *Vitanum_CustomMessageNew(int narcID, u32 bankID, u32 entryID, u32 heapID
 
 int Vitanum_CustomBattle_ClassNameOverride(String *dst)
 {
+    if (Photographers_BattleClassName(dst)) return 1;
     return VMod_BattleClassName(dst);
 }
 
 int Vitanum_CustomBattle_TrainerNameOverride(String *dst)
 {
+    if (Photographers_IsBattleActive()) return 0;
     return VMod_BattleTrainerName(dst);
 }
 
 int Vitanum_CustomBattle_HasMessage(int trainerID, int msgType)
 {
-    (void)trainerID;
+    if (Photographers_BattleHasMessage(trainerID, msgType)) return 1;
     return VMod_BattleHasMessage(msgType);
 }
 
 int Vitanum_CustomBattle_LoadMessage(int trainerID, int msgType, String *dst)
 {
-    (void)trainerID;
+    if (Photographers_BattleLoadMessage(trainerID, msgType, dst)) return 1;
     return VMod_BattleLoadMessage(msgType, dst);
 }
 
@@ -465,6 +471,7 @@ void Vitanum_CustomMapData(void *fieldPtr)
     Vitanum_DialoguePortrait_Clear();
     FieldSystem *f = (FieldSystem *)fieldPtr;
     if (!f || !f->location || !f->mapHeaderData) return;
+    Photographers_InjectMapData(f);
     VMod_InjectMapData(f);
 }
 
@@ -472,6 +479,7 @@ int Vitanum_CustomScript(void *fieldPtr, unsigned script, void *object)
 {
     FieldSystem *f = (FieldSystem *)fieldPtr;
     if (!f) return 0;
+    if (Photographers_HandleScript(f, script, object)) return 1;
     return VMod_HandleScript(f, script, object);
 }
 

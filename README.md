@@ -15,7 +15,7 @@ A native PlayStation Vita (ARMv7 / VitaGL) port of Pokémon Platinum with widesc
 - **Widescreen 960×544 Presentation:** Native 16:9 overworld, weather, battle stage, layered 2×2 Platinum battle UI, Pokétch slide-in overlay (`L`), VS dialogue portraits, and native touch + Vita/Classic button controls.
 - **Optional Quality-of-Life Suite:** Toggleable via the built-in options menu (Instant text, BW2-style Repel reuse prompt, Reusable TMs, 2× HP/EXP bar speed, Natural Title Case names, Summary Nature stat hints, Bag+Badge field HMs, Solo trade-evolutions, Fast Eggs, D/P exclusives, and more).
 - **Data-Driven External Mod Loader & Main Menu Mod Manager:** Drop INI-manifest mod packs into `ux0:data/VITAnum/mods/<pack>/` and toggle them ON/OFF directly from the Platinum **Main Menu → `MODS`** screen (with live rescan) to add custom NPCs, single/double trainer battles, static wild encounters, looping OGG Vorbis BGM, custom sprites/maps/NARC overrides, weather/area labels, and text overrides — zero recompiling required. See [docs/MODDING.md](docs/MODDING.md) and [docs/example_mod/](docs/example_mod/).
-- **Developer Tools & Dev Room:** Press `L + Start` for a 5-tab QA & debugging overlay (warps, flags/vars, party utilities, loaded mod telemetry, and a native Dev Room with an in-game Platinum Music Player PC).
+- **Developer Tools & Dev Room:** Press `R + Start` for a 5-tab QA & debugging overlay (warps, flags/vars, party utilities, loaded mod telemetry, and a native Dev Room with an in-game Platinum Music Player PC).
 
 ## Game Data (User-Supplied ROM)
 

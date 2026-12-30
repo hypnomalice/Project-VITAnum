@@ -21,6 +21,7 @@ extern "C" void Vitanum_FreezeFrameComplete(void);
 
 static std::atomic<int> sScreenOverride{-1};
 static std::atomic<bool> sNamingScreenActive{false};
+static std::atomic<bool> sRowanIntroActive{false};
 static std::atomic<bool> sFirstRunScreenActive{false};
 static std::atomic<bool> sDevMenuScreenActive{false};
 static std::atomic<bool> sBattleSubmenuScreenActive{false};
@@ -273,6 +274,7 @@ void Vitanum_SetNamingScreen(int active) {
     SyncBattleWideStage();
     Vitanum_Log(active ? "naming: original lower-screen keyboard in center" : "naming: restored previous game view");
 }
+void Vitanum_SetRowanIntroScreen(int active) { sRowanIntroActive.store(!!active); }
 void Vitanum_SetFirstRunScreen(int active) { sFirstRunScreenActive.store(!!active); SyncBattleWideStage(); }
 void Vitanum_SetDevMenuScreen(int active) { sDevMenuScreenActive.store(!!active); SyncBattleWideStage(); }
 void Vitanum_SetBagScreen(int active) { sBagScreenActive.store(!!active); SyncBattleWideStage(); }
@@ -1626,9 +1628,9 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
         }
     } else {
         ClearFbo0WithBackdrop(backdropVec, mbMode, mbFactor);
-        /* Widescreen Naming Screen: extend the pure 1-texel green horizontal-stripe edge (u=0.002 / 0.998)
-         * across the full 960x544 screen behind the centered keyboard! */
-        if (sNamingScreenActive.load() && bgPlotted[3]) {
+        /* Widescreen Naming Screen & Professor Rowan Intro: extend the pure 1-texel BG3 edge
+         * (u=0.002 / 0.998) across the full 960x544 screen behind the centered UI/artwork! */
+        if ((sNamingScreenActive.load() || sRowanIntroActive.load()) && bgPlotted[3]) {
             const float vMin = topHalf ? 0.5f : 0.0f;
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glBindRenderbuffer(GL_RENDERBUFFER, 0);
@@ -1639,7 +1641,7 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             EnsurePresentationUniforms();
             if (sPresLocTex >= 0) glUniform1i(sPresLocTex, 0);
             if (sPresLocSrc >= 0) glUniform2f(sPresLocSrc, 256.0f, 192.0f);
-            if (sPresLocOut >= 0) glUniform2f(sPresLocOut, 118.0f, 544.0f);
+            if (sPresLocOut >= 0) glUniform2f(sPresLocOut, 120.0f, 544.0f);
             if (sPresLocArea >= 0) glUniform1f(sPresLocArea, 0.0f);
             if (sPresLocHeal >= 0) glUniform1f(sPresLocHeal, 0.0f);
             if (sPresLocMBMode >= 0) glUniform1f(sPresLocMBMode, (float)mbMode);
@@ -1651,10 +1653,11 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
             PresentSubRectWithProgram(s_bgTextureId[3], 0.002f, 0.002f, vMin, 0.5f,   0, 0, 120, 544, mbMode, mbFactor);
             PresentSubRectWithProgram(s_bgTextureId[3], 0.998f, 0.998f, vMin, 0.5f, 840, 0, 120, 544, mbMode, mbFactor);
         }
+        const bool fullHeight2D = sNamingScreenActive.load() || sRowanIntroActive.load();
         for (int prio = 3; prio >= 0; --prio) {
             for (int bg = 3; bg >= 0; --bg) {
                 if (bgPlotted[bg] && bgPrio[bg] == prio) {
-                    if (sNamingScreenActive.load()) {
+                    if (fullHeight2D) {
                         PresentQuadWithProgram(s_bgTextureId[bg], 256.0f, 192.0f,
                             117, 0, 726, 544, sNativeAreaScaling,
                             topHalf ? 0.5f : 0.0f, 0.5f, false, mbMode, mbFactor, true, false);
@@ -1664,7 +1667,7 @@ static bool Vitanum_TryFast3DPresent(BOOL isSub, bool topHalf, bool bg0Is3D, boo
                 }
             }
             if (oamDrawnMask & (1u << prio)) {
-                if (sNamingScreenActive.load()) {
+                if (fullHeight2D) {
                     PresentQuadWithProgram(s_objTextureId[prio], 256.0f, 192.0f,
                         117, 0, 726, 544, sNativeAreaScaling,
                         topHalf ? 0.5f : 0.0f, 0.5f, false, mbMode, mbFactor, true, false);
@@ -2137,7 +2140,7 @@ void *SIM_Render(void *) {
                     FastBlitBattleQuad(sNativeSceneTexture, 842, 0, 118, 544,
                         255.5f / 256.0f, 255.5f / 256.0f, 0, 1, false);
                     glDisable(GL_SCISSOR_TEST);
-                } else if (!sNativeSceneWasWide && sNamingScreenActive.load()) {
+                } else if (!sNativeSceneWasWide && (sNamingScreenActive.load() || sRowanIntroActive.load())) {
                     PresentQuadWithProgram(sNativeSceneTexture, 256.0f, 192.0f,
                         117, 0, 726, 544, sNativeAreaScaling, 0.0f, 1.0f, false, 0, 0.0f, false, true);
                     glBindFramebuffer(GL_FRAMEBUFFER, 0);

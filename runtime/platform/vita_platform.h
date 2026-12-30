@@ -11,6 +11,7 @@ int Vitanum_PlatformInit(void);
 void Vitanum_PollInput(void);
 void Vitanum_PollInputPreVBlank(void);
 void Vitanum_SetRowanBallTouch(int active);
+void Vitanum_SetRowanIntroScreen(int active);
 void Vitanum_SetNamingScreen(int active);
 void Vitanum_SetFirstRunScreen(int active);
 void Vitanum_SetDevMenuScreen(int active);

@@ -1,8 +1,8 @@
 diff --git a/src/gfx_box_test.c b/src/gfx_box_test.c
-index 75b7440..d570339 100644
+index 75b7440..add0333 100644
 --- a/src/gfx_box_test.c
 +++ b/src/gfx_box_test.c
-@@ -8,13 +8,127 @@ static void SetBoxTestParams(const fx16 x, const fx16 y, const fx16 z, const fx1
+@@ -8,13 +8,129 @@ static void SetBoxTestParams(const fx16 x, const fx16 y, const fx16 z, const fx1
  static u32 PerformBoxTest(const GXBoxTestParam *boxTestParam);
  static void ReduceFx32ToFx16AndScale(const fx32 in, fx16 *outVal, int *outScale);
  
@@ -98,8 +98,10 @@ index 75b7440..d570339 100644
 +        const float pz = cx * r0z + cy * r1z + cz * r2z + r3z;
 +        const float pw = cx * r0w + cy * r1w + cz * r2w + r3w;
 +        unsigned outside = 0;
-+        if (px < -pw) outside |= 1u;
-+        if (px >  pw) outside |= 2u;
++        /* Account for 16:9 widescreen horizontal FOV expansion (4/3x of DS 4:3 proj). */
++        const float widePw = pw * 1.38f;
++        if (px < -widePw) outside |= 1u;
++        if (px >  widePw) outside |= 2u;
 +        if (py < -pw) outside |= 4u;
 +        if (py >  pw) outside |= 8u;
 +        if (pz < -pw) outside |= 16u;
@@ -132,7 +134,7 @@ index 75b7440..d570339 100644
      SetBoxTestParams(modelInfo->boxX, modelInfo->boxY, modelInfo->boxZ, modelInfo->boxW, modelInfo->boxH, modelInfo->boxD, &boxTestParam);
  
      NNS_G3dGlbSetBaseTrans(&position);
-@@ -28,10 +142,18 @@ u32 GFXBoxTest_IsModelInView(const NNSG3dResMdl *model, const VecFx32 *positionP
+@@ -28,10 +144,18 @@ u32 GFXBoxTest_IsModelInView(const NNSG3dResMdl *model, const VecFx32 *positionP
      NNS_G3dGePopMtx(1);
  
      return boxTestResult;
@@ -151,7 +153,7 @@ index 75b7440..d570339 100644
      GXBoxTestParam boxTestParam;
      SetBoxTestParams(0, 0, 0, box->width, box->height, box->depth, &boxTestParam);
  
-@@ -44,6 +166,7 @@ u32 GFXBoxTest_IsBoxAtPositionInView(const VecFx32 *position, const GFXTestBox *
+@@ -44,6 +168,7 @@ u32 GFXBoxTest_IsBoxAtPositionInView(const VecFx32 *position, const GFXTestBox *
      NNS_G3dGePopMtx(1);
  
      return boxTestResult;
@@ -222,7 +224,7 @@ index 8aa80f5..f5fcfc4 100644
  }
  
 diff --git a/src/overlay005/script_message.c b/src/overlay005/script_message.c
-index a0278bc..58475f7 100644
+index a0278bc..12725f5 100644
 --- a/src/overlay005/script_message.c
 +++ b/src/overlay005/script_message.c
 @@ -10,6 +10,10 @@
@@ -245,30 +247,33 @@ index a0278bc..58475f7 100644
  static void GetStringFromSentence(ScriptMessage *msgData, u16 sentenceType, u16 sentenceID, u16 word1, u16 word2);
  static void PrintFieldMessage(ScriptMessage *msgData, int fontID, int renderDelay, int canSkipDelay, BOOL autoScroll);
  static void PrintTextMessage(ScriptMessage *msgData, int fontID);
-@@ -49,7 +53,7 @@ void ScriptMessage_Show(ScriptContext *ctx, const MessageLoader *msgLoader, u16
+@@ -48,8 +52,8 @@ void ScriptMessage_Show(ScriptContext *ctx, const MessageLoader *msgLoader, u16
+     u8 fontID;
  
      InitScriptMessage(ctx->fieldSystem, &msgData);
++    LoadAndFormatMessage(ctx->fieldSystem, &msgData, msgLoader, messageID);
      OpenMessageBox(ctx->fieldSystem, &msgData);
 -    LoadAndFormatMessage(&msgData, msgLoader, messageID);
-+    LoadAndFormatMessage(ctx->fieldSystem, &msgData, msgLoader, messageID);
  
      if (msgOptions == NULL) {
          renderDelay = GetTextFrameDelay(ctx);
-@@ -70,7 +74,7 @@ void ScriptMessage_ShowInstant(ScriptContext *ctx, const MessageLoader *msgLoade
+@@ -69,8 +73,8 @@ void ScriptMessage_ShowInstant(ScriptContext *ctx, const MessageLoader *msgLoade
+     ScriptMessage msgData;
  
      InitScriptMessage(ctx->fieldSystem, &msgData);
++    LoadAndFormatMessage(ctx->fieldSystem, &msgData, msgLoader, messageID);
      OpenMessageBox(ctx->fieldSystem, &msgData);
 -    LoadAndFormatMessage(&msgData, msgLoader, messageID);
-+    LoadAndFormatMessage(ctx->fieldSystem, &msgData, msgLoader, messageID);
      PrintTextMessage(&msgData, FONT_MESSAGE);
  }
  
-@@ -95,7 +99,7 @@ void ScriptMessage_ShowTemplate(ScriptContext *fieldSystem, StringTemplate *temp
+@@ -94,8 +98,8 @@ void ScriptMessage_ShowTemplate(ScriptContext *fieldSystem, StringTemplate *temp
+     ScriptMessage msgData;
  
      Init_ScriptMessageTemplate(fieldSystem->fieldSystem, template, &msgData);
++    LoadAndFormatMessage(fieldSystem->fieldSystem, &msgData, fieldSystem->loader, bufferEntryID);
      OpenMessageBox(fieldSystem->fieldSystem, &msgData);
 -    LoadAndFormatMessage(&msgData, fieldSystem->loader, bufferEntryID);
-+    LoadAndFormatMessage(fieldSystem->fieldSystem, &msgData, fieldSystem->loader, bufferEntryID);
      PrintFieldMessage(&msgData, FONT_MESSAGE, GetTextFrameDelay(fieldSystem), canSkipDelay, FALSE);
  }
  

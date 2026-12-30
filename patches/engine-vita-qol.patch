@@ -1423,7 +1423,7 @@ index 66d291b..ed07d4c 100644
      switch (monSpecies) {
      case SPECIES_DEOXYS:
 diff --git a/src/scrcmd.c b/src/scrcmd.c
-index 4a1afd7..75fd4f4 100644
+index 4a1afd7..ec87294 100644
 --- a/src/scrcmd.c
 +++ b/src/scrcmd.c
 @@ -1405,9 +1405,18 @@ static BOOL ScrCmd_WaitABPress(ScriptContext *ctx)
@@ -1481,7 +1481,20 @@ index 4a1afd7..75fd4f4 100644
      return (gSystem.pressedKeys & PAD_KEY) != FALSE;
  }
  
-@@ -6400,6 +6424,14 @@ static BOOL ScrCmd_GetUndergroundTalkCounter(ScriptContext *ctx)
+@@ -1504,6 +1528,12 @@ static BOOL ScrCmd_CloseMessageWithoutErasing(ScriptContext *ctx)
+     Window *window = FieldSystem_GetScriptMemberPtr(fieldSystem, SCRIPT_MANAGER_WINDOW);
+     u8 *isMsgBoxOpen = FieldSystem_GetScriptMemberPtr(fieldSystem, SCRIPT_MANAGER_IS_MSG_BOX_OPEN);
+ 
++#ifdef SDK_BUILD_VITA
++    {
++        extern void Vitanum_DialoguePortrait_SetMessageOpen(int open);
++        Vitanum_DialoguePortrait_SetMessageOpen(0);
++    }
++#endif
+     Window_Remove(window);
+ 
+     *isMsgBoxOpen = FALSE;
+@@ -6400,6 +6430,14 @@ static BOOL ScrCmd_GetUndergroundTalkCounter(ScriptContext *ctx)
      VarsFlags *varsFlags = SaveData_GetVarsFlags(ctx->fieldSystem->saveData);
      u16 *destVar = ScriptContext_GetVarPointer(ctx);
      *destVar = SystemVars_GetUndergroundTalkCounter(varsFlags);

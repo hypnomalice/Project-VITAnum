@@ -804,7 +804,7 @@ const uint32_t *Vitanum_DevToolsPixels(unsigned *revision) {
                 DevText(l4, 26, 186, ink);
             }
             DevText(inBattle ? "Field-only actions disabled during battle." : sDevMessage, 18, 224, ink);
-            DevText("L/R: Tab  D-Pad: Move  A: Apply  B/L+Start: Close", 18, 244, ink);
+            DevText("L/R: Tab  D-Pad: Move  A: Apply  B/R+Start: Close", 18, 244, ink);
             if (sDev.customWarnModal) {
                 const uint32_t warnRed = abgr(0x98, 0x24, 0x24);
                 DevRect(26, 44, 428, 184, ink);

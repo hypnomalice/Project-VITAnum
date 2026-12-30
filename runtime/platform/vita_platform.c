@@ -241,10 +241,10 @@ void Vitanum_PollInput(void)
         : count > 0 && !sQAOwnsInput ? samples[latestIdx].rx | ((unsigned)samples[latestIdx].ry << 8) : 0x8080u;
     __atomic_store_n(&sPoffinStick, stick, __ATOMIC_RELAXED);
     /* A chord must exist in one physical sample, never be manufactured by
-     * OR-ing an old Start sample with a newer L-only sample. */
+     * OR-ing an old Start sample with a newer R-only sample. (R+Start = 0x108) */
     unsigned devButtons=buttons;
-    if(Vitanum_DevToolsActive())devButtons|=briefTapButtons&~0x208u;
-    if((briefTapButtons&0x208u)==0x208u)devButtons|=0x208u;
+    if(Vitanum_DevToolsActive())devButtons|=briefTapButtons&~0x108u;
+    if((briefTapButtons&0x108u)==0x108u)devButtons|=0x108u;
     s_tpData.touch=0;s_tpData.validity=TP_VALIDITY_VALID;
     SceTouchData touch;VitanumTouchPoint point;int x=-1,y=-1;
     if(sceTouchPeek(SCE_TOUCH_PORT_FRONT,&touch,1)>0&&touch.reportNum){x=touch.report[0].x/2;y=touch.report[0].y/2;}

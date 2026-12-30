@@ -12,15 +12,15 @@ static int tap(VitanumDevState *s,unsigned pad,int context) {
 int main(void) {
     VitanumDevState s={0};
     assert(!s.hp && !s.pp && !s.catchRate);
-    assert(!tap(&s,520,0) && !s.active);
-    assert(!tap(&s,521,1) && s.active); /* L+Start+A opens without applying reset. */
-    assert(!VitanumDev_Step(&s,521,1)); /* Held button never repeats. */
+    assert(!tap(&s,264,0) && !s.active);
+    assert(!tap(&s,265,1) && s.active); /* R+Start+A opens without applying reset. */
+    assert(!VitanumDev_Step(&s,265,1)); /* Held button never repeats. */
     assert(tap(&s,1,1)==DEV_RESET_DEX);
     for (unsigned row=0;row<DEV_ACTION_COUNT;++row) {
         s.cursor=row;
         if (row==DEV_CLOSE-1) continue;
         int a=tap(&s,1,2);
-        assert(a==((row<3 || row==6 || row==7 || row==DEV_ROOM-1)?0:(int)row+1));
+        assert(a==((row<3 || row==7 || row==8 || row==DEV_ROOM-1)?0:(int)row+1));
     }
     s.testPanel=1;
     assert(tap(&s,64,1)==DEV_TEST_PREVIOUS && tap(&s,128,1)==DEV_TEST_NEXT);
@@ -31,12 +31,12 @@ int main(void) {
     s.cursor=3;assert(tap(&s,1,1)==DEV_HP && !s.hp);
     assert(!VitanumDev_Step(&s,1,1) && !s.hp);
     tap(&s,2,1);assert(!s.active && s.releaseGate);
-    assert(!VitanumDev_Step(&s,521,1) && !s.active); /* Close key cannot leak. */
+    assert(!VitanumDev_Step(&s,265,1) && !s.active); /* Close key cannot leak. */
     assert(!VitanumDev_Step(&s,0,1) && !s.releaseGate);
-    tap(&s,520,1);s.cursor=0;tap(&s,64,1);assert(s.cursor==DEV_CLOSE-1);
+    tap(&s,264,1);s.cursor=0;tap(&s,64,1);assert(s.cursor==DEV_CLOSE-1);
     tap(&s,128,1);assert(s.cursor==0);
     assert(!VitanumDev_Step(&s,0,0) && !s.active); /* Context teardown closes. */
-    VitanumDev_Step(&s,0,0);tap(&s,520,1);s.cursor=DEV_CLOSE-1;
+    VitanumDev_Step(&s,0,0);tap(&s,264,1);s.cursor=DEV_CLOSE-1;
     assert(!tap(&s,1,1) && !s.active && s.releaseGate);
     puts("Developer menu: gated opening, all actions, battle restrictions, default-off toggles, wrap navigation, held-key suppression and close-release isolation passed.");
 }

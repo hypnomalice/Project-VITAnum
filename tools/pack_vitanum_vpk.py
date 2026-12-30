@@ -60,7 +60,7 @@ store custom flags separately in `ux0:data/VITAnum/mods_flags.ini`.
 CONTROLS & DEVELOPER MENU
 -------------------------
 - Standard PS Vita / DS controls + Touchscreen support.
-- Press L + Start in the overworld or in battle to open the 5-tab QA Dev Menu:
+- Press R + Start in the overworld or in battle to open the 5-tab QA Dev Menu:
     * L / R     : Switch tabs (MAIN / WARP / FLAGS / PARTY / INFO)
     * MAIN      : Reset/Fill Pokedex, 999 All Bag Items, Infinite HP/PP,
                   100% Catch Rate, 1-Hit KO, Max Money, All Poketch Apps,

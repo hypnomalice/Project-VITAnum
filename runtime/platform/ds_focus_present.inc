@@ -84,13 +84,21 @@ static void PresentFocusedApplication(int mode)
          * never smear across the right margin. */
         FastBlitBattleQuad(canvas, 0, view.y, view.x, view.height, 0.5f / 256.0f, 0.5f / 256.0f, 0, 1, false);
         FastBlitBattleQuad(canvas, rightX, view.y, rightW, view.height, 0.5f / 256.0f, 0.5f / 256.0f, 0, 1, false);
+    } else if (mode == VITANUM_FOCUS_ROWAN) {
+        /* Rowan Intro Yes/No prompt: match full-height 960x544 widescreen framing
+         * with zero top/bottom hairline jump when Yes/No buttons appear/disappear. */
+        FastBlitBattleQuad(canvas, 0, 0, 120, 544, 0.5f / 256.0f, 0.5f / 256.0f, 0, 1, false);
+        FastBlitBattleQuad(canvas, 840, 0, 120, 544, 255.5f / 256.0f, 255.5f / 256.0f, 0, 1, false);
+        ScratchBlit(canvas, {0, 0, 256, 192}, {117, 0, 726, 544});
     } else if (mode != VITANUM_FOCUS_MAIL) {
         FastBlitBattleQuad(canvas, 0, view.y, view.x, view.height, 0.5f/256, 0.5f/256, 0, 1, false);
         const float rightEdge = mode == VITANUM_FOCUS_SIGNATURE ? 0.5f/256 : 255.5f/256;
         FastBlitBattleQuad(canvas, rightX, view.y, rightW, view.height,
             rightEdge, rightEdge, 0, 1, false);
     }
-    ScratchBlit(canvas, {0, 0, 256, 192}, view);
+    if (mode != VITANUM_FOCUS_ROWAN) {
+        ScratchBlit(canvas, {0, 0, 256, 192}, view);
+    }
 
     const GLuint controls = sWideMenuTextures[!sub][sWideMenuSlot];
     for (unsigned i = 0; i < count; ++i) {
