@@ -179,7 +179,7 @@ index e1ad203..b2419a7 100644
      const MapObjectManager *mapObjMan = MapObject_MapObjectManager(mapObj);
  
 diff --git a/src/overlay005/land_data.c b/src/overlay005/land_data.c
-index 8aa80f5..f5fcfc4 100644
+index 8aa80f5..58f82bb 100644
 --- a/src/overlay005/land_data.c
 +++ b/src/overlay005/land_data.c
 @@ -23,6 +23,9 @@
@@ -192,15 +192,22 @@ index 8aa80f5..f5fcfc4 100644
  #include "heap.h"
  #include "map_matrix.h"
  #include "narc.h"
-@@ -1235,8 +1238,14 @@ static void LandDataManager_RenderLoadedMap(const u8 index, const LandDataManage
+@@ -1235,8 +1238,21 @@ static void LandDataManager_RenderLoadedMap(const u8 index, const LandDataManage
      if (landDataMan->loadedMaps[index]->valid == TRUE) {
          VecFx32 scale = { FX32_ONE, FX32_ONE, FX32_ONE };
          MtxFx33 rotationMatrix = { FX32_ONE, 0, 0, 0, FX32_ONE, 0, 0, 0, FX32_ONE };
 -
 +#ifdef SDK_BUILD_VITA
-+        if (landDataMan->loadedMaps[index]->mapRenderObj.resMdl == NULL
-+            || GFXBoxTest_IsModelInView(landDataMan->loadedMaps[index]->mapRenderObj.resMdl, &position, &rotationMatrix, &scale)) {
-+            Easy3D_DrawRenderObj(&landDataMan->loadedMaps[index]->mapRenderObj, &position, &rotationMatrix, &scale);
++        {
++            const NNSG3dResMdl *mdl = landDataMan->loadedMaps[index]->mapRenderObj.resMdl;
++            const NNSG3dResMdlInfo *info = (mdl != NULL) ? NNS_G3dGetMdlInfo(mdl) : NULL;
++            const int hasValidChunkBox = (info != NULL
++                && ((s64)info->boxW * (s64)info->boxPosScale) >= ((s64)64 << 24)
++                && ((s64)info->boxD * (s64)info->boxPosScale) >= ((s64)64 << 24));
++            if (!hasValidChunkBox
++                || GFXBoxTest_IsModelInView(mdl, &position, &rotationMatrix, &scale)) {
++                Easy3D_DrawRenderObj(&landDataMan->loadedMaps[index]->mapRenderObj, &position, &rotationMatrix, &scale);
++            }
 +        }
 +#else
          Easy3D_DrawRenderObj(&landDataMan->loadedMaps[index]->mapRenderObj, &position, &rotationMatrix, &scale);
@@ -208,14 +215,21 @@ index 8aa80f5..f5fcfc4 100644
      }
  
      if (landDataMan->loadedMaps[index]->valid == TRUE && landDataMan->loadedMaps[index]->mapPropManager != NULL) {
-@@ -2205,7 +2214,14 @@ static void LandDataManager_DistortionWorldRenderNextFloorMap(const u8 index, co
+@@ -2205,7 +2221,21 @@ static void LandDataManager_DistortionWorldRenderNextFloorMap(const u8 index, co
      position.z += landDataMan->offset.z;
  
      if (landDataMan->loadedMaps[index]->valid == TRUE) {
 +#ifdef SDK_BUILD_VITA
-+        if (landDataMan->loadedMaps[index]->mapRenderObj.resMdl == NULL
-+            || GFXBoxTest_IsModelInView(landDataMan->loadedMaps[index]->mapRenderObj.resMdl, &position, &rotationMatrix, &scale)) {
-+            Easy3D_DrawRenderObj(&landDataMan->loadedMaps[index]->mapRenderObj, &position, &rotationMatrix, &scale);
++        {
++            const NNSG3dResMdl *mdl = landDataMan->loadedMaps[index]->mapRenderObj.resMdl;
++            const NNSG3dResMdlInfo *info = (mdl != NULL) ? NNS_G3dGetMdlInfo(mdl) : NULL;
++            const int hasValidChunkBox = (info != NULL
++                && ((s64)info->boxW * (s64)info->boxPosScale) >= ((s64)64 << 24)
++                && ((s64)info->boxD * (s64)info->boxPosScale) >= ((s64)64 << 24));
++            if (!hasValidChunkBox
++                || GFXBoxTest_IsModelInView(mdl, &position, &rotationMatrix, &scale)) {
++                Easy3D_DrawRenderObj(&landDataMan->loadedMaps[index]->mapRenderObj, &position, &rotationMatrix, &scale);
++            }
 +        }
 +#else
          Easy3D_DrawRenderObj(&landDataMan->loadedMaps[index]->mapRenderObj, &position, &rotationMatrix, &scale);

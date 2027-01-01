@@ -95,7 +95,7 @@ endfunction()
 
 vitanum_link_game(vitanum)
 vita_create_self(eboot.bin vitanum UNSAFE)
-vitanum_package(vitanum-boot.vpk VITANUM01 eboot.bin 00.02 "Project VITAnum (Boot Test)")
+vitanum_package(vitanum-boot.vpk VITANUM01 eboot.bin 01.00 "Project VITAnum")
 
 add_executable(vitanum_autotest platform/vita_main.cpp)
 target_compile_definitions(vitanum_autotest PRIVATE VITANUM_AUTOTEST)

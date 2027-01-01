@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> **Development Notice:** Another Pokémon Platinum PS Vita port ([Arfatnaik0/CLN-Pokemon-HGSS-PSvita](https://github.com/Arfatnaik0/CLN-Pokemon-HGSS-PSvita)) has now released. As a result, **Project VITAnum is ceasing development for the time being.**
+>
+> The current build has been published as **v1.0** in [Releases](https://github.com/hypnomalice/Project-VITAnum/releases) and will probably never be updated.
+
 <p align="center">
   <img src="docs/images/vitanum-logo.png" alt="Pokémon VITAnum Version" width="760">
 </p>
@@ -6,8 +11,8 @@
 
 A native PlayStation Vita (ARMv7 / VitaGL) port of Pokémon Platinum with widescreen presentation, quality-of-life options, and a built-in data-driven modding framework, based on [xgcModding/platinum](https://github.com/xgcModding/platinum).
 
-> **BETA / WORK IN PROGRESS**
-> Project VITAnum is actively developed and tested on real PlayStation Vita hardware. Single-player campaign, battles, menus, Pokétch, Underground, and saving are playable; Wi-Fi / GTS / Union Room / local wireless multiplayer and GBA Slot-2 features are excluded. No copyrighted game assets or ROMs are distributed in this repository.
+> **STATUS — v1.0 (DEVELOPMENT CEASED)**
+> Single-player campaign, battles, menus, Pokétch, Underground, and saving are playable on real PlayStation Vita hardware; Wi-Fi / GTS / Union Room / local wireless multiplayer and GBA Slot-2 features are excluded. No copyrighted game assets or ROMs are distributed in this repository.
 
 ## Key Features
 

@@ -16,8 +16,26 @@
 
 #include "constants/charcode.h"
 #include "cyrus_portrait_data.h"
+#include "looker_portrait_data.h"
+#include "vita_ui_icons_data.h"
 #include "narc.h"
 #include "private_mod_detect.h"
+
+void Vitanum_CopyVitaScreenIndicators(void *dst1536)
+{
+    if (dst1536) {
+        memcpy(dst1536, sVitaTouchIndicatorTiles, sizeof(sVitaTouchIndicatorTiles));
+    }
+}
+
+const void *Vitanum_GetVitaIntroButtonPatch(int idx, u16 *outTileId)
+{
+    if (idx < 0 || idx >= (int)(sizeof(sVitaIntroButtonPatches) / sizeof(sVitaIntroButtonPatches[0]))) {
+        return NULL;
+    }
+    if (outTileId) *outTileId = sVitaIntroButtonPatches[idx].tileId;
+    return sVitaIntroButtonPatches[idx].bytes;
+}
 
 #define VITANUM_PORTRAIT_TEX_W     96
 #define VITANUM_PORTRAIT_TEX_H     80
@@ -56,15 +74,19 @@ enum VitanumDialoguePortraitID {
     VITANUM_PORTRAIT_MARLEY,
     VITANUM_PORTRAIT_BUCK,
     VITANUM_PORTRAIT_MIRA,
-    /* Official 64x128 Intro Portraits (4) */
+    /* Official 64x128 Intro Portraits (4) + Looker (1) */
     VITANUM_PORTRAIT_ROWAN,
     VITANUM_PORTRAIT_BARRY,
     VITANUM_PORTRAIT_LUCAS,
     VITANUM_PORTRAIT_DAWN,
+    VITANUM_PORTRAIT_LOOKER,
 #if VITANUM_HAS_PRIVATE_MOD
 #include "../../local-mods/private/code/private_portraits_enum.inc"
 #endif
-    VITANUM_PORTRAIT_COUNT
+    VITANUM_PORTRAIT_COUNT,
+    /* Direct trainer-class battle sprite IDs for ALL-characters scope (200 + TrainerClass) */
+    VITANUM_PORTRAIT_CLASS_BASE = 200,
+    VITANUM_PORTRAIT_CLASS_MAX  = 320
 };
 
 enum PortraitSourceKind {
@@ -74,6 +96,7 @@ enum PortraitSourceKind {
     PSRC_TRFGRA_FRAME = 3,   /* trfgra.narc member 0 specific frame */
     PSRC_INTRO_64X128 = 4,   /* demo/intro/intro.narc 64x128 portrait cropped to 64x80 */
     PSRC_EMBEDDED_96X64 = 5, /* Embedded native 96x64 4bpp VS bust portrait */
+    PSRC_EMBEDDED_80X80 = 6, /* Embedded native 80x80 4bpp Platinum battle trainer sprite */
 };
 
 typedef struct OfficialPortraitEntry {
@@ -83,50 +106,115 @@ typedef struct OfficialPortraitEntry {
     int arg0; /* PSRC_VS_NARC: nclr | PSRC_TRFGRA_*: trainerClass | PSRC_INTRO: ncgr */
     int arg1; /* PSRC_VS_NARC: ncgr | PSRC_TRFGRA_FRAME: frameIdx | PSRC_INTRO: nclr */
     int arg2; /* PSRC_INTRO: cropTopY */
+    int isMajor; /* 1 = MAJOR scope & ALL scope, 0 = ALL scope only */
 } OfficialPortraitEntry;
 
 static const OfficialPortraitEntry sOfficialPortraits[] = {
-    /* 18 Official Platinum VS Mugshots (field_encounteffect.narc) — if a trainer has a VS sprite, use it! */
-    { OBJ_EVENT_GFX_ROARK,        VITANUM_PORTRAIT_ROARK,        PSRC_VS_NARC,        55,  56, 0 },
-    { OBJ_EVENT_GFX_GARDENIA,     VITANUM_PORTRAIT_GARDENIA,     PSRC_VS_NARC,        59,  60, 0 },
-    { OBJ_EVENT_GFX_CRASHER_WAKE, VITANUM_PORTRAIT_CRASHER_WAKE, PSRC_VS_NARC,        63,  64, 0 },
-    { OBJ_EVENT_GFX_MAYLENE,      VITANUM_PORTRAIT_MAYLENE,      PSRC_VS_NARC,        67,  68, 0 },
-    { OBJ_EVENT_GFX_FANTINA,      VITANUM_PORTRAIT_FANTINA,      PSRC_VS_NARC,        71,  72, 0 },
-    { OBJ_EVENT_GFX_CANDICE,      VITANUM_PORTRAIT_CANDICE,      PSRC_VS_NARC,        75,  76, 0 },
-    { OBJ_EVENT_GFX_BYRON,        VITANUM_PORTRAIT_BYRON,        PSRC_VS_NARC,        79,  80, 0 },
-    { OBJ_EVENT_GFX_VOLKNER,      VITANUM_PORTRAIT_VOLKNER,      PSRC_VS_NARC,        83,  84, 0 },
-    { OBJ_EVENT_GFX_AARON,        VITANUM_PORTRAIT_AARON,        PSRC_VS_NARC,        87,  88, 0 },
-    { OBJ_EVENT_GFX_BERTHA,       VITANUM_PORTRAIT_BERTHA,       PSRC_VS_NARC,        91,  92, 0 },
-    { OBJ_EVENT_GFX_FLINT,        VITANUM_PORTRAIT_FLINT,        PSRC_VS_NARC,        95,  96, 0 },
-    { OBJ_EVENT_GFX_LUCIAN,       VITANUM_PORTRAIT_LUCIAN,       PSRC_VS_NARC,        99, 100, 0 },
-    { OBJ_EVENT_GFX_CYNTHIA,      VITANUM_PORTRAIT_CYNTHIA,      PSRC_VS_NARC,       103, 104, 0 },
-    { OBJ_EVENT_GFX_DARACH,       VITANUM_PORTRAIT_DARACH,       PSRC_VS_NARC_DARACH,109, 110, 0 },
-    { OBJ_EVENT_GFX_THORTON,      VITANUM_PORTRAIT_THORTON,      PSRC_VS_NARC,       113, 114, 0 },
-    { OBJ_EVENT_GFX_DAHLIA,       VITANUM_PORTRAIT_DAHLIA,       PSRC_VS_NARC,       117, 118, 0 },
-    { OBJ_EVENT_GFX_ARGENTA,      VITANUM_PORTRAIT_ARGENTA,      PSRC_VS_NARC,       121, 122, 0 },
-    { OBJ_EVENT_GFX_PALMER,       VITANUM_PORTRAIT_PALMER,       PSRC_VS_NARC,       125, 126, 0 },
+    /* 18 Official Gym Leaders, Elite Four, Champion & Frontier Brains (MAJOR) */
+    { OBJ_EVENT_GFX_ROARK,        VITANUM_PORTRAIT_ROARK,        PSRC_TRFGRA_SCAN,   62,   0, 0, 1 },
+    { OBJ_EVENT_GFX_GARDENIA,     VITANUM_PORTRAIT_GARDENIA,     PSRC_TRFGRA_SCAN,   74,   0, 0, 1 },
+    { OBJ_EVENT_GFX_CRASHER_WAKE, VITANUM_PORTRAIT_CRASHER_WAKE, PSRC_TRFGRA_SCAN,   75,   0, 0, 1 },
+    { OBJ_EVENT_GFX_MAYLENE,      VITANUM_PORTRAIT_MAYLENE,      PSRC_TRFGRA_SCAN,   76,   0, 0, 1 },
+    { OBJ_EVENT_GFX_FANTINA,      VITANUM_PORTRAIT_FANTINA,      PSRC_TRFGRA_SCAN,   77,   0, 0, 1 },
+    { OBJ_EVENT_GFX_CANDICE,      VITANUM_PORTRAIT_CANDICE,      PSRC_TRFGRA_SCAN,   78,   0, 0, 1 },
+    { OBJ_EVENT_GFX_BYRON,        VITANUM_PORTRAIT_BYRON,        PSRC_TRFGRA_SCAN,   64,   0, 0, 1 },
+    { OBJ_EVENT_GFX_VOLKNER,      VITANUM_PORTRAIT_VOLKNER,      PSRC_TRFGRA_SCAN,   79,   0, 0, 1 },
+    { OBJ_EVENT_GFX_AARON,        VITANUM_PORTRAIT_AARON,        PSRC_TRFGRA_FRAME,  65,   7, 0, 1 },
+    { OBJ_EVENT_GFX_BERTHA,       VITANUM_PORTRAIT_BERTHA,       PSRC_TRFGRA_SCAN,   66,   0, 0, 1 },
+    { OBJ_EVENT_GFX_FLINT,        VITANUM_PORTRAIT_FLINT,        PSRC_TRFGRA_SCAN,   67,   0, 0, 1 },
+    { OBJ_EVENT_GFX_LUCIAN,       VITANUM_PORTRAIT_LUCIAN,       PSRC_TRFGRA_SCAN,   68,   0, 0, 1 },
+    { OBJ_EVENT_GFX_CYNTHIA,      VITANUM_PORTRAIT_CYNTHIA,      PSRC_TRFGRA_SCAN,   69,   0, 0, 1 },
+    { OBJ_EVENT_GFX_DARACH,       VITANUM_PORTRAIT_DARACH,       PSRC_TRFGRA_SCAN,  102,   0, 0, 1 },
+    { OBJ_EVENT_GFX_THORTON,      VITANUM_PORTRAIT_THORTON,      PSRC_TRFGRA_SCAN,  100,   0, 0, 1 },
+    { OBJ_EVENT_GFX_DAHLIA,       VITANUM_PORTRAIT_DAHLIA,       PSRC_TRFGRA_SCAN,  101,   0, 0, 1 },
+    { OBJ_EVENT_GFX_ARGENTA,      VITANUM_PORTRAIT_ARGENTA,      PSRC_TRFGRA_SCAN,   99,   0, 0, 1 },
+    { OBJ_EVENT_GFX_PALMER,       VITANUM_PORTRAIT_PALMER,       PSRC_TRFGRA_SCAN,   97,   0, 0, 1 },
 
-    /* 9 Major Story & Partner Trainers (vanilla 80x80 trfgra battle sprites) */
-    { OBJ_EVENT_GFX_CYRUS,        VITANUM_PORTRAIT_CYRUS,        PSRC_TRFGRA_SCAN,   86,   0, 0 },
-    { OBJ_EVENT_GFX_MARS,         VITANUM_PORTRAIT_MARS,         PSRC_TRFGRA_SCAN,   72,   0, 0 },
-    { OBJ_EVENT_GFX_JUPITER,      VITANUM_PORTRAIT_JUPITER,      PSRC_TRFGRA_SCAN,   87,   0, 0 },
-    { OBJ_EVENT_GFX_SATURN,       VITANUM_PORTRAIT_SATURN,       PSRC_TRFGRA_SCAN,   88,   0, 0 },
-    { OBJ_EVENT_GFX_CHERYL,       VITANUM_PORTRAIT_CHERYL,       PSRC_TRFGRA_SCAN,   90,   0, 0 },
-    { OBJ_EVENT_GFX_RILEY,        VITANUM_PORTRAIT_RILEY,        PSRC_TRFGRA_SCAN,   91,   0, 0 },
-    { OBJ_EVENT_GFX_MARLEY,       VITANUM_PORTRAIT_MARLEY,       PSRC_TRFGRA_SCAN,   92,   0, 0 },
-    { OBJ_EVENT_GFX_BUCK,         VITANUM_PORTRAIT_BUCK,         PSRC_TRFGRA_SCAN,   93,   0, 0 },
-    { OBJ_EVENT_GFX_MIRA,         VITANUM_PORTRAIT_MIRA,         PSRC_TRFGRA_SCAN,   94,   0, 0 },
+    /* 9 Major Story & Partner Trainers (MAJOR) */
+    { OBJ_EVENT_GFX_CYRUS,        VITANUM_PORTRAIT_CYRUS,        PSRC_TRFGRA_SCAN,   86,   0, 0, 1 },
+    { OBJ_EVENT_GFX_MARS,         VITANUM_PORTRAIT_MARS,         PSRC_TRFGRA_SCAN,   72,   0, 0, 1 },
+    { OBJ_EVENT_GFX_JUPITER,      VITANUM_PORTRAIT_JUPITER,      PSRC_TRFGRA_SCAN,   87,   0, 0, 1 },
+    { OBJ_EVENT_GFX_SATURN,       VITANUM_PORTRAIT_SATURN,       PSRC_TRFGRA_SCAN,   88,   0, 0, 1 },
+    { OBJ_EVENT_GFX_CHERYL,       VITANUM_PORTRAIT_CHERYL,       PSRC_TRFGRA_SCAN,   90,   0, 0, 1 },
+    { OBJ_EVENT_GFX_RILEY,        VITANUM_PORTRAIT_RILEY,        PSRC_TRFGRA_SCAN,   91,   0, 0, 1 },
+    { OBJ_EVENT_GFX_MARLEY,       VITANUM_PORTRAIT_MARLEY,       PSRC_TRFGRA_SCAN,   92,   0, 0, 1 },
+    { OBJ_EVENT_GFX_BUCK,         VITANUM_PORTRAIT_BUCK,         PSRC_TRFGRA_SCAN,   93,   0, 0, 1 },
+    { OBJ_EVENT_GFX_MIRA,         VITANUM_PORTRAIT_MIRA,         PSRC_TRFGRA_SCAN,   94,   0, 0, 1 },
 
-    /* 4 High-Res 64x128 Intro Portraits (Rowan, Barry, Lucas, Dawn) */
-    { OBJ_EVENT_GFX_PROF_ROWAN,   VITANUM_PORTRAIT_ROWAN,        PSRC_INTRO_64X128,  19,  20,  4 },
-    { OBJ_EVENT_GFX_BARRY,        VITANUM_PORTRAIT_BARRY,        PSRC_INTRO_64X128,  21,  22, 16 },
-    { OBJ_EVENT_GFX_PLAYER_M,     VITANUM_PORTRAIT_LUCAS,        PSRC_INTRO_64X128,   9,  13,  0 },
-    { OBJ_EVENT_GFX_PLAYER_F,     VITANUM_PORTRAIT_DAWN,         PSRC_INTRO_64X128,  14,  18,  0 },
+    /* 4 High-Res 64x128 Intro Portraits + Looker (MAJOR) */
+    { OBJ_EVENT_GFX_PROF_ROWAN,   VITANUM_PORTRAIT_ROWAN,        PSRC_INTRO_64X128,  19,  20,  4, 1 },
+    { OBJ_EVENT_GFX_BARRY,        VITANUM_PORTRAIT_BARRY,        PSRC_INTRO_64X128,  21,  22, 16, 1 },
+    { OBJ_EVENT_GFX_PLAYER_M,     VITANUM_PORTRAIT_LUCAS,        PSRC_INTRO_64X128,   9,  13,  0, 1 },
+    { OBJ_EVENT_GFX_PLAYER_F,     VITANUM_PORTRAIT_DAWN,         PSRC_INTRO_64X128,  14,  18,  0, 1 },
+    { OBJ_EVENT_GFX_LOOKER,       VITANUM_PORTRAIT_LOOKER,       PSRC_EMBEDDED_80X80, 0,   0,  0, 1 },
+
+    /* All Applicable Vanilla Platinum Trainer Classes (shown when PORTRAIT WHO = ALL) */
+    { OBJ_EVENT_GFX_YOUNGSTER,          VITANUM_PORTRAIT_CLASS_BASE +  2, PSRC_TRFGRA_SCAN,  2, 0, 0, 0 },
+    { OBJ_EVENT_GFX_LASS,               VITANUM_PORTRAIT_CLASS_BASE +  3, PSRC_TRFGRA_SCAN,  3, 0, 0, 0 },
+    { OBJ_EVENT_GFX_CAMPER,             VITANUM_PORTRAIT_CLASS_BASE +  4, PSRC_TRFGRA_SCAN,  4, 0, 0, 0 },
+    { OBJ_EVENT_GFX_PICNICKER,          VITANUM_PORTRAIT_CLASS_BASE +  5, PSRC_TRFGRA_SCAN,  5, 0, 0, 0 },
+    { OBJ_EVENT_GFX_BUG_CATCHER,        VITANUM_PORTRAIT_CLASS_BASE +  6, PSRC_TRFGRA_SCAN,  6, 0, 0, 0 },
+    { OBJ_EVENT_GFX_TWIN,               VITANUM_PORTRAIT_CLASS_BASE +  8, PSRC_TRFGRA_SCAN,  8, 0, 0, 0 },
+    { OBJ_EVENT_GFX_HIKER,              VITANUM_PORTRAIT_CLASS_BASE +  9, PSRC_TRFGRA_SCAN,  9, 0, 0, 0 },
+    { OBJ_EVENT_GFX_BATTLE_GIRL,        VITANUM_PORTRAIT_CLASS_BASE + 10, PSRC_TRFGRA_SCAN, 10, 0, 0, 0 },
+    { OBJ_EVENT_GFX_FISHERMAN,          VITANUM_PORTRAIT_CLASS_BASE + 11, PSRC_TRFGRA_SCAN, 11, 0, 0, 0 },
+    { OBJ_EVENT_GFX_CYCLIST_M,          VITANUM_PORTRAIT_CLASS_BASE + 12, PSRC_TRFGRA_SCAN, 12, 0, 0, 0 },
+    { OBJ_EVENT_GFX_CYCLIST_F,          VITANUM_PORTRAIT_CLASS_BASE + 13, PSRC_TRFGRA_SCAN, 13, 0, 0, 0 },
+    { OBJ_EVENT_GFX_BLACK_BELT,         VITANUM_PORTRAIT_CLASS_BASE + 14, PSRC_TRFGRA_SCAN, 14, 0, 0, 0 },
+    { OBJ_EVENT_GFX_ARTIST,             VITANUM_PORTRAIT_CLASS_BASE + 15, PSRC_TRFGRA_SCAN, 15, 0, 0, 0 },
+    { OBJ_EVENT_GFX_POKEMON_BREEDER_M,  VITANUM_PORTRAIT_CLASS_BASE + 16, PSRC_TRFGRA_SCAN, 16, 0, 0, 0 },
+    { OBJ_EVENT_GFX_POKEMON_BREEDER_F,  VITANUM_PORTRAIT_CLASS_BASE + 17, PSRC_TRFGRA_SCAN, 17, 0, 0, 0 },
+    { OBJ_EVENT_GFX_COWGIRL,            VITANUM_PORTRAIT_CLASS_BASE + 18, PSRC_TRFGRA_SCAN, 18, 0, 0, 0 },
+    { OBJ_EVENT_GFX_JOGGER,             VITANUM_PORTRAIT_CLASS_BASE + 19, PSRC_TRFGRA_SCAN, 19, 0, 0, 0 },
+    { OBJ_EVENT_GFX_POKEFAN_M,          VITANUM_PORTRAIT_CLASS_BASE + 20, PSRC_TRFGRA_SCAN, 20, 0, 0, 0 },
+    { OBJ_EVENT_GFX_POKEFAN_F,          VITANUM_PORTRAIT_CLASS_BASE + 21, PSRC_TRFGRA_SCAN, 21, 0, 0, 0 },
+    { OBJ_EVENT_GFX_ACE_TRAINER_M,      VITANUM_PORTRAIT_CLASS_BASE + 24, PSRC_TRFGRA_SCAN, 24, 0, 0, 0 },
+    { OBJ_EVENT_GFX_ACE_TRAINER_F,      VITANUM_PORTRAIT_CLASS_BASE + 25, PSRC_TRFGRA_SCAN, 25, 0, 0, 0 },
+    { OBJ_EVENT_GFX_WAITRESS,           VITANUM_PORTRAIT_CLASS_BASE + 26, PSRC_TRFGRA_SCAN, 26, 0, 0, 0 },
+    { OBJ_EVENT_GFX_NINJA_BOY,          VITANUM_PORTRAIT_CLASS_BASE + 28, PSRC_TRFGRA_SCAN, 28, 0, 0, 0 },
+    { OBJ_EVENT_GFX_RICH_BOY,           VITANUM_PORTRAIT_CLASS_BASE + 32, PSRC_TRFGRA_SCAN, 32, 0, 0, 0 },
+    { OBJ_EVENT_GFX_LADY,               VITANUM_PORTRAIT_CLASS_BASE + 33, PSRC_TRFGRA_SCAN, 33, 0, 0, 0 },
+    { OBJ_EVENT_GFX_GENTLEMAN,          VITANUM_PORTRAIT_CLASS_BASE + 34, PSRC_TRFGRA_SCAN, 34, 0, 0, 0 },
+    { OBJ_EVENT_GFX_SOCIALITE,          VITANUM_PORTRAIT_CLASS_BASE + 35, PSRC_TRFGRA_SCAN, 35, 0, 0, 0 },
+    { OBJ_EVENT_GFX_BEAUTY,             VITANUM_PORTRAIT_CLASS_BASE + 36, PSRC_TRFGRA_SCAN, 36, 0, 0, 0 },
+    { OBJ_EVENT_GFX_COLLECTOR,          VITANUM_PORTRAIT_CLASS_BASE + 37, PSRC_TRFGRA_SCAN, 37, 0, 0, 0 },
+    { OBJ_EVENT_GFX_POLICEMAN,          VITANUM_PORTRAIT_CLASS_BASE + 38, PSRC_TRFGRA_SCAN, 38, 0, 0, 0 },
+    { OBJ_EVENT_GFX_SCIENTIST_M,        VITANUM_PORTRAIT_CLASS_BASE + 41, PSRC_TRFGRA_SCAN, 41, 0, 0, 0 },
+    { OBJ_EVENT_GFX_SCIENTIST_F,        VITANUM_PORTRAIT_CLASS_BASE + 41, PSRC_TRFGRA_SCAN, 41, 0, 0, 0 },
+    { OBJ_EVENT_GFX_SWIMMER_M,          VITANUM_PORTRAIT_CLASS_BASE + 42, PSRC_TRFGRA_SCAN, 42, 0, 0, 0 },
+    { OBJ_EVENT_GFX_SWIMMER_F,          VITANUM_PORTRAIT_CLASS_BASE + 43, PSRC_TRFGRA_SCAN, 43, 0, 0, 0 },
+    { OBJ_EVENT_GFX_TUBER_M,            VITANUM_PORTRAIT_CLASS_BASE + 44, PSRC_TRFGRA_SCAN, 44, 0, 0, 0 },
+    { OBJ_EVENT_GFX_TUBER_F,            VITANUM_PORTRAIT_CLASS_BASE + 45, PSRC_TRFGRA_SCAN, 45, 0, 0, 0 },
+    { OBJ_EVENT_GFX_SAILOR,             VITANUM_PORTRAIT_CLASS_BASE + 46, PSRC_TRFGRA_SCAN, 46, 0, 0, 0 },
+    { OBJ_EVENT_GFX_RUIN_MANIAC,        VITANUM_PORTRAIT_CLASS_BASE + 48, PSRC_TRFGRA_SCAN, 48, 0, 0, 0 },
+    { OBJ_EVENT_GFX_PSYCHIC,            VITANUM_PORTRAIT_CLASS_BASE + 49, PSRC_TRFGRA_SCAN, 49, 0, 0, 0 },
+    { OBJ_EVENT_GFX_GUITARIST,          VITANUM_PORTRAIT_CLASS_BASE + 52, PSRC_TRFGRA_SCAN, 52, 0, 0, 0 },
+    { OBJ_EVENT_GFX_ACE_TRAINER_SNOW_M, VITANUM_PORTRAIT_CLASS_BASE + 53, PSRC_TRFGRA_SCAN, 53, 0, 0, 0 },
+    { OBJ_EVENT_GFX_ACE_TRAINER_SNOW_F, VITANUM_PORTRAIT_CLASS_BASE + 54, PSRC_TRFGRA_SCAN, 54, 0, 0, 0 },
+    { OBJ_EVENT_GFX_SNOWPOINT_NPC_F,    VITANUM_PORTRAIT_CLASS_BASE + 54, PSRC_TRFGRA_SCAN, 54, 0, 0, 0 },
+    { OBJ_EVENT_GFX_SKIER_M,            VITANUM_PORTRAIT_CLASS_BASE + 55, PSRC_TRFGRA_SCAN, 55, 0, 0, 0 },
+    { OBJ_EVENT_GFX_SKIER_F,            VITANUM_PORTRAIT_CLASS_BASE + 56, PSRC_TRFGRA_SCAN, 56, 0, 0, 0 },
+    { OBJ_EVENT_GFX_ROUGHNECK,          VITANUM_PORTRAIT_CLASS_BASE + 57, PSRC_TRFGRA_SCAN, 57, 0, 0, 0 },
+    { OBJ_EVENT_GFX_CLOWN,              VITANUM_PORTRAIT_CLASS_BASE + 58, PSRC_TRFGRA_SCAN, 58, 0, 0, 0 },
+    { OBJ_EVENT_GFX_WORKER,             VITANUM_PORTRAIT_CLASS_BASE + 59, PSRC_TRFGRA_SCAN, 59, 0, 0, 0 },
+    { OBJ_EVENT_GFX_SCHOOL_KID_M,       VITANUM_PORTRAIT_CLASS_BASE + 60, PSRC_TRFGRA_SCAN, 60, 0, 0, 0 },
+    { OBJ_EVENT_GFX_SCHOOL_KID_F,       VITANUM_PORTRAIT_CLASS_BASE + 61, PSRC_TRFGRA_SCAN, 61, 0, 0, 0 },
+    { OBJ_EVENT_GFX_RANCHER,            VITANUM_PORTRAIT_CLASS_BASE + 71, PSRC_TRFGRA_SCAN, 71, 0, 0, 0 },
+    { OBJ_EVENT_GFX_GRUNT_M,            VITANUM_PORTRAIT_CLASS_BASE + 73, PSRC_TRFGRA_SCAN, 73, 0, 0, 0 },
+    { OBJ_EVENT_GFX_PARASOL_LADY,       VITANUM_PORTRAIT_CLASS_BASE + 80, PSRC_TRFGRA_SCAN, 80, 0, 0, 0 },
+    { OBJ_EVENT_GFX_WAITER,             VITANUM_PORTRAIT_CLASS_BASE + 81, PSRC_TRFGRA_SCAN, 81, 0, 0, 0 },
+    { OBJ_EVENT_GFX_CAMERAMAN,          VITANUM_PORTRAIT_CLASS_BASE + 83, PSRC_TRFGRA_SCAN, 83, 0, 0, 0 },
+    { OBJ_EVENT_GFX_REPORTER,           VITANUM_PORTRAIT_CLASS_BASE + 84, PSRC_TRFGRA_SCAN, 84, 0, 0, 0 },
+    { OBJ_EVENT_GFX_IDOL,               VITANUM_PORTRAIT_CLASS_BASE + 85, PSRC_TRFGRA_SCAN, 85, 0, 0, 0 },
+    { OBJ_EVENT_GFX_GRUNT_F,            VITANUM_PORTRAIT_CLASS_BASE + 89, PSRC_TRFGRA_SCAN, 89, 0, 0, 0 },
+    { OBJ_EVENT_GFX_MAID,               VITANUM_PORTRAIT_CLASS_BASE + 98, PSRC_TRFGRA_SCAN, 98, 0, 0, 0 },
 };
 
-/* Mode: 0 = OFF, 1 = LEFT, 2 = RIGHT (default RIGHT when custom content is ON) */
+/* Mode: 0 = OFF, 1 = LEFT, 2 = RIGHT; Scope: 0 = MAJOR, 1 = ALL */
 static int sPortraitModeInit = 0;
 static int sPortraitMode = 2;
+static int sPortraitScopeInit = 0;
+static int sPortraitScope = 0;
 
 static volatile int sPortraitSpeaker = VITANUM_PORTRAIT_NONE;
 static volatile int sPortraitDecodedSpeaker = VITANUM_PORTRAIT_NONE;
@@ -139,10 +227,10 @@ static int sPortraitRoomOwner = 0;
 static int sPortraitCustomLocked = 0;
 
 /* Display geometry for the currently decoded portrait (sleeker ~22% smaller scale) */
-static int sPortraitDrawW = 226;
-static int sPortraitDrawH = 188;
-static int sPortraitTuckPx = 8;
-static int sPortraitSideMarginPx = 6;
+static int sPortraitDrawW = 216;
+static int sPortraitDrawH = 180;
+static int sPortraitTuckPx = 16;
+static int sPortraitSideMarginPx = -10;
 
 /* Universal 96x80 RGBA8888 sprite canvas + 104x88 blurred drop shadow (4px pad) */
 static uint32_t sPortraitRGBA[VITANUM_PORTRAIT_TEX_W * VITANUM_PORTRAIT_TEX_H];
@@ -177,6 +265,35 @@ void Vitanum_SetDialoguePortraitMode(int mode)
     }
     if (mode == 0) {
         sPortraitAnimFrame = 0;
+    }
+}
+
+int Vitanum_DialoguePortraitScope(void)
+{
+    if (!sPortraitScopeInit) {
+        sPortraitScopeInit = 1;
+        sPortraitScope = 0; /* Default: MAJOR */
+        FILE *fp = fopen("dialogue_portrait_scope.cfg", "rb");
+        if (fp) {
+            int c = fgetc(fp);
+            if (c >= '0' && c <= '1') sPortraitScope = c - '0';
+            fclose(fp);
+        }
+    }
+    return sPortraitScope;
+}
+
+void Vitanum_SetDialoguePortraitScope(int scope)
+{
+    if (scope < 0) scope = 0;
+    if (scope > 1) scope = 1;
+    sPortraitScopeInit = 1;
+    sPortraitScope = scope;
+    FILE *fp = fopen("dialogue_portrait_scope.cfg", "wb");
+    if (fp) {
+        fputc('0' + scope, fp);
+        fputc('\n', fp);
+        fclose(fp);
     }
 }
 
@@ -307,11 +424,11 @@ static int PortraitDecodeVsMugshot96x64(const u8 *nclr, u32 nclrSize, const u8 *
         }
     }
 
-    /* Sleeker 2.35x scale: 226x150 visible bust (142px above dialogue box) */
-    sPortraitDrawW = 226;
-    sPortraitDrawH = 188;
-    sPortraitTuckPx = 8;
-    sPortraitSideMarginPx = 6;
+    /* 2.25x scale: 96x64 VS bust -> 216x144, tucked 16px flush behind box, centered with Barry */
+    sPortraitDrawW = 216;
+    sPortraitDrawH = 180;
+    sPortraitTuckPx = 16;
+    sPortraitSideMarginPx = -10;
     PortraitBuildShadowFromSprite();
     return 1;
 }
@@ -365,10 +482,10 @@ static int PortraitDecodeVsMugshotDarach(const u8 *nclr, u32 nclrSize, const u8 
         }
     }
 
-    sPortraitDrawW = 226;
-    sPortraitDrawH = 188;
-    sPortraitTuckPx = 8;
-    sPortraitSideMarginPx = 6;
+    sPortraitDrawW = 216;
+    sPortraitDrawH = 180;
+    sPortraitTuckPx = 16;
+    sPortraitSideMarginPx = -10;
     PortraitBuildShadowFromSprite();
     return 1;
 }
@@ -405,16 +522,16 @@ static int PortraitDecodeTrfgraScan80x80(int trainerClass)
     }
 
     PortraitBottomAlign80();
-    /* 2.25x scale: 80x80 sprite -> 180x180, legs tucked 22px behind box (~145-156px visible!) */
-    sPortraitDrawW = 216;
-    sPortraitDrawH = 180;
-    sPortraitTuckPx = 22;
-    sPortraitSideMarginPx = -10; /* Compensates for 8px side pad (18px @ 2.25x) */
+    /* 2.5x scale waist-up framing matched to Barry (148px visible above box, centered x=760) */
+    sPortraitDrawW = 240;
+    sPortraitDrawH = 200;
+    sPortraitTuckPx = 52;
+    sPortraitSideMarginPx = -44;
     PortraitBuildShadowFromSprite();
     return 1;
 }
 
-static int PortraitDecodeTrfgraFrameBuf80x80(const u8 *nclrData, u32 nclrSize, const u8 *frameData, u32 frameSize, int tuckPx)
+static int PortraitDecodeTrfgraFrameBuf80x80(const u8 *nclrData, u32 nclrSize, const u8 *frameData, u32 frameSize, int drawW, int drawH, int tuckPx, int sideMarginPx)
 {
     if (!nclrData || nclrSize < 72 || !frameData || frameSize < 3200) return 0;
 
@@ -447,10 +564,10 @@ static int PortraitDecodeTrfgraFrameBuf80x80(const u8 *nclrData, u32 nclrSize, c
     }
 
     PortraitBottomAlign80();
-    sPortraitDrawW = 216;
-    sPortraitDrawH = 180;
+    sPortraitDrawW = drawW;
+    sPortraitDrawH = drawH;
     sPortraitTuckPx = tuckPx;
-    sPortraitSideMarginPx = -10;
+    sPortraitSideMarginPx = sideMarginPx;
     PortraitBuildShadowFromSprite();
     return 1;
 }
@@ -462,7 +579,7 @@ static int PortraitDecodeTrfgraFrame80x80(int trainerClass, int frameIdx)
     NARC_ReadWholeMemberByIndexPair(nclrBuf, NARC_INDEX_POKETOOL__TRGRA__TRFGRA, trainerClass * 5 + 1);
     NARC_ReadFromMemberByIndexPair(frameBuf, NARC_INDEX_POKETOOL__TRGRA__TRFGRA,
         trainerClass * 5 + 0, 48 + frameIdx * 3200, 3200);
-    return PortraitDecodeTrfgraFrameBuf80x80(nclrBuf, sizeof(nclrBuf), frameBuf, sizeof(frameBuf), 22);
+    return PortraitDecodeTrfgraFrameBuf80x80(nclrBuf, sizeof(nclrBuf), frameBuf, sizeof(frameBuf), 240, 200, 52, -44);
 }
 
 static int PortraitDecodeIntro64x128(int ncgrMember, int nclrMember, int cropTopY)
@@ -533,18 +650,48 @@ static int PortraitDecodeEmbedded96x64(const uint16_t pal16[16], const uint8_t *
         }
     }
 
-    /* Match official 96x64 VS mugshot framing */
-    sPortraitDrawW = 226;
-    sPortraitDrawH = 188;
-    sPortraitTuckPx = 8;
-    sPortraitSideMarginPx = 6;
+    /* Match official 96x64 VS mugshot framing (flush behind dialogue box, aligned with Barry) */
+    sPortraitDrawW = 216;
+    sPortraitDrawH = 180;
+    sPortraitTuckPx = 16;
+    sPortraitSideMarginPx = -10;
+    PortraitBuildShadowFromSprite();
+    return 1;
+}
+
+static int PortraitDecodeEmbedded80x80(const uint16_t pal16[16], const uint8_t *pixels4bpp)
+{
+    if (!pal16 || !pixels4bpp) return 0;
+    memset(sPortraitRGBA, 0, sizeof(sPortraitRGBA));
+
+    uint32_t pal[16];
+    for (int i = 0; i < 16; ++i) {
+        pal[i] = PortraitBgr555ToRgba(pal16[i], i == 0);
+    }
+
+    for (int y = 0; y < 80; ++y) {
+        uint32_t *dst = sPortraitRGBA + y * VITANUM_PORTRAIT_TEX_W + 8;
+        const uint8_t *src = pixels4bpp + y * 40;
+        for (int xb = 0; xb < 40; ++xb) {
+            uint8_t b = src[xb];
+            dst[xb * 2]     = pal[b & 0xFu];
+            dst[xb * 2 + 1] = pal[(b >> 4) & 0xFu];
+        }
+    }
+
+    PortraitBottomAlign80();
+    sPortraitDrawW = 240;
+    sPortraitDrawH = 200;
+    sPortraitTuckPx = 52;
+    sPortraitSideMarginPx = -44;
     PortraitBuildShadowFromSprite();
     return 1;
 }
 
 static int PortraitLoadForSpeaker(int portraitId)
 {
-    if (portraitId <= VITANUM_PORTRAIT_NONE || portraitId >= VITANUM_PORTRAIT_COUNT) return 0;
+    int isClassId = (portraitId >= VITANUM_PORTRAIT_CLASS_BASE && portraitId < VITANUM_PORTRAIT_CLASS_MAX);
+    if (!isClassId && (portraitId <= VITANUM_PORTRAIT_NONE || portraitId >= VITANUM_PORTRAIT_COUNT)) return 0;
     if (sPortraitDecodedSpeaker == portraitId && sPortraitReady) return 1;
 
     sPortraitReady = 0;
@@ -554,7 +701,9 @@ static int PortraitLoadForSpeaker(int portraitId)
 #if VITANUM_HAS_PRIVATE_MOD
 #include "../../local-mods/private/code/private_portraits_load.inc"
 #endif
-    {
+    if (isClassId) {
+        ok = PortraitDecodeTrfgraScan80x80(portraitId - VITANUM_PORTRAIT_CLASS_BASE);
+    } else {
         const OfficialPortraitEntry *entry = NULL;
         for (size_t i = 0; i < sizeof(sOfficialPortraits) / sizeof(sOfficialPortraits[0]); ++i) {
             if (sOfficialPortraits[i].portraitId == portraitId) {
@@ -582,6 +731,10 @@ static int PortraitLoadForSpeaker(int portraitId)
             } else if (entry->kind == PSRC_EMBEDDED_96X64) {
                 if (portraitId == VITANUM_PORTRAIT_CYRUS) {
                     ok = PortraitDecodeEmbedded96x64(sCyrusVsPortraitPal16, sCyrusVsPortrait4bpp);
+                }
+            } else if (entry->kind == PSRC_EMBEDDED_80X80) {
+                if (portraitId == VITANUM_PORTRAIT_LOOKER) {
+                    ok = PortraitDecodeEmbedded80x80(sLookerPortraitPal16, sLookerPortrait80x80_4bpp);
                 }
             }
         }
@@ -662,9 +815,12 @@ void Vitanum_DialoguePortrait_SetByGfxIdEx(int gfxId, int mapId, const void *own
 #if VITANUM_HAS_PRIVATE_MOD
 #include "../../local-mods/private/code/private_portraits_gfxguard.inc"
 #endif
+        int allowAll = Vitanum_DialoguePortraitScope();
         for (size_t i = 0; i < sizeof(sOfficialPortraits) / sizeof(sOfficialPortraits[0]); ++i) {
             if (sOfficialPortraits[i].gfxId == gfxId) {
-                matched = sOfficialPortraits[i].portraitId;
+                if (sOfficialPortraits[i].isMajor || allowAll) {
+                    matched = sOfficialPortraits[i].portraitId;
+                }
                 break;
             }
         }
@@ -776,6 +932,18 @@ static int PortraitLookupSpeakerName(const char *name, const char *rivalLower)
         { "marley",         VITANUM_PORTRAIT_MARLEY },
         { "buck",           VITANUM_PORTRAIT_BUCK },
         { "mira",           VITANUM_PORTRAIT_MIRA },
+        { "looker",         VITANUM_PORTRAIT_LOOKER },
+    };
+    static const struct { const char *name; int id; } kAllScopeSpeakers[] = {
+        { "grunt",          VITANUM_PORTRAIT_CLASS_BASE + 73 },
+        { "grunt 1",        VITANUM_PORTRAIT_CLASS_BASE + 73 },
+        { "grunt 2",        VITANUM_PORTRAIT_CLASS_BASE + 89 },
+        { "grunts",         VITANUM_PORTRAIT_CLASS_BASE + 73 },
+        { "reporter",       VITANUM_PORTRAIT_CLASS_BASE + 84 },
+        { "ace trainer",    VITANUM_PORTRAIT_CLASS_BASE + 24 },
+        { "rich boy",       VITANUM_PORTRAIT_CLASS_BASE + 32 },
+        { "patrick",        VITANUM_PORTRAIT_CLASS_BASE + 83 },
+        { "krystya",        VITANUM_PORTRAIT_CLASS_BASE + 54 },
     };
     if (rivalLower && rivalLower[0] && strcmp(name, rivalLower) == 0) {
         return VITANUM_PORTRAIT_BARRY;
@@ -783,6 +951,13 @@ static int PortraitLookupSpeakerName(const char *name, const char *rivalLower)
     for (size_t i = 0; i < sizeof(kSpeakers) / sizeof(kSpeakers[0]); ++i) {
         if (strcmp(name, kSpeakers[i].name) == 0) {
             return kSpeakers[i].id;
+        }
+    }
+    if (Vitanum_DialoguePortraitScope()) {
+        for (size_t i = 0; i < sizeof(kAllScopeSpeakers) / sizeof(kAllScopeSpeakers[0]); ++i) {
+            if (strcmp(name, kAllScopeSpeakers[i].name) == 0) {
+                return kAllScopeSpeakers[i].id;
+            }
         }
     }
     return VITANUM_PORTRAIT_NONE;

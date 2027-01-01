@@ -36,10 +36,10 @@ add_library(platinum_fx STATIC
     "${FX_CONSTANTS}"
     abi.c
     "${LIBNTR_ROOT}/libraries/fx/src/fx_sincos.c"
-    "${LIBNTR_ROOT}/libraries/fx/src/fx_mtx22.c"
+    "${SDK_OVERRIDE_ROOT}/libraries/fx/src/fx_mtx22.c"
     "${LIBNTR_ROOT}/libraries/fx/src/fx_mtx33.c"
-    "${LIBNTR_ROOT}/libraries/fx/src/fx_mtx43.c"
-    "${LIBNTR_ROOT}/libraries/fx/src/fx_mtx44.c"
+    "${SDK_OVERRIDE_ROOT}/libraries/fx/src/fx_mtx43.c"
+    "${SDK_OVERRIDE_ROOT}/libraries/fx/src/fx_mtx44.c"
     "${LIBNTR_ROOT}/libraries/fx/src/fx_cp.c"
     "${LIBNTR_ROOT}/libraries/fx/src/fx_vec.c"
     "${LIBNTR_ROOT}/libraries/fx/src/fx_trig.c"
@@ -78,7 +78,7 @@ endif()
 include(nitrosystem.cmake)
 
 add_library(platinum_audio STATIC
-    "${LIBNTR_ROOT}/libraries/sim/src/sim_audio.cpp"
+    "${SDK_OVERRIDE_ROOT}/libraries/sim/src/sim_audio.cpp"
     "${LIBNTR_ROOT}/libraries/sim/src/blip-buf/blip_buf.c"
     platform/custom_bgm.c)
 target_compile_features(platinum_audio PRIVATE cxx_std_17)

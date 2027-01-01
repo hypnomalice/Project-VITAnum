@@ -6,6 +6,7 @@ Pack a self-contained Project VITAnum VPK (VITANUM01) containing:
   - runtime/branding/sce_sys/*
   - Optional private mod asset bundle when local-mods/private/pack_manifest.json is present
 """
+import argparse
 import hashlib
 import json
 import shutil
@@ -170,7 +171,15 @@ def pack_beta2_bundle(manifest: dict, tester_vpk: Path):
 
 
 def main():
-    if PRIVATE_MANIFEST.is_file() and CUSTOM.is_dir():
+    parser = argparse.ArgumentParser(description="Pack Project VITAnum VPK(s).")
+    parser.add_argument(
+        "--vanilla",
+        action="store_true",
+        help="Always pack only the clean public vanilla + mod-loader VPK (release/VITAnum.vpk).",
+    )
+    args = parser.parse_args()
+
+    if not args.vanilla and PRIVATE_MANIFEST.is_file() and CUSTOM.is_dir():
         manifest = json.loads(PRIVATE_MANIFEST.read_text(encoding="utf-8"))
         dev_vpk = ROOT / manifest["dev_vpk"]
         tester_vpk = ROOT / manifest["tester_vpk"]

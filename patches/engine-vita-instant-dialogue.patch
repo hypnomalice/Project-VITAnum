@@ -1,5 +1,5 @@
 diff --git a/src/text.c b/src/text.c
-index 0d8040c092548056c75cef20368c57465d0de318..eb54bfbfdeaa1c05bfe191baf71e3b5d9df673f6 100644
+index 0d8040c..1219b2f 100644
 --- a/src/text.c
 +++ b/src/text.c
 @@ -30,6 +30,11 @@ static const FontAttributes *sFontAttributesPtr = NULL;
@@ -91,3 +91,28 @@ index 0d8040c092548056c75cef20368c57465d0de318..eb54bfbfdeaa1c05bfe191baf71e3b5d
      if (printer->callbackResult == 0) {
          printer->callbackParam = 0;
          Text_GenerateFontHalfRowLookupTable(printer->template.fgColor, printer->template.bgColor, printer->template.shadowColor);
+@@ -323,15 +367,22 @@ static void Text_ZeroPrinterIconGfx(TextPrinter *printer)
+ 
+ static u8 *Text_LoadScreenIndicatorGfx(void)
+ {
+-    NNSG2dCharacterData *g2dCharData;
+-
+     u8 *gfx = Heap_Alloc(HEAP_ID_SYSTEM, 24 * 64); // These numbers are file dimensions. Curiously, this only loads the bottom-screen indicators.
++#ifdef SDK_BUILD_VITA
++    {
++        extern void Vitanum_CopyVitaScreenIndicators(void *dst1536);
++        Vitanum_CopyVitaScreenIndicators(gfx);
++        return gfx;
++    }
++#else
++    NNSG2dCharacterData *g2dCharData;
+     void *ncgr = Graphics_GetCharData(NARC_INDEX_GRAPHIC__PL_FONT, screen_indicators_NCGR, FALSE, &g2dCharData, HEAP_ID_SYSTEM);
+ 
+     MI_CpuCopy32(g2dCharData->pRawData, gfx, 24 * 64);
+     Heap_Free(ncgr);
+ 
+     return gfx;
++#endif
+ }
+ 
+ void Text_RenderScreenIndicator(TextPrinter *printer, u16 unusedX, u16 unusedY, u16 indicator)
